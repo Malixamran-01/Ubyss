@@ -1,5 +1,5 @@
-import { NodeCallError, newId, type AgentEvent, type AgentRunHandle, type CallContext, type NodeCall, type WorkflowStatus } from "@conclave/contract";
-import { declaredPorts, type ConclaveModule, type ModuleContext } from "./index";
+import { NodeCallError, newId, type AgentEvent, type AgentRunHandle, type CallContext, type NodeCall, type WorkflowStatus } from "@ubyss/contract";
+import { declaredPorts, type UbyssModule, type ModuleContext } from "./index";
 import { manifestSchema } from "./manifest";
 
 /**
@@ -67,7 +67,7 @@ export function testCallContext(signal?: AbortSignal): CallContext {
   return { call, signal: signal ?? new AbortController().signal, emit: () => {} };
 }
 
-export async function runConformance(mod: ConclaveModule, opts: ConformanceOptions = {}): Promise<ConformanceReport> {
+export async function runConformance(mod: UbyssModule, opts: ConformanceOptions = {}): Promise<ConformanceReport> {
   const checks: ConformanceCheck[] = [];
   const check = async (name: string, fn: () => Promise<string | void>) => {
     try {
@@ -88,7 +88,7 @@ export async function runConformance(mod: ConclaveModule, opts: ConformanceOptio
     fetch: opts.fetch ?? fetch,
     log: { info: () => {}, warn: () => {} },
   };
-  let instance: ReturnType<ConclaveModule["create"]> | undefined;
+  let instance: ReturnType<UbyssModule["create"]> | undefined;
   await check("module creates an instance", async () => {
     instance = mod.create(ctx);
   });
@@ -373,7 +373,7 @@ export async function runConformance(mod: ConclaveModule, opts: ConformanceOptio
   return finish(mod, checks);
 }
 
-function finish(mod: ConclaveModule, checks: ConformanceCheck[]): ConformanceReport {
+function finish(mod: UbyssModule, checks: ConformanceCheck[]): ConformanceReport {
   return {
     moduleId: mod.manifest.id,
     version: mod.manifest.version,

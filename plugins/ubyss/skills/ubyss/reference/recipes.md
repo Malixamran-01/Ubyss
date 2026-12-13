@@ -1,16 +1,16 @@
 # Recipes
 
 Exact requests for the common jobs. `$C` is the base URL, and every request carries
-`Authorization: Bearer $CONCLAVE_TOKEN` and `content-type: application/json`. The full route list is in
+`Authorization: Bearer $UBYSS_TOKEN` and `content-type: application/json`. The full route list is in
 [api.md](api.md).
 
 ## Look around
 
 ```bash
-curl -s $C/v1/me -H "authorization: Bearer $CONCLAVE_TOKEN"          # who am I, permissions
-curl -s $C/v1/workspaces -H "authorization: Bearer $CONCLAVE_TOKEN"  # workspaces I can see
-curl -s $C/v1/workspaces/$WS -H "authorization: Bearer $CONCLAVE_TOKEN"  # roles, task types, budget
-curl -s $C/v1/connections -H "authorization: Bearer $CONCLAVE_TOKEN" # what can be called
+curl -s $C/v1/me -H "authorization: Bearer $UBYSS_TOKEN"          # who am I, permissions
+curl -s $C/v1/workspaces -H "authorization: Bearer $UBYSS_TOKEN"  # workspaces I can see
+curl -s $C/v1/workspaces/$WS -H "authorization: Bearer $UBYSS_TOKEN"  # roles, task types, budget
+curl -s $C/v1/connections -H "authorization: Bearer $UBYSS_TOKEN" # what can be called
 ```
 
 What a connection offers, by port: `GET /v1/connections/:id/models` (model@1), `/tools` (tool@1),
@@ -56,11 +56,16 @@ POST /v1/workspaces/$WS/task-types
   "description": "What is trending in a field this week, checked",
   "inputFields": [
     { "key": "field", "label": "Field", "type": "text" },
+    { "key": "audience", "label": "Audience", "type": "text", "default": "Product team" },
     { "key": "notes", "label": "Notes", "type": "longtext", "required": false }
   ],
   "workflow": { "version": 1, "steps": [ ... ] }
 }
 ```
+
+The first field is what people type in the task box. Give the others a `default` (like the audience above):
+a task whose brief leaves the field empty uses it, so nobody fills it in each time and a brief can still
+override it.
 
 `PUT /v1/workspaces/$WS/task-types/trend-report` replaces one (same body; read it first and keep `layout` and
 `notes` in the workflow so the canvas stays as people arranged it). Saving gives the workspace a new version;
@@ -90,6 +95,17 @@ Send `Idempotency-Key: <uuid>` to make a retry safe. The answer has the task `id
 - `GET /v1/files/:id`: a file a step made (images, audio, video).
 
 Poll every few seconds while running; a task waiting on a person will not move until someone answers.
+
+## Find earlier work
+
+```
+GET /v1/search?q=heat%20pumps&limit=12
+```
+
+returns `{ tasks, workflows }` across every workspace the caller can see (add `workspaceId` to stay in one).
+Each task has its workspace, status, date and a `snippet` from the result or brief, with matched words between
+the characters U+0002 and U+0003. Words match from their start ("superm" finds "supermarkets"), titles also
+match small typos, and the title counts more than the brief, which counts more than the result.
 
 ## Approvals and questions
 
@@ -164,6 +180,6 @@ problems go to the channel; a message there starts a task and the answer comes b
 ## Gateway (for an agent running inside a task)
 
 An Agent step's outside agent gets a key good only for its own task while the step runs
-(`CONCLAVE_GATEWAY_URL`, `CONCLAVE_GATEWAY_TOKEN` for command-line agents). `GET /v1/gateway/context` gives
+(`UBYSS_GATEWAY_URL`, `UBYSS_GATEWAY_TOKEN` for command-line agents). `GET /v1/gateway/context` gives
 the brief, finished outputs, money left and the tool and knowledge roles it may call; `POST /v1/gateway/call`
 calls one, under the same rules, budget and trace.

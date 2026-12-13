@@ -88,7 +88,7 @@ function Step({
 
 /**
  * How to run the bridge from here. When this server offers the bridge package, people install it once
- * from this server's own address and use conclave-bridge, wherever Conclave is hosted. Without it (a
+ * from this server's own address and use ubyss-bridge, wherever Ubyss is hosted. Without it (a
  * development server that has not built it) the commands run from a copy of this project.
  */
 export function useBridgeCommands() {
@@ -103,14 +103,14 @@ export function useBridgeCommands() {
       ready: true,
       install: `npm install -g ${origin}${pkg.data.path}`,
       where: "In a terminal on your computer",
-      run: (args: string) => `conclave-bridge ${args}`,
+      run: (args: string) => `ubyss-bridge ${args}`,
       origin,
     };
   }
   return {
     ready: !pkg.isLoading,
     install: null,
-    where: "In the Conclave folder on your computer",
+    where: "In the Ubyss folder on your computer",
     run: (args: string) => `npm run bridge -- ${args}`,
     origin,
   };
@@ -181,7 +181,7 @@ export function PlanBridgeSetup({
         title={
           bridge.install
             ? "Install the bridge and pair your computer"
-            : "Pair your computer with Conclave"
+            : "Pair your computer with Ubyss"
         }
       >
         {bridge.install ? (

@@ -1,21 +1,21 @@
-import { createConclave, SecretVault, type Conclave } from "@conclave/core";
-import { createTestDb } from "@conclave/db";
-import mockModel from "@conclave/module-mock-model";
+import { createUbyss, SecretVault, type Ubyss } from "@ubyss/core";
+import { createTestDb } from "@ubyss/db";
+import mockModel from "@ubyss/module-mock-model";
 import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "./app";
 
 /** The gateway's HTTP side. What a key may do is tested in core; here, that the routes ask for one and say why not. */
-let conclave: Conclave;
+let ubyss: Ubyss;
 let app: FastifyInstance;
 beforeAll(async () => {
-  conclave = await createConclave({ db: await createTestDb(), modules: [mockModel], masterKey: SecretVault.generateMasterKey() });
-  app = await buildApp({ conclave });
+  ubyss = await createUbyss({ db: await createTestDb(), modules: [mockModel], masterKey: SecretVault.generateMasterKey() });
+  app = await buildApp({ ubyss });
 });
 afterAll(async () => {
   await app.close();
-  await conclave.stop();
-  await conclave.db.close();
+  await ubyss.stop();
+  await ubyss.db.close();
 });
 
 describe("gateway routes", () => {

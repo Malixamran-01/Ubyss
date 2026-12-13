@@ -1,4 +1,4 @@
-import { ConclaveError, type Conclave } from "@conclave/core";
+import { UbyssError, type Ubyss } from "@ubyss/core";
 import type { FastifyInstance } from "fastify";
 import { param, RateLimiter } from "../auth/guard";
 
@@ -18,21 +18,21 @@ function pickHeaders(headers: Record<string, string | string[] | undefined>): Re
  * the path is the credential: unguessable, kept only as a hash, and dead once
  * the step ends. The body may be JSON or plain text.
  */
-export function hookRoutes(app: FastifyInstance, conclave: Conclave): void {
+export function hookRoutes(app: FastifyInstance, ubyss: Ubyss): void {
   const limiter = new RateLimiter(600, 5 * 60_000);
   void app.register(async (scope) => {
     scope.addContentTypeParser("text/plain", { parseAs: "string", bodyLimit: 1024 * 1024 }, (_req, body, done) => done(null, body));
     scope.post("/v1/hooks/runs/:token", { config: { guard: { auth: "public" } }, bodyLimit: 1024 * 1024 }, async (req, reply) => {
       limiter.check(`hook:${req.ip}`);
-      const accepted = await conclave.orchestrator.deliverCallback(param("token")(req) ?? "", req.body ?? null, pickHeaders(req.headers));
-      if (!accepted) throw new ConclaveError(404, "Unknown callback", "This callback URL is not valid, or its step has already finished.");
+      const accepted = await ubyss.orchestrator.deliverCallback(param("token")(req) ?? "", req.body ?? null, pickHeaders(req.headers));
+      if (!accepted) throw new UbyssError(404, "Unknown callback", "This callback URL is not valid, or its step has already finished.");
       return reply.code(202).send({ accepted: true });
     });
     // A webhook trigger (SRS 4.11): the token in the path is the credential. The body becomes {{payload}} in the brief.
     // The call is kept and answered at once; the task starts after. A delivery id header makes the sender's retries harmless.
     scope.post("/v1/hooks/triggers/:token", { config: { guard: { auth: "public" } }, bodyLimit: 256 * 1024 }, async (req, reply) => {
       limiter.check(`trigger:${req.ip}`);
-      const kept = await conclave.triggers.receiveWebhook(param("token")(req) ?? "", req.body ?? null, pickHeaders(req.headers));
+      const kept = await ubyss.triggers.receiveWebhook(param("token")(req) ?? "", req.body ?? null, pickHeaders(req.headers));
       return reply.code(202).send({ accepted: true, eventId: kept.eventId, duplicate: kept.duplicate });
     });
   });

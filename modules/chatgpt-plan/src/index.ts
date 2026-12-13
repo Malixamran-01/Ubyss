@@ -1,5 +1,5 @@
-import { NodeCallError, type CallContext, type GenerateRequest, type GenerateResult, type MediaFile, type MediaRequest, type MediaResult, type ModelInfo } from "@conclave/contract";
-import { defineModule, httpError, statusForError, type ModuleContext } from "@conclave/module-sdk";
+import { NodeCallError, type CallContext, type GenerateRequest, type GenerateResult, type MediaFile, type MediaRequest, type MediaResult, type ModelInfo } from "@ubyss/contract";
+import { defineModule, httpError, statusForError, type ModuleContext } from "@ubyss/module-sdk";
 
 /**
  * ChatGPT models on a person's own ChatGPT plan, with no API key.
@@ -7,14 +7,14 @@ import { defineModule, httpError, statusForError, type ModuleContext } from "@co
  * This is OpenAI's "Sign in with ChatGPT" for open-source, locally hosted
  * apps: the person signs in with ChatGPT in their browser, OpenAI issues this
  * app its own client and tokens, and requests go to the public Responses API
- * with the access token, drawing on that person's plan. Conclave never sees a
+ * with the access token, drawing on that person's plan. Ubyss never sees a
  * password, and never reads a sign-in saved by another app.
  *
  * Rules that follow from it:
  * - The connection belongs to the person who signed in. Tasks other people
  *   start never use it (the orchestrator refuses them), so one plan is never
  *   shared across a team.
- * - It is offered only where Conclave runs on the person's own computer: the
+ * - It is offered only where Ubyss runs on the person's own computer: the
  *   sign-in must return to a loopback address (http://127.0.0.1:<port>).
  * - Usage counts against the plan's own limits, so a call costs nothing here.
  *
@@ -292,7 +292,7 @@ async function* readSse(res: Response, signal: AbortSignal): AsyncGenerator<stri
 
 export default defineModule({
   manifest: {
-    id: "conclave/chatgpt-plan",
+    id: "ubyss/chatgpt-plan",
     version: "1.0.0",
     name: "ChatGPT (your plan)",
     description: "ChatGPT models on your own ChatGPT plan, for text. You sign in with ChatGPT; no API key, and only your own tasks use it.",

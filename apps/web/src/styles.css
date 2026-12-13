@@ -3,7 +3,7 @@
 @import "@fontsource-variable/geist-mono";
 
 /*
- * Conclave design tokens. Dark (jet black and navy) is the reference theme; light mirrors it.
+ * Ubyss design tokens. Dark (jet black and navy) is the reference theme; light mirrors it.
  * Surfaces stay neutral, navy marks the one action that moves work forward, and colour that means
  * something (waiting, failed, done) is used for small marks and text only. See CLAUDE.md.
  * Fonts are bundled so a self-hosted instance makes no outside requests (SRS 2.4).
@@ -349,6 +349,32 @@
   background: var(--raised);
   padding: 10px 12px;
 }
+/* Tables scroll sideways inside their own frame, so a wide one never widens the page. */
+.prose-text .prose-table {
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.prose-text table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
+.prose-text th,
+.prose-text td {
+  padding: 6px 10px;
+  vertical-align: top;
+  border-top: 1px solid var(--line);
+}
+.prose-text thead th {
+  border-top: 0;
+  font-weight: 500;
+  color: var(--ink-2);
+  background: var(--raised);
+  white-space: nowrap;
+}
 .prose-text pre code {
   background: none;
   padding: 0;
@@ -687,4 +713,31 @@ input[type="checkbox"][role="switch"]:checked::before {
   input[type="radio"]::before {
     transition: none;
   }
+}
+
+/* The open task docking beside the list: it fades in and settles from the right, once. */
+@keyframes dock-in {
+  from {
+    opacity: 0;
+    transform: translateX(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.dock-in {
+  animation: dock-in 220ms var(--ease);
+}
+@media (prefers-reduced-motion: reduce) {
+  .dock-in {
+    animation: none;
+  }
+}
+
+/* While a column edge is dragged: the resize cursor everywhere, and no text gets selected. */
+html[data-resizing],
+html[data-resizing] * {
+  cursor: col-resize !important;
+  user-select: none !important;
 }

@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /**
- * Fills a fresh Conclave instance with demo data for a presentation.
+ * Fills a fresh Ubyss instance with demo data for a presentation.
  *
  *   docker compose -f compose.yaml -f compose.demo.yaml up -d --build
- *   CONCLAVE_SETUP_CODE=<the code> node scripts/demo-seed.mjs [http://localhost:8787]
+ *   UBYSS_SETUP_CODE=<the code> node scripts/demo-seed.mjs [http://localhost:8787]
  *   node scripts/demo-seed.mjs --spread        (optional, see below)
  *
  * Everything goes through the public API, the way a person would do it, so
@@ -46,11 +46,11 @@ class Session {
   async call(method, path, body) {
     const res = await fetch(`${BASE}${path}`, {
       method,
-      headers: { "x-requested-with": "conclave", ...(this.cookie ? { cookie: this.cookie } : {}), ...(body !== undefined ? { "content-type": "application/json" } : {}) },
+      headers: { "x-requested-with": "ubyss", ...(this.cookie ? { cookie: this.cookie } : {}), ...(body !== undefined ? { "content-type": "application/json" } : {}) },
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
     });
     const set = res.headers.getSetCookie?.() ?? [];
-    for (const c of set) if (c.startsWith("conclave_session=")) this.cookie = c.split(";")[0];
+    for (const c of set) if (c.startsWith("ubyss_session=")) this.cookie = c.split(";")[0];
     const text = await res.text();
     const data = text ? JSON.parse(text) : null;
     if (!res.ok) throw new Error(`${this.label}: ${method} ${path} → ${res.status} ${data?.title ?? ""} ${data?.detail ?? ""}`.trim());
@@ -79,7 +79,7 @@ update audit_log l set at = l.at - s.d from approvals a join runs r on r.id = a.
 commit;
 select count(*) as tasks_moved from shift;
 `;
-  const out = execFileSync("docker", ["compose", "-f", "compose.yaml", "-f", "compose.demo.yaml", "exec", "-T", "postgres", "psql", "-U", "conclave", "-d", "conclave", "-v", "ON_ERROR_STOP=1", "-q"], { input: sql, encoding: "utf8" });
+  const out = execFileSync("docker", ["compose", "-f", "compose.yaml", "-f", "compose.demo.yaml", "exec", "-T", "postgres", "psql", "-U", "ubyss", "-d", "ubyss", "-v", "ON_ERROR_STOP=1", "-q"], { input: sql, encoding: "utf8" });
   say(out.trim());
   say("Done: finished tasks now spread over the last three weeks.");
   process.exit(0);
@@ -99,8 +99,8 @@ if (!state.setupRequired) {
     process.exit(0);
   }
 } else {
-  const setupCode = process.env.CONCLAVE_SETUP_CODE ?? "";
-  if (state.setupCodeRequired && !setupCode) throw new Error("Set CONCLAVE_SETUP_CODE to the code in the server log (docker compose logs conclave).");
+  const setupCode = process.env.UBYSS_SETUP_CODE ?? "";
+  if (state.setupCodeRequired && !setupCode) throw new Error("Set UBYSS_SETUP_CODE to the code in the server log (docker compose logs ubyss).");
   accounts.owner = randomBytes(12).toString("base64url");
   await owner.call("POST", "/v1/auth/setup", { name: PEOPLE.owner.name, email: PEOPLE.owner.email, password: accounts.owner, orgName: ORG, ...(setupCode ? { setupCode } : {}) });
   say(`Set up ${ORG} with ${PEOPLE.owner.name} as owner.`);
@@ -133,10 +133,10 @@ const connect = async (body) => {
   say(`Connected ${c.name}: ${t.ok ? "working" : `NOT working (${t.detail})`}`);
   return c;
 };
-const fast = await connect({ moduleId: "conclave/mock-model", name: "Fast model (mock)", values: {}, spendLimitUsd: 20 });
-const strong = await connect({ moduleId: "conclave/mock-model", name: "Strong model (mock)", values: { latencyMs: 150 }, spendLimitUsd: 50 });
-const handbook = await connect({ moduleId: "conclave/notes", name: "Company handbook", values: { folder: "" } });
-const agentConn = await connect({ moduleId: "conclave/sidecar", name: "Field agent (sample)", values: { command: SIDECAR, settings: '{"stepMs": 250}', pricePerMinuteUsd: 0.02 } });
+const fast = await connect({ moduleId: "ubyss/mock-model", name: "Fast model (mock)", values: {}, spendLimitUsd: 20 });
+const strong = await connect({ moduleId: "ubyss/mock-model", name: "Strong model (mock)", values: { latencyMs: 150 }, spendLimitUsd: 50 });
+const handbook = await connect({ moduleId: "ubyss/notes", name: "Company handbook", values: { folder: "" } });
+const agentConn = await connect({ moduleId: "ubyss/sidecar", name: "Field agent (sample)", values: { command: SIDECAR, settings: '{"stepMs": 250}', pricePerMinuteUsd: 0.02 } });
 
 // -------------------------------------------------------------- workspaces
 

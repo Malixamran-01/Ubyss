@@ -1,4 +1,4 @@
-import type { RunStatus, RunSummaryDto } from "@conclave/contract";
+import type { RunStatus, RunSummaryDto } from "@ubyss/contract";
 import { plainError } from "../../../lib/errors";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
@@ -7,7 +7,6 @@ import { api } from "../../../lib/api";
 import { useWorkspaceCan } from "../../../lib/auth";
 import { ago, clock, money, stepLabel } from "../../../lib/format";
 import {
-  CloseButton,
   cx,
   Drawer,
   Empty,
@@ -24,7 +23,7 @@ import { useWorkspace } from "../WorkspaceLayout";
 import { NewTaskCard } from "./NewTaskCard";
 import { ScheduleDialog } from "./ScheduleDialog";
 import { TaskPanel } from "./TaskPanel";
-import { useKept } from "../../../lib/kept";
+import { useDocked } from "../../../lib/media";
 
 type Group = {
   key: string;
@@ -56,7 +55,7 @@ const GROUPS: Group[] = [
     match: (s) => s === "succeeded",
   },
 ];
-const CLOSED_KEY = "conclave.tasks.closedGroups";
+const CLOSED_KEY = "ubyss.tasks.closedGroups";
 
 function subline(t: RunSummaryDto): { text: string; bad?: boolean } {
   if (t.status === "failed")
@@ -126,11 +125,11 @@ export function TasksTab() {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const canRun = useWorkspaceCan(ws.data, "task:run");
+  const docked = useDocked();
   const tasks = useQuery({
     queryKey: ["tasks", workspaceId],
     queryFn: () => api.tasks(workspaceId),
   });
-  const [search, setSearch] = useKept(`tasks:search:${workspaceId}`, "");
   const [closed, setClosed] = useState<Record<string, boolean>>(() => {
     try {
       return JSON.parse(localStorage.getItem(CLOSED_KEY) ?? "{}") as Record<
@@ -207,10 +206,7 @@ export function TasksTab() {
   const ctx = useContextMenu(menuFor);
 
   if (!ws.data) return null;
-  const q = search.trim().toLowerCase();
-  const all = (tasks.data ?? []).filter(
-    (t) => !q || t.title.toLowerCase().includes(q),
-  );
+  const all = tasks.data ?? [];
   const toggle = (key: string) =>
     setClosed((c) => {
       const next = { ...c, [key]: !c[key] };
@@ -219,24 +215,8 @@ export function TasksTab() {
     });
 
   return (
-    <main className="flex w-full max-w-[1040px] flex-col gap-8 px-4 py-6 md:px-8">
-      <NewTaskCard ws={ws.data} />
+    <main className="@container mx-auto flex w-full max-w-[880px] flex-1 flex-col gap-8 px-4 pt-6 md:px-8">
 
-      {(tasks.data?.length ?? 0) > 0 ? (
-        <div className="-mb-4 flex items-center justify-end">
-          <label htmlFor="task-search" className="sr-only">
-            Search tasks
-          </label>
-          <input
-            id="task-search"
-            type="search"
-            placeholder="Search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="h-8 w-[220px] rounded-lg border border-line bg-surface px-3 text-[13px] text-ink transition-colors placeholder:text-muted hover:border-line-strong focus:border-accent-ink focus:outline-none"
-          />
-        </div>
-      ) : null}
 
       {GROUPS.map((g) => {
         const rows = all.filter((t) => g.match(t.status));
@@ -293,7 +273,7 @@ export function TasksTab() {
                       key={t.id}
                       {...ctx.bind(t)}
                       className={cx(
-                        "grid min-h-[60px] grid-cols-[16px_minmax(0,1fr)_auto_72px_96px] items-center gap-4 px-4 transition-colors hover:bg-surface-2 max-md:grid-cols-[16px_minmax(0,1fr)_auto]",
+                        "grid min-h-[60px] grid-cols-[16px_minmax(0,1fr)_auto_72px_96px] items-center gap-4 px-4 transition-colors hover:bg-surface-2 @max-xl:grid-cols-[16px_minmax(0,1fr)_auto]",
                         i > 0 && "border-t border-line-soft",
                         selected && "!bg-selected",
                       )}
@@ -318,7 +298,7 @@ export function TasksTab() {
                         card={<RailCard t={t} />}
                         width={280}
                         focusable
-                        className="max-md:hidden"
+                        className="@max-xl:hidden"
                       >
                         <span className="block py-2">
                           <StepRail segs={railOf(t)} />
@@ -329,7 +309,7 @@ export function TasksTab() {
                         width={260}
                         align="end"
                         focusable
-                        className="text-right max-md:hidden"
+                        className="text-right @max-xl:hidden"
                       >
                         <span className="font-mono text-xs text-ink-2">
                           {money(t.costUsd)}
@@ -339,13 +319,13 @@ export function TasksTab() {
                         {t.status === "waiting" ? (
                           <Link
                             to={`/workspaces/${workspaceId}/tasks/${t.id}`}
-                            className="press flex h-8 items-center rounded-lg border border-line bg-raised px-3 max-md:hidden text-[13px] text-ink no-underline transition-[background-color,border-color,transform] hover:border-line-strong hover:bg-raised-2 hover:text-ink"
+                            className="press flex h-8 items-center rounded-lg border border-line bg-raised px-3 @max-xl:hidden text-[13px] text-ink no-underline transition-[background-color,border-color,transform] hover:border-line-strong hover:bg-raised-2 hover:text-ink"
                           >
                             Review
                           </Link>
                         ) : (
                           <span
-                            className="font-mono text-xs text-muted max-md:hidden"
+                            className="font-mono text-xs text-muted @max-xl:hidden"
                             title={fullDate(t.createdAt)}
                           >
                             {clock(t.createdAt)}
@@ -374,27 +354,22 @@ export function TasksTab() {
         </Empty>
       ) : null}
       {ctx.menu}
+      {/* The composer docks at the foot of the list and stays there while the list scrolls. */}
+      <NewTaskCard ws={ws.data} />
 
+      {/* Wide screens dock the open task beside the list (WorkspaceLayout); narrow ones open it over the list. */}
       <Drawer
-        open={!!taskId}
+        open={!!taskId && !docked}
         onClose={() => void navigate({ to: `/workspaces/${workspaceId}` })}
         label="Task details"
         width={520}
       >
         {taskId ? (
-          <div className="flex min-h-0 flex-1 flex-col">
-            <div className="flex justify-end px-4 pt-4">
-              <CloseButton
-                onClick={() =>
-                  void navigate({ to: `/workspaces/${workspaceId}` })
-                }
-                label="Close task details"
-              />
-            </div>
-            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pb-6">
-              <TaskPanel key={taskId} taskId={taskId} />
-            </div>
-          </div>
+          <TaskPanel
+            key={taskId}
+            taskId={taskId}
+            onClose={() => void navigate({ to: `/workspaces/${workspaceId}` })}
+          />
         ) : null}
       </Drawer>
       <ScheduleDialog

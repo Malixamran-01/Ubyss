@@ -1,6 +1,6 @@
 # Branching and connectors in the node editor (WF-009)
 
-How Conclave decides which way a workflow goes. It covers what other tools do, what we built, how the engine decides, and what is left for later.
+How Ubyss decides which way a workflow goes. It covers what other tools do, what we built, how the engine decides, and what is left for later.
 
 ## What other tools do
 
@@ -83,7 +83,7 @@ Checks when you save:
 
 A loop is a connector from a step back to an earlier step, or to itself. It's drawn as a violet arc under the nodes, from the violet dot on top of a step.
 
-When the step that ends the loop finishes, Conclave checks the loop's "stop when" rules against that step's output:
+When the step that ends the loop finishes, Ubyss checks the loop's "stop when" rules against that step's output:
 - **The rules hold:** the loop ends, and later steps run with this round's output.
 - **The rules don't hold, and rounds are left:** everything from the loop's start onward runs again.
 - **The limit is reached** (1 to 20 rounds, 3 by default): the task either carries on with the last round or fails, whichever you chose.

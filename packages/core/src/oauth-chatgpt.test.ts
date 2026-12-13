@@ -30,11 +30,11 @@ function tokenEndpoint() {
 describe("Sign in with ChatGPT", () => {
   it("returns only to this computer's loopback address, never localhost by name", () => {
     expect(loopbackRedirect("http://localhost:8787")).toBe("http://127.0.0.1:8787/v1/oauth/callback");
-    expect(loopbackRedirect("https://conclave.example.com")).toBeNull();
+    expect(loopbackRedirect("https://ubyss.example.com")).toBeNull();
   });
 
   it("is refused on a shared server, with what to do instead", async () => {
-    await expect(new OAuthFlows("https://conclave.example.com").start(actor, "c1", target)).rejects.toThrow(/only when Conclave runs on your own computer/);
+    await expect(new OAuthFlows("https://ubyss.example.com").start(actor, "c1", target)).rejects.toThrow(/only when Ubyss runs on your own computer/);
   });
 
   it("asks for plan usage, with PKCE, the host id and the registration entrypoint", async () => {
@@ -47,7 +47,7 @@ describe("Sign in with ChatGPT", () => {
       resource: CHATGPT.resource,
       code_challenge_method: "S256",
       ext_agent_host_id: HOST,
-      agent_name_hint: "Conclave",
+      agent_name_hint: "Ubyss",
     });
     expect(u.searchParams.get("scope")).toContain("chatgpt.tokens.use.direct");
     expect(u.searchParams.get("nonce")).toBeTruthy();

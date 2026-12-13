@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { extname, join, relative, resolve, sep } from "node:path";
-import { NodeCallError, type KnowledgeSource, type Passage } from "@conclave/contract";
-import { defineModule, type ConclaveModule } from "@conclave/module-sdk";
+import { NodeCallError, type KnowledgeSource, type Passage } from "@ubyss/contract";
+import { defineModule, type UbyssModule } from "@ubyss/module-sdk";
 
 /**
  * A folder of notes as a knowledge source (Knowledge port, SRS 4.11): Markdown
@@ -89,12 +89,12 @@ export function chunksOf(text: string, fallbackTitle: string): { title: string; 
   return out;
 }
 
-export function notesModule(opts: NotesOptions): ConclaveModule {
+export function notesModule(opts: NotesOptions): UbyssModule {
   const base = resolve(opts.baseDir);
 
   return defineModule({
     manifest: {
-      id: "conclave/notes",
+      id: "ubyss/notes",
       version: "1.0.0",
       name: "Notes folder",
       description: "Markdown and text files in a folder on this server, such as an Obsidian vault or your docs. Searched where they are; nothing is copied or sent anywhere.",

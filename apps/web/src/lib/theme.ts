@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 
 /** Dark (jet black and navy) is the reference theme; light and system are opt-in. */
 export type ThemeChoice = "light" | "dark" | "system";
-const KEY = "conclave.theme";
+const KEY = "ubyss.theme";
 const listeners = new Set<() => void>();
 const media = window.matchMedia("(prefers-color-scheme: dark)");
 

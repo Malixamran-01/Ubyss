@@ -1,4 +1,4 @@
-import type { SpanSystem, TraceDto, TraceSpanDto } from "@conclave/contract";
+import type { SpanSystem, TraceDto, TraceSpanDto } from "@ubyss/contract";
 import { plainLine } from "../../../lib/errors";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";

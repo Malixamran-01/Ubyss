@@ -1,4 +1,4 @@
-import { isRole, type Conclave } from "@conclave/core";
+import { isRole, type Ubyss } from "@ubyss/core";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { param, principal } from "../auth/guard";
@@ -7,8 +7,8 @@ const role = z.string().refine(isRole, "Unknown role.");
 const uuid = z.string().uuid();
 
 /** Members, invites and per-workspace role overrides (ACC-003, ACC-004). */
-export function orgRoutes(app: FastifyInstance, conclave: Conclave, publicUrl: string) {
-  const a = conclave.accounts;
+export function orgRoutes(app: FastifyInstance, ubyss: Ubyss, publicUrl: string) {
+  const a = ubyss.accounts;
 
   app.get("/v1/org/members", { config: { guard: { auth: "user" } } }, async (req) => a.members(principal(req)));
 
@@ -45,7 +45,7 @@ export function orgRoutes(app: FastifyInstance, conclave: Conclave, publicUrl: s
   app.put("/v1/workspaces/:id/members/:userId", { config: { guard: { auth: "user", perm: "member:manage" } } }, async (req) => {
     const body = z.object({ role: role.nullable() }).parse(req.body);
     // Overrides change who may do what in a workspace, so only member managers set them.
-    await conclave.access.ensure(conclave.db, principal(req), "workspace:read", ws(req));
+    await ubyss.access.ensure(ubyss.db, principal(req), "workspace:read", ws(req));
     await a.setWorkspaceRole(principal(req), ws(req), uuid.parse(param("userId")(req)), body.role as never);
     return a.workspaceMembers(principal(req), ws(req));
   });

@@ -7,8 +7,8 @@ import {
   type InboxKind,
   type NotificationPrefsDto,
   type NotificationSettingsDto,
-} from "@conclave/contract";
-import { iso, type Db, type Queryable } from "@conclave/db";
+} from "@ubyss/contract";
+import { iso, type Db, type Queryable } from "@ubyss/db";
 import nodemailer from "nodemailer";
 import webpush from "web-push";
 import { toInboxDto, type InboxRow } from "./dto";
@@ -48,7 +48,7 @@ export function smtpMailer(url: string, from: string): Mailer {
 
 export interface NotifierOptions {
   mailer?: Mailer;
-  /** Where links in pushes and emails point, e.g. https://conclave.example.com */
+  /** Where links in pushes and emails point, e.g. https://ubyss.example.com */
   publicUrl?: string;
   /** VAPID contact, a mailto: or https: URL (RFC 8292). */
   vapidSubject?: string;
@@ -395,7 +395,7 @@ export class Notifier {
         const pushes = [
           ...urgent.map((d) => pushPayload(d, this.link(`/inbox?item=${d.id}`))),
           ...(ordinary.length > SUMMARY_AFTER
-            ? [{ title: `${ordinary.length} new items in your inbox`, body: summarize(ordinary), url: this.link("/inbox"), tag: "conclave-summary", urgent: false }]
+            ? [{ title: `${ordinary.length} new items in your inbox`, body: summarize(ordinary), url: this.link("/inbox"), tag: "ubyss-summary", urgent: false }]
             : ordinary.map((d) => pushPayload(d, this.link(`/inbox?item=${d.id}`)))),
         ];
         for (const p of pushes) report.pushes += await this.pushTo(first.org_id, userId, p);
@@ -451,7 +451,7 @@ export class Notifier {
       runId: null,
       approvalId: null,
       title: "Test notification",
-      body: "Notifications from Conclave reach you here.",
+      body: "Notifications from Ubyss reach you here.",
       path: "Settings > Notifications",
       action: null,
       resolved: false,
@@ -552,7 +552,7 @@ function digestDue(p: PrefsRow, now: Date): boolean {
 
 function digestEmail(items: InboxItemDto[], name: string, inboxUrl: string, kind: DigestFrequency | "test"): { subject: string; text: string; html: string } {
   const open = items.filter((i) => !i.resolved);
-  const subject = kind === "test" ? "Conclave: test email" : `Conclave: ${summarize(items)}`;
+  const subject = kind === "test" ? "Ubyss: test email" : `Ubyss: ${summarize(items)}`;
   const line = (i: InboxItemDto) => `${i.resolved ? "(done) " : ""}${i.title}${i.path ? ` — ${i.path}` : ""}`;
   const intro =
     kind === "test"

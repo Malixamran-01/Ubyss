@@ -1,8 +1,8 @@
 import { brandDomain, iconLogo, Logos, siteDomain } from "./plugins/logos";
-import { PLUGIN_CATEGORIES } from "@conclave/contract";
-import httpApi from "@conclave/module-http-api";
-import mcp from "@conclave/module-mcp";
-import { testCallContext } from "@conclave/module-sdk/conformance";
+import { PLUGIN_CATEGORIES } from "@ubyss/contract";
+import httpApi from "@ubyss/module-http-api";
+import mcp from "@ubyss/module-mcp";
+import { testCallContext } from "@ubyss/module-sdk/conformance";
 import { afterEach, describe, expect, it } from "vitest";
 import { FEATURED, fromRegistry, guessCategory, McpDirectory } from "./plugins";
 import { harness, type Harness } from "./test-helpers";
@@ -44,35 +44,35 @@ describe("the featured catalogue", () => {
 describe("listing plugins", () => {
   it("filters by words and shelf, pages, and counts each shelf", async () => {
     h = await harness();
-    const all = await h.conclave.plugins.list(h.actor);
+    const all = await h.ubyss.plugins.list(h.actor);
     expect(all.total).toBe(FEATURED.length);
     expect(all.plugins).toHaveLength(60);
     expect(all.next).toBe("60");
-    const next = await h.conclave.plugins.list(h.actor, { cursor: all.next! });
+    const next = await h.ubyss.plugins.list(h.actor, { cursor: all.next! });
     expect(next.plugins[0]!.id).toBe(FEATURED[60]!.id);
 
-    const crm = await h.conclave.plugins.list(h.actor, { category: "crm" });
+    const crm = await h.ubyss.plugins.list(h.actor, { category: "crm" });
     expect(crm.plugins.every((p) => p.category === "crm")).toBe(true);
-    const words = await h.conclave.plugins.list(h.actor, { q: "google sheets" });
+    const words = await h.ubyss.plugins.list(h.actor, { q: "google sheets" });
     expect(words.plugins.map((p) => p.id)).toContain("google-sheets");
     expect(words.categories).toContainEqual({ id: "data", count: expect.any(Number) });
   });
 
   it("adds an organisation's own plugin, lists it first, and removes it", async () => {
     h = await harness();
-    const own = await h.conclave.plugins.addCustom(h.actor, { name: "Billing API", category: "finance", kind: "api", url: "https://billing.internal.test/v2", auth: "key", authType: "header", authName: "X-Key" });
-    expect(own).toMatchObject({ source: "custom", moduleId: "conclave/http-api", values: { baseUrl: "https://billing.internal.test/v2", authType: "header", authName: "X-Key" } });
-    expect((await h.conclave.plugins.list(h.actor)).plugins[0]!.id).toBe(own.id);
-    expect((await h.conclave.plugins.list(h.actor, { source: "custom" })).total).toBe(1);
-    await expect(h.conclave.plugins.addCustom(h.actor, { name: "", category: "finance", kind: "mcp", url: "nope", auth: "none" })).rejects.toThrow();
-    await h.conclave.plugins.removeCustom(h.actor, own.id);
-    expect((await h.conclave.plugins.list(h.actor, { source: "custom" })).total).toBe(0);
-    await expect(h.conclave.plugins.removeCustom(h.actor, own.id)).rejects.toThrow(/not found/);
+    const own = await h.ubyss.plugins.addCustom(h.actor, { name: "Billing API", category: "finance", kind: "api", url: "https://billing.internal.test/v2", auth: "key", authType: "header", authName: "X-Key" });
+    expect(own).toMatchObject({ source: "custom", moduleId: "ubyss/http-api", values: { baseUrl: "https://billing.internal.test/v2", authType: "header", authName: "X-Key" } });
+    expect((await h.ubyss.plugins.list(h.actor)).plugins[0]!.id).toBe(own.id);
+    expect((await h.ubyss.plugins.list(h.actor, { source: "custom" })).total).toBe(1);
+    await expect(h.ubyss.plugins.addCustom(h.actor, { name: "", category: "finance", kind: "mcp", url: "nope", auth: "none" })).rejects.toThrow();
+    await h.ubyss.plugins.removeCustom(h.actor, own.id);
+    expect((await h.ubyss.plugins.list(h.actor, { source: "custom" })).total).toBe(0);
+    await expect(h.ubyss.plugins.removeCustom(h.actor, own.id)).rejects.toThrow(/not found/);
   });
 
   it("remembers the plugin a connection was made from", async () => {
     h = await harness({ modules: [mcp] });
-    const conn = await h.conclave.connections.create(h.actor, { moduleId: "conclave/mcp", name: "DeepWiki", values: { url: "https://mcp.deepwiki.com/mcp", auth: "none" }, pluginId: "deepwiki" });
+    const conn = await h.ubyss.connections.create(h.actor, { moduleId: "ubyss/mcp", name: "DeepWiki", values: { url: "https://mcp.deepwiki.com/mcp", auth: "none" }, pluginId: "deepwiki" });
     expect(conn.pluginId).toBe("deepwiki");
     expect(conn.oauth).toBeUndefined();
   });
@@ -159,9 +159,9 @@ describe("signing in with OAuth", () => {
   it("registers with an MCP server's authorization server and sends the person to sign in", async () => {
     const world = fakeOAuthWorld();
     h = await harness({ modules: [mcp], fetch: world.fetchImpl });
-    const conn = await h.conclave.connections.create(h.actor, { moduleId: "conclave/mcp", name: "Svc", values: { url: "https://mcp.svc.test/mcp", auth: "oauth" } });
+    const conn = await h.ubyss.connections.create(h.actor, { moduleId: "ubyss/mcp", name: "Svc", values: { url: "https://mcp.svc.test/mcp", auth: "oauth" } });
     expect(conn.oauth).toEqual({ signedIn: false, expiresAt: null });
-    const { authorizeUrl } = await h.conclave.oauth.start(h.actor, conn.id, await h.conclave.connections.oauthTarget(h.actor, conn.id));
+    const { authorizeUrl } = await h.ubyss.oauth.start(h.actor, conn.id, await h.ubyss.connections.oauthTarget(h.actor, conn.id));
     const u = new URL(authorizeUrl);
     expect(u.origin + u.pathname).toBe("https://auth.svc.test/authorize");
     expect(u.searchParams.get("client_id")).toBe("registered-1");
@@ -170,32 +170,32 @@ describe("signing in with OAuth", () => {
     expect(u.searchParams.get("scope")).toBe("read write");
     expect(u.searchParams.get("redirect_uri")).toBe("http://localhost:8787/v1/oauth/callback");
     const registered = world.calls.find((c) => c.url === "https://auth.svc.test/register")!;
-    expect(JSON.parse(registered.body)).toMatchObject({ client_name: "Conclave", token_endpoint_auth_method: "none" });
+    expect(JSON.parse(registered.body)).toMatchObject({ client_name: "Ubyss", token_endpoint_auth_method: "none" });
 
-    const done = await h.conclave.oauth.finish(u.searchParams.get("state")!, "code-1");
+    const done = await h.ubyss.oauth.finish(u.searchParams.get("state")!, "code-1");
     expect(done.connectionId).toBe(conn.id);
     expect(done.secrets.token).toBe("at-1");
-    await expect(h.conclave.oauth.finish(u.searchParams.get("state")!, "code-1")).rejects.toThrow(/expired/);
+    await expect(h.ubyss.oauth.finish(u.searchParams.get("state")!, "code-1")).rejects.toThrow(/expired/);
   });
 
   it("signs a REST API in with the person's own app, and renews the token before it runs out", async () => {
     const world = fakeOAuthWorld();
     h = await harness({ modules: [httpApi], fetch: world.fetchImpl });
-    const conn = await h.conclave.connections.create(h.actor, {
-      moduleId: "conclave/http-api",
+    const conn = await h.ubyss.connections.create(h.actor, {
+      moduleId: "ubyss/http-api",
       name: "Svc API",
       values: { baseUrl: "https://api.svc.test/v1", authType: "oauth2", authorizeUrl: "https://login.svc.test/authorize", tokenUrl: "https://login.svc.test/token", scopes: "read", clientId: "my-app", clientSecret: "shh" },
     });
-    const { authorizeUrl } = await h.conclave.oauth.start(h.actor, conn.id, await h.conclave.connections.oauthTarget(h.actor, conn.id));
+    const { authorizeUrl } = await h.ubyss.oauth.start(h.actor, conn.id, await h.ubyss.connections.oauthTarget(h.actor, conn.id));
     const u = new URL(authorizeUrl);
     expect(u.searchParams.get("client_id")).toBe("my-app");
     expect(u.searchParams.get("scope")).toBe("read");
-    const done = await h.conclave.oauth.finish(u.searchParams.get("state")!, "code-1");
-    await h.conclave.connections.writeSecrets(done.actor, done.connectionId, done.secrets, {});
-    expect((await h.conclave.connections.get(h.actor, conn.id)).oauth).toEqual({ signedIn: true, expiresAt: null });
+    const done = await h.ubyss.oauth.finish(u.searchParams.get("state")!, "code-1");
+    await h.ubyss.connections.writeSecrets(done.actor, done.connectionId, done.secrets, {});
+    expect((await h.ubyss.connections.get(h.actor, conn.id)).oauth).toEqual({ signedIn: true, expiresAt: null });
 
     // The first token lasts 30 seconds, so it is renewed before the call.
-    const { instance } = await h.conclave.connections.instance(h.actor, conn.id);
+    const { instance } = await h.ubyss.connections.instance(h.actor, conn.id);
     const out = await instance.ports.tool!.call("get", { path: "me" }, testCallContext());
     expect(out.data).toEqual({ status: 200, body: { auth: "Bearer at-2" } });
     const refresh = world.calls.filter((c) => c.url === "https://login.svc.test/token").at(-1)!;
@@ -204,7 +204,7 @@ describe("signing in with OAuth", () => {
 
   it("refuses connections that do not sign in with OAuth", async () => {
     h = await harness();
-    await expect(h.conclave.oauth.start(h.actor, h.connectionId, await h.conclave.connections.oauthTarget(h.actor, h.connectionId))).rejects.toThrow(/does not sign in/);
+    await expect(h.ubyss.oauth.start(h.actor, h.connectionId, await h.ubyss.connections.oauthTarget(h.actor, h.connectionId))).rejects.toThrow(/does not sign in/);
   });
 });
 

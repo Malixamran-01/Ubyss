@@ -18,8 +18,8 @@ import {
   type WorkspaceDto,
   type WorkspaceTemplate,
   workspaceTemplateSchema,
-} from "@conclave/contract";
-import { iso, json, num, type Db, type Queryable } from "@conclave/db";
+} from "@ubyss/contract";
+import { iso, json, num, type Db, type Queryable } from "@ubyss/db";
 import { audit } from "./connections";
 import { conflict, invalid, notFound, type Actor } from "./errors";
 import { referencedSteps } from "./render";

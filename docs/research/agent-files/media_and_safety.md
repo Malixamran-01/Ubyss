@@ -24,7 +24,7 @@ In practice the agent shells out to FFmpeg (video/audio), plus Whisper-style tra
 
 ### Inferences
 - Typical binary set for a local media-capable agent node: `ffmpeg`/`ffprobe` (video, audio, thumbnails, GIFs), ImageMagick or Pillow (images), Whisper / whisper.cpp (transcripts), Python with python-docx, openpyxl, python-pptx, pypdf/reportlab and matplotlib (documents and charts), LibreOffice headless (format conversion and rendering to PDF), and optionally Node + Remotion. I found no source that surveys this list. It is assembled from the workflows above and general knowledge.
-- Agents usually "discover" tools by running `ffmpeg -version` or `which`/`where` and installing with the OS package manager (winget/choco/brew/apt) or pip when it is missing. For Conclave, a node could report a capability inventory (binary, version, path) up front so the control room can say "this device can't do video" before a task starts.
+- Agents usually "discover" tools by running `ffmpeg -version` or `which`/`where` and installing with the OS package manager (winget/choco/brew/apt) or pip when it is missing. For Ubyss, a node could report a capability inventory (binary, version, path) up front so the control room can say "this device can't do video" before a task starts.
 - Pinning FFmpeg to a fixed minimum version matters for security (see the HLS CVE below), not only for features.
 
 ### Gaps
@@ -47,7 +47,7 @@ Encoding time scales with duration × resolution ÷ machine speed. 1080p H.264 o
 ### Inferences
 - Rough sizing: a 10-minute 1080p H.264 output at ~5–8 Mbps is about 375–600 MB. 4K or ProRes inputs reach several GB. This is arithmetic from typical bitrates, not a sourced figure. Collection limits should therefore be in hundreds of MB to a few GB per file, with resumable or chunked transfer.
 - On a laptop, a re-encode of a 10-minute 1080p clip takes ~4–10 min; stream copy (`-c copy`) cuts take seconds. The agent should prefer stream copy when frame-accurate cuts aren't needed. This is an inference from the speeds above.
-- Conclave should treat media steps as long-running. Parse `-progress` (or the MCP status) into the step rail, give each step a wall-clock timeout plus a no-progress timeout, support cancel (kill the process tree), and clean up partial outputs.
+- Ubyss should treat media steps as long-running. Parse `-progress` (or the MCP status) into the step rail, give each step a wall-clock timeout plus a no-progress timeout, support cancel (kill the process tree), and clean up partial outputs.
 - Common agent failure modes to design for: invented FFmpeg flags, filtergraph syntax errors, odd-dimension errors with yuv420p/libx264, audio/video desync after concat of mismatched streams, overwrite prompts hanging a non-interactive run (always pass `-y` or `-n`, and `-nostdin`), and fonts missing for subtitle burn-in. These come from general FFmpeg knowledge, not a source fetched here.
 
 ### Gaps
@@ -109,7 +109,7 @@ Real CVEs in Claude Code and Codex CLI show that symlink-following, path re-reso
 - The Codex CVE-2025-55345 PoC chains prompt injection (AGENTS.md) with a planted symlink. Injection plus file-write is the realistic combined threat — [JFrog](https://research.jfrog.com/vulnerabilities/codex-cli-symlink-arbitrary-file-overwrite-jfsa-2025-001378631/)
 
 ### Inferences
-Recommended controls for Conclave (bridge collects outputs from a per-task folder; server stores and serves them):
+Recommended controls for Ubyss (bridge collects outputs from a per-task folder; server stores and serves them):
 1. **Per-task output root, fresh and empty.** Create it with a random name. On collection, walk it with `lstat` (never `stat`) and **skip or refuse** any symlink, junction or other reparse point. On Windows, check `fs.lstat().isSymbolicLink()` and also detect junctions; Node reports junctions as symlinks via lstat, but verify on the target Node version. Refuse files with `nlink > 1` (hardlinks to outside files). Don't follow directory links during the walk.
 2. **Open by descriptor, then verify.** Open each file with `O_NOFOLLOW` where available, `fstat` the descriptor, and compare dev and ino with the earlier lstat to close the check/use race. Read from that descriptor only. Alternatively use a root-bounded library (fs-safe) or have the bridge copy into a staging dir it alone controls. Never re-resolve a path string after validation (the CVE-2026-103435 pattern). On Windows, consider opting the bridge into RedirectionGuard.
 3. **Name handling.** Store under a server-generated ID, keeping the original name only as display metadata. Normalise to NFC, strip control characters, `/ \ : * ? " < > |`, leading dots, dashes and spaces, and trailing dots and spaces. Block Windows reserved names (CON, PRN, AUX, NUL, COM1–9, LPT1–9) and ADS colons. Cap length at about 200 bytes.

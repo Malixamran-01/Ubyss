@@ -1,7 +1,7 @@
-import { newId, type AgentSkill, type ConnectionDto, type ConnectionStatus, type ConnectionTestDto, type ModelInfo, type PortRef, type ToolInfo, type KnowledgeSource, type WorkflowInfo } from "@conclave/contract";
-import { iso, json, num, type Db, type Queryable } from "@conclave/db";
-import type { DockedModuleInfo, ModuleInstance } from "@conclave/module-sdk";
-import { ConclaveError, invalid, notFound, type Actor } from "./errors";
+import { newId, type AgentSkill, type ConnectionDto, type ConnectionStatus, type ConnectionTestDto, type ModelInfo, type PortRef, type ToolInfo, type KnowledgeSource, type WorkflowInfo } from "@ubyss/contract";
+import { iso, json, num, type Db, type Queryable } from "@ubyss/db";
+import type { DockedModuleInfo, ModuleInstance } from "@ubyss/module-sdk";
+import { UbyssError, invalid, notFound, type Actor } from "./errors";
 import { egressFetch, ModuleRuntime, type ModuleRegistry } from "./modules";
 import type { OAuthFlows } from "./oauth";
 import type { SecretVault } from "./secrets";
@@ -88,11 +88,11 @@ function toDto(row: ConnectionRow, registry?: ModuleRegistry): ConnectionDto {
 }
 
 /** Connections that run on one person's own plan. */
-export const PLAN_MODULE = "conclave/chatgpt-plan";
-const isPlanBridge = (moduleId: string, config: Record<string, unknown>) => moduleId === "conclave/bridge" && (config.plan === "yes" || config.plan === true);
+export const PLAN_MODULE = "ubyss/chatgpt-plan";
+const isPlanBridge = (moduleId: string, config: Record<string, unknown>) => moduleId === "ubyss/bridge" && (config.plan === "yes" || config.plan === true);
 
 const ownerOnly = (name: string) =>
-  new ConclaveError(403, "Not allowed", `${name} runs on its owner's own plan. Only they can sign it in or change it.`);
+  new UbyssError(403, "Not allowed", `${name} runs on its owner's own plan. Only they can sign it in or change it.`);
 
 export class Connections {
   readonly runtime = new ModuleRuntime();
@@ -102,7 +102,7 @@ export class Connections {
   private readonly baseFetch: typeof fetch;
   /** Bumped when secrets change in place, so instances are rebuilt with them. */
   private readonly secretStamp = new Map<string, number>();
-  /** Set by Conclave: renews OAuth tokens before they run out. */
+  /** Set by Ubyss: renews OAuth tokens before they run out. */
   oauth: OAuthFlows | null = null;
 
   constructor(db: Db, registry: ModuleRegistry, vault: SecretVault, baseFetch: typeof fetch = fetch) {

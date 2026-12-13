@@ -1,26 +1,26 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { manifestSchema, type ConclaveModule } from "@conclave/module-sdk";
+import { manifestSchema, type UbyssModule } from "@ubyss/module-sdk";
 
 /**
- * Modules installed on this server without changing Conclave (MOD-002).
+ * Modules installed on this server without changing Ubyss (MOD-002).
  *
  * A module is a file or package whose default export is `{ manifest, create }`,
  * usually made with `defineModule` from the Module SDK. They come from:
- * - a folder (CONCLAVE_MODULES_DIR, by default `<data dir>/modules`): every
+ * - a folder (UBYSS_MODULES_DIR, by default `<data dir>/modules`): every
  *   `.js`, `.mjs` or `.ts` file in it, and every sub-folder with a
  *   `package.json` or an `index` file;
- * - CONCLAVE_MODULES: a comma-separated list of package names or paths.
+ * - UBYSS_MODULES: a comma-separated list of package names or paths.
  *
  * These run inside the server with its privileges, so installing one is the
- * server admin's call, like CONCLAVE_SIDECARS. Their outside calls still go
+ * server admin's call, like UBYSS_SIDECARS. Their outside calls still go
  * through the egress check, and their secrets are still per connection. A
  * module that should not be trusted that far belongs in the remote, sidecar or
  * Local Bridge dock instead.
  */
 export interface LoadedModules {
-  modules: { module: ConclaveModule; from: string }[];
+  modules: { module: UbyssModule; from: string }[];
   /** Why a module was left out. The server still starts; one bad module must not take it down. */
   problems: { from: string; reason: string }[];
 }
@@ -67,7 +67,7 @@ export function scanModulesDir(dir: string): string[] {
 const looksLikePath = (spec: string) => spec.startsWith(".") || spec.startsWith("/") || isAbsolute(spec) || /\.(mjs|js|ts)$/.test(spec);
 
 /** Check that what a file exported is a module, and normalise its manifest. */
-function asModule(exported: unknown): ConclaveModule {
+function asModule(exported: unknown): UbyssModule {
   const mod = (exported as { default?: unknown })?.default ?? (exported as { module?: unknown })?.module ?? exported;
   // A CommonJS file imported from ESM puts its exports under `default` twice.
   const candidate = ((mod as { default?: unknown })?.default ?? mod) as { manifest?: unknown; create?: unknown } | undefined;
@@ -75,7 +75,7 @@ function asModule(exported: unknown): ConclaveModule {
   if (typeof candidate.create !== "function") throw new Error("its default export has no create() function. Export defineModule({ manifest, create }).");
   const parsed = manifestSchema.safeParse(candidate.manifest);
   if (!parsed.success) throw new Error(`its manifest is not valid: ${parsed.error.issues.map((i) => `${i.path.join(".") || "manifest"}: ${i.message}`).join("; ")}`);
-  return { manifest: parsed.data, create: candidate.create as ConclaveModule["create"] };
+  return { manifest: parsed.data, create: candidate.create as UbyssModule["create"] };
 }
 
 /**

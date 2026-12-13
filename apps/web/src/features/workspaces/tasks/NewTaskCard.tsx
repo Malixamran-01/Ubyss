@@ -1,62 +1,60 @@
-import type { WorkspaceDetailDto } from "@conclave/contract";
+import type { WorkspaceDetailDto, WorkspaceDto } from "@ubyss/contract";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { api, cleanBrief } from "../../../lib/api";
 import { useWorkspaceCan } from "../../../lib/auth";
 import { money } from "../../../lib/format";
-import { Button, ChoiceMenu, cx, ErrorNote } from "../../../ui";
-import { PlusIcon } from "../../../ui/icons";
+import { cx, ErrorNote, MenuButton, Meter, PopoverButton } from "../../../ui";
+import { barButton, MessageBar } from "../../../ui/message-bar";
 import { useKept } from "../../../lib/kept";
 
 /**
- * The composer. Folded, it is one line that says what it does; opened, it is the brief, the estimate and Run.
- * It opens on click, on N, and when a link lands on #new-task.
+ * The composer, docked at the foot of the task list so it stays in reach while the list scrolls.
+ * One box: the brief grows as you type, the workflow's other fields sit above it, and the bottom
+ * row holds the workflow, the estimate and Start. Enter starts the task, Shift+Enter adds a line;
+ * N or a link to #new-task puts the cursor in it.
  */
-export function NewTaskCard({ ws }: { ws: WorkspaceDetailDto }) {
+export function NewTaskCard({
+  ws,
+  docked = true,
+  workspaces,
+  onWorkspace,
+}: {
+  ws: WorkspaceDetailDto;
+  /** Docked at the foot of a workspace's task list; on Home it sits in the page instead. */
+  docked?: boolean;
+  /** On Home: every workspace, so the row under the box can switch between them. */
+  workspaces?: WorkspaceDto[];
+  onWorkspace?: (id: string) => void;
+}) {
   const navigate = useNavigate();
   const canRun = useWorkspaceCan(ws, "task:run");
   const qc = useQueryClient();
-  // The workflow chosen, what was typed and whether the composer was open stay put while you look elsewhere.
-  const [typeId, setTypeId] = useKept(
-    `task:workflow:${ws.id}`,
-    ws.taskTypes[0]?.id ?? "",
-  );
+  // The workflow chosen and what was typed stay put while you look elsewhere.
+  const [typeId, setTypeId] = useKept(`task:workflow:${ws.id}`, ws.taskTypes[0]?.id ?? "");
   const taskType = ws.taskTypes.find((t) => t.id === typeId) ?? ws.taskTypes[0];
-  const [brief, setBrief, clearBrief] = useKept<Record<string, string>>(
-    `task:brief:${ws.id}`,
-    {},
-  );
-  const [showNotes, setShowNotes] = useKept(`task:notes-open:${ws.id}`, false);
-  const [open, setOpen] = useKept(`task:composer-open:${ws.id}`, false);
-  useEffect(() => {
-    if (location.hash === "#new-task") setOpen(true);
-  }, [setOpen]);
+  const [brief, setBrief, clearBrief] = useKept<Record<string, string>>(`task:brief:${ws.id}`, {});
   const mainRef = useRef<HTMLTextAreaElement>(null);
+  const focus = () => mainRef.current?.focus();
   useEffect(() => {
-    if (open) mainRef.current?.focus();
-  }, [open]);
-  useEffect(() => {
+    if (!docked) return;
+    if (location.hash === "#new-task") focus();
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
-      if (e.key.toLowerCase() !== "n" || e.metaKey || e.ctrlKey || e.altKey)
-        return;
-      if (
-        t &&
-        (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))
-      )
-        return;
+      if (e.key.toLowerCase() !== "n" || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
       e.preventDefault();
-      setOpen(true);
+      focus();
     };
-    const onHash = () => location.hash === "#new-task" && setOpen(true);
+    const onHash = () => location.hash === "#new-task" && focus();
     window.addEventListener("keydown", onKey);
     window.addEventListener("hashchange", onHash);
     return () => {
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("hashchange", onHash);
     };
-  }, []);
+  }, [docked]);
   // The draft keeps what was typed for every workflow, so switching back loses nothing, but only the
   // chosen workflow's own fields are sent: another workflow's fields would be refused as unknown.
   const fieldKeys = (taskType?.inputFields ?? []).map((f) => f.key).join("\n");
@@ -69,190 +67,221 @@ export function NewTaskCard({ ws }: { ws: WorkspaceDetailDto }) {
     const t = setTimeout(() => setDebounced(brief), 400);
     return () => clearTimeout(t);
   }, [brief]);
+  const main = taskType?.inputFields[0];
+  const text = main ? (brief[main.key] ?? "") : "";
 
   const estimate = useQuery({
     queryKey: ["estimate", ws.id, taskType?.id, cleanBrief(own(debounced))],
-    queryFn: () =>
-      api.estimate(ws.id, taskType!.id, cleanBrief(own(debounced))),
+    queryFn: () => api.estimate(ws.id, taskType!.id, cleanBrief(own(debounced))),
     enabled: !!taskType,
   });
   const start = useMutation({
-    mutationFn: () =>
-      api.startTask(ws.id, taskType!.id, cleanBrief(own(brief))),
+    mutationFn: () => api.startTask(ws.id, taskType!.id, cleanBrief(own(brief))),
     onSuccess: (run) => {
       qc.setQueryData(["task", run.id], run);
       void qc.invalidateQueries({ queryKey: ["tasks", ws.id] });
       clearBrief();
-      setShowNotes(false);
-      setOpen(false);
       void navigate({ to: `/workspaces/${ws.id}/tasks/${run.id}` });
     },
   });
 
   if (!taskType) return null;
-  const [main, ...rest] = taskType.inputFields;
-  const shortFields = rest.filter((f) => f.type === "text");
-  const longFields = rest.filter((f) => f.type === "longtext");
+  const rest = taskType.inputFields.slice(1);
   // Only roles that required steps call must have a node; optional steps are skipped without one.
-  const requiredRoles = new Set(
-    taskType.steps.flatMap((s) =>
-      "role" in s && !s.optional && !s.disabled ? [s.role] : [],
-    ),
-  );
-  const unfilled = ws.roles.filter(
-    (r) => requiredRoles.has(r.key) && (!r.connectionId || !r.model),
-  );
+  const requiredRoles = new Set(taskType.steps.flatMap((s) => ("role" in s && !s.optional && !s.disabled ? [s.role] : [])));
+  const unfilled = ws.roles.filter((r) => requiredRoles.has(r.key) && (!r.connectionId || !r.model));
   const asksYou = taskType.steps.some((s) => s.kind === "approval");
-  const set = (key: string, value: string) =>
-    setBrief((b) => ({ ...b, [key]: value }));
-  const ready =
-    canRun && main && (brief[main.key] ?? "").trim() && unfilled.length === 0;
-
-  const dirty = Object.values(own(brief)).some((v) => v.trim());
-  if (!open) {
-    return (
-      <section id="new-task" aria-label="New task">
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          className="press flex h-12 w-full items-center gap-3 rounded-xl border border-line bg-surface px-4 text-left text-sm text-muted transition-[background-color,border-color,transform] hover:border-line-strong hover:bg-surface-2 hover:text-ink-2"
-        >
-          <span className="text-accent-ink">
-            <PlusIcon />
-          </span>
-          <span className="flex-1">
-            {canRun
-              ? `Start a task in ${ws.name}`
-              : "Your role here can read tasks but not run them"}
-          </span>
-          <kbd className="rounded border border-line px-1.5 text-[11px] text-muted">
-            N
-          </kbd>
-        </button>
-      </section>
-    );
-  }
+  const set = (key: string, value: string) => setBrief((b) => ({ ...b, [key]: value }));
+  const ready = canRun && !!main && !!text.trim() && unfilled.length === 0;
+  const missing = rest.filter((f) => f.required && !f.default && !(brief[f.key] ?? "").trim());
+  const go = () => ready && missing.length === 0 && !start.isPending && start.mutate();
+  const detailsSet = rest.filter((f) => (brief[f.key] ?? "").trim()).length;
+  const pct = ws.budgetMonthUsd > 0 ? Math.min(1, ws.monthSpendUsd / ws.budgetMonthUsd) : 0;
+  const quiet = "flex h-7 items-center gap-1.5 rounded-md px-2 text-[13px] text-ink-2 transition-colors hover:bg-raised hover:text-ink";
 
   return (
     <section
-      id="new-task"
+      id={docked ? "new-task" : undefined}
       aria-label="New task"
-      className="float-in flex flex-col gap-3 rounded-xl border border-line-strong bg-surface p-4"
-      onKeyDown={(e) => {
-        if (e.key === "Escape" && !dirty) setOpen(false);
-      }}
+      className={cx("flex flex-col gap-2", docked && "sticky bottom-0 z-10 mt-auto bg-bg pt-2 pb-3")}
     >
-      <div className="flex items-center gap-2">
-        <span className="text-[13px] text-muted">Workflow</span>
-        <ChoiceMenu
-          label="Workflow"
-          value={taskType.id}
-          onChange={setTypeId}
-          options={ws.taskTypes.map((t) => ({
-            value: t.id,
-            label: t.name,
-            description: `${t.steps.length} steps`,
-          }))}
-        />
-        <span className="flex-1" />
-        <button
-          type="button"
-          onClick={() => setOpen(false)}
-          className="h-8 rounded-lg px-2 text-[13px] text-muted transition-colors hover:bg-raised hover:text-ink"
-        >
-          {dirty ? "Fold, keep draft" : "Close"}
-        </button>
-      </div>
-      {main ? (
-        <>
-          <label htmlFor="brief-main" className="sr-only">
-            {main.label}
-          </label>
-          <textarea
-            id="brief-main"
-            ref={mainRef}
-            rows={3}
-            value={brief[main.key] ?? ""}
-            onChange={(e) => set(main.key, e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && ready)
-                start.mutate();
-            }}
-            placeholder={main.placeholder ?? main.label}
-            className="resize-none rounded-lg border border-line bg-raised px-3 py-2.5 text-[15px] leading-6 text-ink transition-colors outline-none placeholder:text-muted hover:border-line-strong focus:border-accent-ink"
-          />
-        </>
-      ) : null}
-      {showNotes
-        ? longFields.map((f) => (
-            <textarea
-              key={f.key}
-              aria-label={f.label}
-              rows={2}
-              value={brief[f.key] ?? ""}
-              onChange={(e) => set(f.key, e.target.value)}
-              placeholder={f.placeholder ?? f.label}
-              className="resize-y rounded-lg border border-line bg-raised px-3 py-2 text-[13px] text-ink transition-colors outline-none placeholder:text-muted hover:border-line-strong focus:border-accent-ink"
-            />
-          ))
-        : null}
-      <div className="flex flex-wrap items-center gap-2">
-        {shortFields.map((f) => (
-          <input
-            key={f.key}
-            aria-label={f.label}
-            value={brief[f.key] ?? ""}
-            onChange={(e) => set(f.key, e.target.value)}
-            placeholder={`${f.label}${f.placeholder ? `: ${f.placeholder}` : ""}`}
-            className="h-8 w-[220px] rounded-lg border border-line bg-raised px-3 text-[13px] text-ink transition-colors outline-none placeholder:text-muted hover:border-line-strong focus:border-accent-ink"
-          />
-        ))}
-        {longFields.length > 0 ? (
-          <button
-            type="button"
-            onClick={() => setShowNotes((s) => !s)}
-            aria-expanded={showNotes}
-            className={cx(
-              "h-8 rounded-lg border border-line px-3 text-[13px] text-ink-2 transition-colors hover:border-line-strong hover:text-ink",
-              showNotes ? "bg-raised-2" : "bg-raised",
-            )}
-          >
-            {showNotes ? "Hide " : "Add "}
-            {longFields.map((f) => f.label.toLowerCase()).join(", ")}
-          </button>
-        ) : null}
-        <span className="flex-1" />
-        <span className="font-mono text-xs text-muted" aria-live="polite">
-          {estimate.data
-            ? `≈ ${money(estimate.data.medianUsd)}–${money(estimate.data.p90Usd)}`
-            : "Estimating…"}
-          {estimate.data?.confidence === "none" ? " (rough)" : ""}
-          {estimate.data?.medianSeconds
-            ? ` · ${Math.max(1, Math.round(estimate.data.medianSeconds / 60))} min`
-            : ""}
-          {asksYou ? " · asks you before delivering" : ""}
-        </span>
-        <Button
-          variant="primary"
-          disabled={!ready || start.isPending}
-          onClick={() => start.mutate()}
-        >
-          {start.isPending ? "Starting…" : "Start task"}
-        </Button>
-      </div>
-      {!canRun ? (
-        <p className="m-0 text-[13px] text-muted">
-          Your role here can read tasks but not run them
+      {!canRun ? <p className="m-0 px-1 text-[13px] text-muted">Your role here can read tasks but not run them</p> : null}
+      {unfilled.length > 0 ? (
+        <p className="m-0 px-1 text-[13px] text-warn-ink">
+          {unfilled.map((r) => r.name).join(", ")} {unfilled.length === 1 ? "has" : "have"} no model yet.{" "}
+          <Link to={`/workspaces/${ws.id}/team`}>Choose one in Team</Link>
         </p>
       ) : null}
-      {unfilled.length > 0 ? (
-        <p className="m-0 text-[13px] text-warn-ink">
-          {unfilled.map((r) => r.name).join(", ")}{" "}
-          {unfilled.length === 1 ? "has" : "have"} no model yet.{" "}
-          <Link to={`/workspaces/${ws.id}/team`}>Choose one in Team</Link>.
+      {missing.length > 0 && text.trim() ? (
+        <p className="m-0 px-1 text-[13px] text-warn-ink">
+          {missing.map((f) => f.label).join(", ")} {missing.length === 1 ? "is" : "are"} needed: fill {missing.length === 1 ? "it" : "them"} in under + or give{" "}
+          {missing.length === 1 ? "it" : "them"} a default in the workflow
         </p>
       ) : null}
       <ErrorNote error={start.error} />
+
+      {main ? (
+        <MessageBar
+          id={docked ? "brief-main" : "home-brief"}
+          inputRef={mainRef}
+          label={main.label}
+          value={text}
+          onChange={(v) => set(main.key, v)}
+          onSend={go}
+          canSend={ready && missing.length === 0}
+          sending={start.isPending}
+          disabled={!canRun}
+          sendLabel="Start task"
+          placeholder={main.placeholder ?? `${main.label} for ${taskType.name}`}
+          leading={
+            rest.length ? (
+                <PopoverButton
+                  label="Brief details"
+                  width={340}
+                  className={cx(
+                    barButton,
+                    (detailsSet > 0 || missing.length > 0) && "text-ink",
+                  )}
+                  card={
+                    <div className="flex flex-col gap-3">
+                      <div className="flex flex-col gap-0.5">
+                        <span className="text-sm font-medium text-ink">Brief details</span>
+                        <span className="text-xs text-muted">For this task only. Empty fields use the workflow's default</span>
+                      </div>
+                      {rest.map((f) => {
+                        const props = {
+                          "aria-label": f.label,
+                          value: brief[f.key] ?? "",
+                          placeholder: f.default ? `Default: ${f.default}` : (f.placeholder ?? (f.required ? "Needed" : "Optional")),
+                          className:
+                            "w-full rounded-lg border border-line bg-surface px-2.5 text-[13px] text-ink transition-colors outline-none placeholder:text-muted hover:border-line-strong focus:border-accent-ink",
+                        };
+                        return (
+                          <label key={f.key} className="flex flex-col gap-1 text-xs text-ink-2">
+                            {f.label}
+                            {f.type === "longtext" ? (
+                              <textarea {...props} rows={3} onChange={(e) => set(f.key, e.target.value)} className={cx(props.className, "resize-y py-2")} />
+                            ) : (
+                              <input {...props} onChange={(e) => set(f.key, e.target.value)} className={cx(props.className, "h-8")} />
+                            )}
+                          </label>
+                        );
+                      })}
+                    </div>
+                  }
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" aria-hidden>
+                    <path d="M12 5v14M5 12h14" />
+                  </svg>
+                  {detailsSet ? <span className="font-mono text-xs text-muted">{detailsSet}</span> : null}
+                </PopoverButton>
+            ) : null
+          }
+        />
+      ) : null}
+
+      {/* Under the box, like a model and its usage under a chat box: what it costs, which workflow runs it, and this month's spend. */}
+      <div className="flex min-w-0 items-center gap-1 px-1 text-[13px]">
+        <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted" aria-live="polite">
+          {estimate.data
+            ? `≈ ${money(estimate.data.medianUsd)}–${money(estimate.data.p90Usd)}${estimate.data.confidence === "none" ? " rough" : ""}${
+                estimate.data.medianSeconds ? ` · ${Math.max(1, Math.round(estimate.data.medianSeconds / 60))} min` : ""
+              }`
+            : "Estimating…"}
+          <span className="font-sans">{asksYou ? " · asks you before delivering" : ""}</span>
+        </span>
+        {workspaces && onWorkspace ? (
+          <MenuButton
+            label={`Workspace: ${ws.name}`}
+            title="Workspace"
+            width={260}
+            items={workspaces.map((w, n) => ({
+              label: w.name,
+              checked: w.id === ws.id ? true : undefined,
+              hint: n < 9 ? String(n + 1) : undefined,
+              onSelect: () => onWorkspace(w.id),
+            }))}
+            className={quiet}
+          >
+            <span className="h-2 w-2 shrink-0 rounded-[2px] bg-ink-2" aria-hidden />
+            <span className="max-w-[160px] truncate">{ws.name}</span>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} className="text-muted" aria-hidden>
+              <path d="m6 9 6 6 6-6" />
+            </svg>
+          </MenuButton>
+        ) : null}
+        <MenuButton
+          label={`Workflow: ${taskType.name}`}
+          title="Workflow"
+          width={280}
+          items={[
+            ...ws.taskTypes.map((t, n) => ({
+              label: t.name,
+              description: `${t.steps.length} steps${t.description ? ` · ${t.description}` : ""}`,
+              checked: t.id === taskType.id ? true : undefined,
+              hint: n < 9 ? String(n + 1) : undefined,
+              onSelect: () => setTypeId(t.id),
+            })),
+            { label: "Edit this workflow", to: `/workspaces/${ws.id}/workflows/${taskType.id}`, divider: true },
+            { label: "All workflows", to: `/workspaces/${ws.id}/workflows` },
+          ]}
+          className={quiet}
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" className="text-muted" aria-hidden>
+            <rect x="3" y="3.5" width="7" height="6" rx="1.5" />
+            <rect x="14" y="14.5" width="7" height="6" rx="1.5" />
+            <path d="M6.5 9.5v3a2 2 0 0 0 2 2h5.5" />
+          </svg>
+          <span className="max-w-[200px] truncate">{taskType.name}</span>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} className="text-muted" aria-hidden>
+            <path d="m6 9 6 6 6-6" />
+          </svg>
+        </MenuButton>
+        <PopoverButton
+          label="Spend this month"
+          className={quiet}
+          card={
+            <div className="flex flex-col gap-3 text-[13px]">
+              <span className="text-sm font-medium text-ink">Spend this month</span>
+              <div className="flex items-baseline justify-between">
+                <span className="text-ink">{Math.round(pct * 100)}% used</span>
+                <span className="font-mono text-xs text-ink-2">
+                  {money(ws.monthSpendUsd)} / {money(ws.budgetMonthUsd)}
+                </span>
+              </div>
+              <Meter used={ws.monthSpendUsd} of={ws.budgetMonthUsd} />
+              <dl className="m-0 grid grid-cols-[1fr_auto] gap-y-1.5">
+                <dt className="text-ink-2">Left this month</dt>
+                <dd className="m-0 font-mono text-xs text-ink">{money(Math.max(0, ws.budgetMonthUsd - ws.monthSpendUsd))}</dd>
+                <dt className="text-ink-2">Limit per task</dt>
+                <dd className="m-0 font-mono text-xs text-ink">{money(ws.budgetTaskUsd)}</dd>
+                <dt className="text-ink-2">This task, estimated</dt>
+                <dd className="m-0 font-mono text-xs text-ink">{estimate.data ? `${money(estimate.data.medianUsd)}–${money(estimate.data.p90Usd)}` : "—"}</dd>
+              </dl>
+              <p className="m-0 text-xs text-muted">Resets on the 1st. Owners hear about it at 80%; at the limit, new tasks wait until an owner allows them</p>
+              <Link to="/insights" className="self-start text-[13px] text-accent-ink no-underline hover:text-ink">
+                Spend and activity
+              </Link>
+            </div>
+          }
+        >
+          <SpendRing pct={pct} />
+          <span className="font-mono text-xs">{money(ws.monthSpendUsd)}</span>
+        </PopoverButton>
+      </div>
     </section>
+  );
+}
+
+/** A small ring that fills as the month's budget is spent: navy, amber from 80%, red at the limit. */
+function SpendRing({ pct }: { pct: number }) {
+  const r = 6;
+  const c = 2 * Math.PI * r;
+  const tone = pct >= 1 ? "var(--bad)" : pct >= 0.8 ? "var(--warn-strong)" : "var(--chart)";
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden className="-rotate-90">
+      <circle cx="8" cy="8" r={r} fill="none" stroke="var(--line-strong)" strokeWidth="2" />
+      <circle cx="8" cy="8" r={r} fill="none" stroke={tone} strokeWidth="2" strokeLinecap="round" strokeDasharray={`${Math.max(pct > 0 ? 1.5 : 0, pct * c)} ${c}`} />
+    </svg>
   );
 }

@@ -1,11 +1,11 @@
-import { NodeCallError, type KnowledgeSource, type Passage } from "@conclave/contract";
-import { defineModule, httpError, requireString, statusForError } from "@conclave/module-sdk";
+import { NodeCallError, type KnowledgeSource, type Passage } from "@ubyss/contract";
+import { defineModule, httpError, requireString, statusForError } from "@ubyss/module-sdk";
 
 /**
  * Protocol dock (MOD-004) for knowledge that already lives somewhere else: any
  * search or retrieval endpoint that takes a query and answers with matching
  * text. A vector database's query API, a search service, your own retrieval
- * service in front of an index. Conclave sends the query; how the store was
+ * service in front of an index. Ubyss sends the query; how the store was
  * filled is not its business.
  *
  * The request is JSON: { query, limit, sources? }. The answer is read
@@ -82,7 +82,7 @@ export function readPassages(body: unknown, limit: number): Passage[] {
 
 export default defineModule({
   manifest: {
-    id: "conclave/search-endpoint",
+    id: "ubyss/search-endpoint",
     version: "1.0.0",
     name: "Search endpoint",
     description: "Knowledge that lives somewhere else: any search or retrieval endpoint that takes a query and answers with matching text.",

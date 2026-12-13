@@ -1,4 +1,4 @@
-import type { HubFileDto, HubModelDto, HubRepoDto, HubSuggestionsDto, LocalModelKind } from "@conclave/contract";
+import type { HubFileDto, HubModelDto, HubRepoDto, HubSuggestionsDto, LocalModelKind } from "@ubyss/contract";
 import { kindOf, parametersOf, q4Bytes } from "./classify";
 import { isModelFile } from "./discover";
 import { roughFit, type Machine } from "./fit";
@@ -26,7 +26,7 @@ export async function hubFetch(fetcher: typeof fetch, url: string | URL, init: R
   let current = new URL(url);
   for (let hop = 0; hop < 8; hop++) {
     if (current.protocol !== "https:" || !trustedHost(current.hostname)) {
-      throw new Error(`Hugging Face sent the request to ${current.host}, which is not one of its own hosts, so Conclave stopped.`);
+      throw new Error(`Hugging Face sent the request to ${current.host}, which is not one of its own hosts, so Ubyss stopped.`);
     }
     const res = await fetcher(current, { ...init, redirect: "manual" });
     if (![301, 302, 303, 307, 308].includes(res.status)) return res;

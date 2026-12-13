@@ -1,35 +1,35 @@
-# Conclave: what it is, what it does, and why
+# Ubyss: what it is, what it does, and why
 
 A description of the product as it stands on 10 December 2026. It updates the original specification and
-the build guide (written 10 November 2026) with everything built since. "Conclave" is still a working name.
+the build guide (written 10 November 2026) with everything built since. "Ubyss" is still a working name.
 
 ---
 
 ## 1. In one paragraph
 
-Conclave is a control room for a small team that uses AI at work. The team connects the AI models, outside
+Ubyss is a control room for a small team that uses AI at work. The team connects the AI models, outside
 agents, automation tools and knowledge it already has. It then puts them together into repeatable tasks
 ("research a topic", "reply to a customer", "plan a week of posts"), runs those tasks, and approves what
 comes back. Every task shows who it is waiting on, what each step cost and what happened at every step. It
 runs on the team's own server and keys, and nothing is sent anywhere the team did not connect.
 
-Conclave does not try to be the model, the agent or the automation engine. It sits above them: it connects
+Ubyss does not try to be the model, the agent or the automation engine. It sits above them: it connects
 them, runs them as one piece of work, and keeps the limits, the approvals and the record in one place.
 
 ---
 
 ## 2. The problems it solves
 
-| Problem a team has today | What Conclave does about it |
+| Problem a team has today | What Ubyss does about it |
 |---|---|
 | **AI is scattered.** Chat apps, an agent here, an n8n flow there, a script on someone's laptop. Nobody can see the whole piece of work. | One task can use a model, an MCP tool, an outside agent, an n8n workflow and the team's notes, in one timeline. |
 | **Spend is a surprise.** Bills arrive per provider at the end of the month, and nobody knows which task caused them. | Money is held before each step starts, charged after it ends, and shown per task, per workspace, per connection and per day. Limits stop a task, a workspace or a connection before it overspends. |
-| **AI acts without a person.** An agent sends the email or changes the record before anyone checked. | Approval steps, and rules per connection and per tool (Allow, Ask first, Never). A tool that can change things outside Conclave needs a person first until someone allows it by name. |
+| **AI acts without a person.** An agent sends the email or changes the record before anyone checked. | Approval steps, and rules per connection and per tool (Allow, Ask first, Never). A tool that can change things outside Ubyss needs a person first until someone allows it by name. |
 | **Failures are opaque.** A step fails with "ECONNREFUSED 127.0.0.1:11434" and the person has no idea what to do. | Every error is shown in plain words with the next step ("Ollama isn't running: open the Ollama app, then test again"), and the original message one click away. |
 | **Work gets redone by hand.** The same research brief or triage is typed out again each week. | Task types are saved as workflows, started from a short form, a schedule or a webhook, and shared across the team. |
 | **Agents loop and delegate without limit.** Workspaces hand the same brief back and forth, or a node is asked the same thing again and again. | Loop guards stop both. Sub-tasks nest at most 5 deep, a task starts at most 100 of them, and every limit only narrows as work is handed down. |
 | **Nobody can say what happened.** When something goes wrong there is no single record across systems. | One trace per task tree, across workspaces and outside systems, with the same trace id carried into each outside call, plus an audit trail of every sign-in, start, approval and change. |
-| **Running models locally is fiddly.** Separate apps, drivers, GPU backends that fail silently. | Conclave runs GGUF models itself with llama.cpp: finds the models already on the machine, downloads more from Hugging Face, checks the GPU step by step, and says why a backend does not work. |
+| **Running models locally is fiddly.** Separate apps, drivers, GPU backends that fail silently. | Ubyss runs GGUF models itself with llama.cpp: finds the models already on the machine, downloads more from Hugging Face, checks the GPU step by step, and says why a backend does not work. |
 | **Connecting one more system means waiting for the vendor.** | Every outside system is a module behind a typed port. A catalogue of hundreds of apps, the live MCP registry, any web API, and your own module dropped into a folder. |
 
 ---
@@ -52,7 +52,7 @@ separate products: one set of building blocks serves all of them.
 | Word | Meaning | Example |
 |---|---|---|
 | Connection | One configured system, with its own keys, prices and limits | "Claude (production)", "Our n8n" |
-| Module | The adapter that teaches Conclave one kind of system | Anthropic, MCP, A2A, n8n |
+| Module | The adapter that teaches Ubyss one kind of system | Anthropic, MCP, A2A, n8n |
 | Port | The kind of capability a module provides | model, tool, agent, workflow, knowledge |
 | Workspace | A team's area for one line of work, with its roles, task types, budget and rules | "Customer support" |
 | Role | A seat in a workspace, filled by a model or tool | "Triager", "Researcher" |
@@ -123,7 +123,7 @@ separate products: one set of building blocks serves all of them.
   is stopped.
 - **Events in other apps:** an issue opened on GitHub, a new item in a feed, a paid invoice from a service that
   signs its webhooks. Every event is kept first, keyed on the sender's id, so retries never start a task twice;
-  then conditions on its fields decide, and the brief is filled from it. Conclave's own actions never start
+  then conditions on its fields decide, and the brief is filled from it. Ubyss's own actions never start
   tasks, bots only when allowed, one task at a time per issue when asked, and events past the hourly limit are
   held rather than lost. Each trigger shows what every event did, can be tried on a sample without starting
   anything, and can start a task from any kept event.
@@ -151,7 +151,7 @@ separate products: one set of building blocks serves all of them.
 - **Every connection** is tested, can be switched off at once, keeps its secrets envelope-encrypted, and may
   only reach the hosts its module declares.
 - **Kinds of system supported:**
-  - **Your own plan, no API key:** ChatGPT through Sign in with ChatGPT (when Conclave runs on your own
+  - **Your own plan, no API key:** ChatGPT through Sign in with ChatGPT (when Ubyss runs on your own
     computer), and Claude Code, Codex and GitHub Copilot signed in on your own computer through the Local
     Bridge. A plan connection belongs to one person: only tasks they start use it.
   - **Models:** Anthropic (Claude), any OpenAI-compatible endpoint (OpenAI, Gemini, Mistral, Groq, vLLM and
@@ -168,7 +168,7 @@ separate products: one set of building blocks serves all of them.
 
 ### 5.6 Local models without another app
 
-- Finds GGUF models already on the machine (Conclave's own folder, Ollama, LM Studio, the Hugging Face cache,
+- Finds GGUF models already on the machine (Ubyss's own folder, Ollama, LM Studio, the Hugging Face cache,
   Jan, GPT4All and others) and downloads more from Hugging Face, pinned and checked, with progress and cancel.
 - Suggests popular models grouped by use and sized for this machine; ones that will not fit say why.
 - Runs on Metal, CUDA, Vulkan or the CPU. A seven-step check (GPU found, driver, engine build, libraries,
@@ -216,7 +216,7 @@ against the same rules, charged to the same task, held to the loop guards and sh
 
 ## 6. Tasks it makes easier
 
-| Before | With Conclave |
+| Before | With Ubyss |
 |---|---|
 | Copy a research question into three chat apps, merge the answers, check sources by hand | Start "Research brief", approve the outline, get a cited draft from the team's notes and the web |
 | Read every support ticket to decide who handles it | A webhook starts a task; an AI router sorts it; a person approves the reply before it goes out |
@@ -246,7 +246,7 @@ against the same rules, charged to the same task, held to the loop guards and sh
   the spend charts and the one figure that matters. Icons, small bar charts and splits carry what used to be
   paragraphs of text. Hover cards add detail, right-click menus are shortcuts, and every screen has one scroll
   area.
-- **Portability.** Runs with Docker (Conclave plus Postgres), or with Node alone using an embedded database.
+- **Portability.** Runs with Docker (Ubyss plus Postgres), or with Node alone using an embedded database.
 
 ---
 
@@ -273,7 +273,7 @@ secrets. Model, agent, workflow, tool, knowledge, channel and trigger are in use
 
 Built after the 10 November guide:
 
-- **Local models** run inside Conclave with llama.cpp, with model discovery, downloads, suggestions, settings,
+- **Local models** run inside Ubyss with llama.cpp, with model discovery, downloads, suggestions, settings,
   profiles, the Running view, speed tests, and the step-by-step GPU check with fixes.
 - **The app catalogue:** hundreds of featured apps with logos, the organisation's own modules and the live MCP
   registry, with OAuth sign-in where an app supports it, shown as a card grid on shelves.
@@ -286,7 +286,7 @@ Built after the 10 November guide:
   tasks that person starts, with no API key.
 - **Connections overview** with health, spend, kinds, Needs attention and Popular to add.
 - **Channels:** Slack, Telegram and email as the channel port: results and approvals out, tasks and answers in.
-- **Loop guards between tasks:** a signed cause header follows a task's calls back to Conclave, so trigger
+- **Loop guards between tasks:** a signed cause header follows a task's calls back to Ubyss, so trigger
   chains are traced and cut at 3, and a journal of what tasks write outside links their echoes back to them
   when an app drops the header; near-identical events are held; workspaces hold automatic starts on a burst or
   fast spend; schedules skip while busy; chats cap and ignore repeats and bots; email follows RFC 3834.
@@ -304,15 +304,15 @@ Built after the 10 November guide:
 Everything after the MVP, with full plans where they exist, is in one file: [after-mvp.md](after-mvp.md).
 
 - A manual WCAG 2.2 AA audit before general release.
-- Last, before release, so people can connect their own plans to a hosted Conclave with less effort:
-  - **The bridge on npm.** Publish it under a package name we own, so `npx conclave-bridge pair <server>` works
+- Last, before release, so people can connect their own plans to a hosted Ubyss with less effort:
+  - **The bridge on npm.** Publish it under a package name we own, so `npx ubyss-bridge pair <server>` works
     anywhere. Each server keeps offering its own copy too.
   - **A tray app for the bridge.** One-click pairing, starts with the computer, runs in the system tray and
     shows whether it is connected, so no terminal has to stay open. It is the first part of the desktop app.
 - The rest of the Local Bridge's protections, with a desktop app: keys in the system keychain, sandboxed
   targets, local prompts, rate limits.
 - Running local-model inference in a separate process.
-- The rest of the loop guards (see after-mvp.md): outside agents' writes, marks on everything Conclave posts,
+- The rest of the loop guards (see after-mvp.md): outside agents' writes, marks on everything Ubyss posts,
   an A2A hop count, nudges before stops, pause and resume on budget.
 - More event sources and the rest of the event trigger plan (see after-mvp.md).
 - More channels after the MVP, each one module on the channel port: Discord, Microsoft Teams, WhatsApp, Google

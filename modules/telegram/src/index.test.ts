@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { runConformance } from "@conclave/module-sdk/conformance";
+import { runConformance } from "@ubyss/module-sdk/conformance";
 import { describe, expect, it } from "vitest";
 import telegram, { toEvents, toTelegramHtml } from "./index";
 
@@ -10,7 +10,7 @@ function fakeTelegram(updates: unknown[] = []) {
     const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
     calls.push({ method, body });
     if (String(input).includes("/botbad/")) return Response.json({ ok: false, description: "Unauthorized" }, { status: 401 });
-    if (method === "getMe") return Response.json({ ok: true, result: { username: "conclave_bot" } });
+    if (method === "getMe") return Response.json({ ok: true, result: { username: "ubyss_bot" } });
     if (method === "getUpdates") return Response.json({ ok: true, result: updates.filter((u) => (u as { update_id: number }).update_id >= Number(body.offset ?? 0)) });
     if (method === "sendMessage") return Response.json({ ok: true, result: { message_id: 42 } });
     return Response.json({ ok: true, result: true });
@@ -35,7 +35,7 @@ describe("telegram channel", () => {
 
   it("reads messages and button presses; polling moves its cursor", async () => {
     const updates = [
-      { update_id: 7, message: { message_id: 1, chat: { id: -100, type: "group" }, from: { id: 5, first_name: "Ada" }, text: "@conclave_bot tide pools", reply_to_message: { message_id: 42 } } },
+      { update_id: 7, message: { message_id: 1, chat: { id: -100, type: "group" }, from: { id: 5, first_name: "Ada" }, text: "@ubyss_bot tide pools", reply_to_message: { message_id: 42 } } },
       { update_id: 8, callback_query: { id: "cb1", from: { id: 5, first_name: "Ada" }, data: "a:x:approve", message: { message_id: 42, chat: { id: -100, type: "group" } } } },
     ];
     // Bots never start work, so two bots in one chat cannot answer each other forever.
@@ -58,7 +58,7 @@ describe("telegram channel", () => {
     expect(port.receiveMode).toBe("webhook");
     expect(await port.send("-100", { title: "Approve", text: "x", thread: "7", buttons: [{ id: "a:1:approve", label: "Approve" }] })).toEqual({ id: "42" });
     expect(calls[0]!.body).toMatchObject({ chat_id: "-100", parse_mode: "HTML", reply_parameters: { message_id: 7 }, reply_markup: { inline_keyboard: [[{ text: "Approve", callback_data: "a:1:approve" }]] } });
-    const secret = createHash("sha256").update("conclave-telegram:123:abc").digest("hex").slice(0, 48);
+    const secret = createHash("sha256").update("ubyss-telegram:123:abc").digest("hex").slice(0, 48);
     await expect(port.receive({ headers: {}, body: "{}" })).rejects.toThrow(/did not come from Telegram/);
     const got = await port.receive({ headers: { "x-telegram-bot-api-secret-token": secret }, body: JSON.stringify({ update_id: 1, message: { message_id: 3, chat: { id: 9, type: "private" }, from: { id: 9, first_name: "Bo" }, text: "hi" } }) });
     expect(got.events).toEqual([{ kind: "message", address: "9", from: { id: "9", name: "Bo" }, text: "hi", messageId: "3", direct: true }]);

@@ -1,5 +1,6 @@
 import { useId, useState } from "react";
-import { Button, cx, ErrorNote } from "../../ui";
+import { ErrorNote } from "../../ui";
+import { MessageBar } from "../../ui/message-bar";
 import { useDecide } from "./ApprovalActions";
 import { useKept } from "../../lib/kept";
 
@@ -28,42 +29,20 @@ export function QuestionPanel({
       </p>
     );
   return (
-    <form
-      className={cx(
-        "flex gap-2",
-        layout === "stack" ? "flex-col" : "flex-wrap items-center",
-      )}
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (answer.trim())
-          decide.mutate(
-            { decision: "approve", note: answer.trim() },
-            { onSuccess: () => clearAnswer() },
-          );
-      }}
-    >
-      <label htmlFor={id} className="sr-only">
-        Your answer
-      </label>
-      <textarea
+    <div className="flex flex-col gap-2">
+      <MessageBar
         id={id}
-        rows={layout === "stack" ? 3 : 1}
+        label="Your answer"
         value={answer}
-        onChange={(e) => setAnswer(e.target.value)}
-        placeholder="Your answer…"
-        className={cx(
-          "min-w-0 rounded-[9px] border border-line-strong bg-surface px-3 py-2 text-[13px] text-ink placeholder:text-muted",
-          layout === "row" && "min-w-[240px] flex-1",
-        )}
+        onChange={setAnswer}
+        onSend={() => decide.mutate({ decision: "approve", note: answer.trim() }, { onSuccess: () => clearAnswer() })}
+        canSend={!!answer.trim()}
+        sending={decide.isPending}
+        sendLabel="Send answer"
+        placeholder="Your answer"
+        className={layout === "row" ? "min-w-[240px]" : undefined}
       />
-      <div className="flex items-center gap-3">
-        <Button
-          type="submit"
-          variant="primary"
-          disabled={!answer.trim() || decide.isPending}
-        >
-          Send answer
-        </Button>
+      <div className="flex items-center gap-3 px-1">
         <button
           type="button"
           disabled={decide.isPending}
@@ -71,12 +50,12 @@ export function QuestionPanel({
             if (confirm("Stop the agent instead of answering? The step fails."))
               decide.mutate({ decision: "reject" });
           }}
-          className="text-[13px] font-semibold text-bad hover:underline"
+          className="text-[13px] font-medium text-bad hover:underline"
         >
-          Stop the agent
+          Stop the agent…
         </button>
       </div>
       <ErrorNote error={decide.error} />
-    </form>
+    </div>
   );
 }

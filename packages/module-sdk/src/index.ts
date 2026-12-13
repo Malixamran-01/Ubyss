@@ -1,4 +1,4 @@
-import { NodeCallError, type ConnectionStatus, type PortImplementations, type PortName } from "@conclave/contract";
+import { NodeCallError, type ConnectionStatus, type PortImplementations, type PortName } from "@ubyss/contract";
 import { manifestSchema, type ModuleManifest, type ModuleManifestInput } from "./manifest";
 
 export * from "./manifest";
@@ -10,7 +10,7 @@ export interface ModuleLogger {
   warn(msg: string, data?: Record<string, unknown>): void;
 }
 
-/** What a module receives when Conclave creates an instance for one connection. */
+/** What a module receives when Ubyss creates an instance for one connection. */
 export interface ModuleContext {
   /** Non-secret config values, defaults applied. */
   config: Record<string, string | number | undefined>;
@@ -58,13 +58,13 @@ export interface ModuleInstance {
   close?(): Promise<void>;
 }
 
-export interface ConclaveModule {
+export interface UbyssModule {
   manifest: ModuleManifest;
   create(ctx: ModuleContext): ModuleInstance;
 }
 
 /** Declare a module. Validates the manifest so mistakes surface at load time. */
-export function defineModule(def: { manifest: ModuleManifestInput; create(ctx: ModuleContext): ModuleInstance }): ConclaveModule {
+export function defineModule(def: { manifest: ModuleManifestInput; create(ctx: ModuleContext): ModuleInstance }): UbyssModule {
   const manifest = manifestSchema.parse(def.manifest);
   return { manifest, create: def.create };
 }

@@ -4,16 +4,16 @@ import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { addTarget, pair, runBridge } from "@conclave/bridge";
-import type { ConnectionDto, ConnectionTestDto, RunDetailDto, WorkspaceDetailDto } from "@conclave/contract";
-import { createConclave, remoteSigningKey, SecretVault, type Conclave } from "@conclave/core";
-import { createTestDb } from "@conclave/db";
-import mockModel from "@conclave/module-mock-model";
-import { remoteDock } from "@conclave/module-remote-dock";
-import sample from "@conclave/module-sample-agent";
-import { ed25519Signer, serveHttp } from "@conclave/module-sdk";
-import { sidecarDock } from "@conclave/module-sidecar-dock";
-import webhookWorkflow from "@conclave/module-webhook-workflow";
+import { addTarget, loadTargets, pair, runBridge } from "@ubyss/bridge";
+import type { ConnectionDto, ConnectionTestDto, RunDetailDto, WorkspaceDetailDto } from "@ubyss/contract";
+import { createUbyss, remoteSigningKey, SecretVault, type Ubyss } from "@ubyss/core";
+import { createTestDb } from "@ubyss/db";
+import mockModel from "@ubyss/module-mock-model";
+import { remoteDock } from "@ubyss/module-remote-dock";
+import sample from "@ubyss/module-sample-agent";
+import { ed25519Signer, serveHttp } from "@ubyss/module-sdk";
+import { sidecarDock } from "@ubyss/module-sidecar-dock";
+import webhookWorkflow from "@ubyss/module-webhook-workflow";
 import type { FastifyInstance } from "fastify";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildApp } from "./app";
@@ -30,7 +30,7 @@ const SECRET = "dock-test-secret-0123456789-abcdefghij";
 const serveScript = fileURLToPath(new URL("../../../modules/sample-agent/src/serve.ts", import.meta.url));
 const SIDECAR = `"${process.execPath}" --import tsx "${serveScript}" --stdio`;
 
-let conclave: Conclave;
+let ubyss: Ubyss;
 let app: FastifyInstance;
 let base = "";
 let cookie = "";
@@ -43,38 +43,38 @@ beforeEach(async () => {
   const masterKey = SecretVault.generateMasterKey();
   serverKey = ed25519Signer(remoteSigningKey(masterKey)).publicKey;
   // The URL is known only once the app listens; callbacks need it, so it is set after.
-  conclave = await createConclave({
+  ubyss = await createUbyss({
     db,
     modules: [mockModel, remoteDock({ signer: ed25519Signer(remoteSigningKey(masterKey)) }), webhookWorkflow, sidecarDock({ allowed: [SIDECAR] }), bridgeDock(hub)],
     masterKey,
     orchestrator: { externalCheckMs: 500 },
   });
-  await conclave.bootstrapOwner();
-  app = await buildApp({ conclave, bridge: hub });
+  await ubyss.bootstrapOwner();
+  app = await buildApp({ ubyss, bridge: hub });
   await app.listen({ host: "127.0.0.1", port: 0 });
   const addr = app.server.address();
   base = `http://127.0.0.1:${typeof addr === "object" && addr ? addr.port : 0}`;
-  (conclave.orchestrator as unknown as { opts: { publicUrl: string } }).opts.publicUrl = base;
-  conclave.startBackground({ pollMs: 20, healthCheckMs: 0 });
+  (ubyss.orchestrator as unknown as { opts: { publicUrl: string } }).opts.publicUrl = base;
+  ubyss.startBackground({ pollMs: 20, healthCheckMs: 0 });
   const res = await app.inject({ method: "POST", url: "/v1/auth/setup", payload: { name: "Ada", email: "ada@example.com", password: PASSWORD, orgName: "Ada Co" } });
   cookie = String([res.headers["set-cookie"]].flat()[0]).split(";")[0]!;
 });
 
 afterEach(async () => {
   for (const c of cleanup.splice(0).reverse()) await c();
-  await conclave.stop();
+  await ubyss.stop();
   await app.close();
-  await conclave.db.close();
+  await ubyss.db.close();
 });
 
 async function api<T>(method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE", url: string, body?: unknown) {
-  const res = await app.inject({ method, url, headers: { cookie, "x-requested-with": "conclave" }, ...(body !== undefined ? { payload: body as object } : {}) });
+  const res = await app.inject({ method, url, headers: { cookie, "x-requested-with": "ubyss" }, ...(body !== undefined ? { payload: body as object } : {}) });
   return { status: res.statusCode, body: (res.body ? JSON.parse(res.body) : null) as T };
 }
 
 /** A workspace whose one task hands the request to the role "outside", filled by the connection. */
 async function workspace(connectionId: string, port: "agent@1" | "workflow@1", pick: string) {
-  const mock = await api<{ id: string }>("POST", "/v1/connections", { moduleId: "conclave/mock-model", name: "Mock", values: {} });
+  const mock = await api<{ id: string }>("POST", "/v1/connections", { moduleId: "ubyss/mock-model", name: "Mock", values: {} });
   const ws = (await api<WorkspaceDetailDto>("POST", "/v1/workspaces", { blank: true, name: "Docked", defaultNode: { connectionId: mock.body.id, model: "mock-small" } })).body;
   expect((await api("POST", `/v1/workspaces/${ws.id}/roles`, { key: "outside", name: "Outside", port })).status).toBe(201);
   expect((await api("PUT", `/v1/workspaces/${ws.id}/roles/outside`, { connectionId, model: pick })).status).toBe(200);
@@ -112,7 +112,7 @@ describe("remote dock", () => {
   it("finds the module's ports, runs its agent, and passes a question through the inbox", async () => {
     const served = await serveHttp(sample, { secret: SECRET, config: { stepMs: 10 } });
     cleanup.push(served.close);
-    const conn = (await api<ConnectionDto>("POST", "/v1/connections", { moduleId: "conclave/remote", name: "Agents server", values: { url: served.url, secret: SECRET } })).body;
+    const conn = (await api<ConnectionDto>("POST", "/v1/connections", { moduleId: "ubyss/remote", name: "Agents server", values: { url: served.url, secret: SECRET } })).body;
     expect(conn.dock).toBe("remote");
 
     const test = (await api<ConnectionTestDto>("POST", `/v1/connections/${conn.id}/test`)).body;
@@ -120,7 +120,7 @@ describe("remote dock", () => {
     expect(test.detail).toMatch(/^Sample agent 1\.0\.0: Ready\./);
     const after = (await api<ConnectionDto>("GET", `/v1/connections/${conn.id}`)).body;
     expect(after.ports).toEqual(["agent@1", "workflow@1"]);
-    expect(after.docked).toMatchObject({ id: "conclave/sample-agent", version: "1.0.0" });
+    expect(after.docked).toMatchObject({ id: "ubyss/sample-agent", version: "1.0.0" });
     expect((await api<{ id: string }[]>("GET", `/v1/connections/${conn.id}/skills`)).body.map((s) => s.id)).toEqual(["brief", "interview"]);
 
     const { ws, taskTypeId } = await workspace(conn.id, "agent@1", "interview");
@@ -140,11 +140,11 @@ describe("remote dock", () => {
     cleanup.push(served.close);
     // The form tells the person which key to give the module.
     const mods = (await api<{ id: string; configFields: { key: string; help?: string; required: boolean }[] }[]>("GET", "/v1/modules")).body;
-    const secretField = mods.find((m) => m.id === "conclave/remote")!.configFields.find((f) => f.key === "secret")!;
+    const secretField = mods.find((m) => m.id === "ubyss/remote")!.configFields.find((f) => f.key === "secret")!;
     expect(secretField.required).toBe(false);
     expect(secretField.help).toContain(serverKey);
 
-    const conn = (await api<ConnectionDto>("POST", "/v1/connections", { moduleId: "conclave/remote", name: "Keyed", values: { url: served.url, moduleKey: served.publicKey } })).body;
+    const conn = (await api<ConnectionDto>("POST", "/v1/connections", { moduleId: "ubyss/remote", name: "Keyed", values: { url: served.url, moduleKey: served.publicKey } })).body;
     expect(conn.secretKeys).toEqual([]);
     expect((await api<ConnectionTestDto>("POST", `/v1/connections/${conn.id}/test`)).body).toMatchObject({ ok: true, status: "working" });
     const { ws, taskTypeId } = await workspace(conn.id, "agent@1", "brief");
@@ -154,14 +154,14 @@ describe("remote dock", () => {
     // A module that was given some other server's key refuses this one.
     const other = await serveHttp(sample, { hostKeys: [ed25519Signer(remoteSigningKey(SecretVault.generateMasterKey())).publicKey] });
     cleanup.push(other.close);
-    const refused = (await api<ConnectionDto>("POST", "/v1/connections", { moduleId: "conclave/remote", name: "Stranger", values: { url: other.url } })).body;
+    const refused = (await api<ConnectionDto>("POST", "/v1/connections", { moduleId: "ubyss/remote", name: "Stranger", values: { url: other.url } })).body;
     expect((await api<ConnectionTestDto>("POST", `/v1/connections/${refused.id}/test`)).body).toMatchObject({ ok: false, status: "signed_out" });
   });
 
   it("reports a wrong secret as signed out", async () => {
     const served = await serveHttp(sample, { secret: SECRET });
     cleanup.push(served.close);
-    const conn = (await api<ConnectionDto>("POST", "/v1/connections", { moduleId: "conclave/remote", name: "Wrong", values: { url: served.url, secret: `${SECRET}-nope` } })).body;
+    const conn = (await api<ConnectionDto>("POST", "/v1/connections", { moduleId: "ubyss/remote", name: "Wrong", values: { url: served.url, secret: `${SECRET}-nope` } })).body;
     const test = (await api<ConnectionTestDto>("POST", `/v1/connections/${conn.id}/test`)).body;
     expect(test).toMatchObject({ ok: false, status: "signed_out" });
   });
@@ -169,7 +169,7 @@ describe("remote dock", () => {
 
 describe("sidecar dock", () => {
   it("starts the module process and runs a polled workflow through it", async () => {
-    const conn = (await api<ConnectionDto>("POST", "/v1/connections", { moduleId: "conclave/sidecar", name: "Counter", values: { command: SIDECAR, settings: '{"stepMs": 10}' } })).body;
+    const conn = (await api<ConnectionDto>("POST", "/v1/connections", { moduleId: "ubyss/sidecar", name: "Counter", values: { command: SIDECAR, settings: '{"stepMs": 10}' } })).body;
     expect(conn.dock).toBe("sidecar");
     expect((await api<ConnectionTestDto>("POST", `/v1/connections/${conn.id}/test`)).body).toMatchObject({ ok: true });
     const { ws, taskTypeId } = await workspace(conn.id, "workflow@1", "slow-count");
@@ -179,7 +179,7 @@ describe("sidecar dock", () => {
   }, 60_000);
 
   it("refuses a command the server admin has not allowed", async () => {
-    const conn = (await api<ConnectionDto>("POST", "/v1/connections", { moduleId: "conclave/sidecar", name: "Other", values: { command: "node -e 1" } })).body;
+    const conn = (await api<ConnectionDto>("POST", "/v1/connections", { moduleId: "ubyss/sidecar", name: "Other", values: { command: "node -e 1" } })).body;
     const test = (await api<ConnectionTestDto>("POST", `/v1/connections/${conn.id}/test`)).body;
     expect(test.ok).toBe(false);
     expect(test.detail).toMatch(/not on the server's list of allowed sidecars/);
@@ -197,7 +197,7 @@ describe("webhook workflow", () => {
       req.on("data", (c) => (raw += c));
       req.on("end", () => {
         const body = JSON.parse(raw) as Record<string, unknown>;
-        received.push({ body, signature: req.headers["x-conclave-signature"] as string | undefined });
+        received.push({ body, signature: req.headers["x-ubyss-signature"] as string | undefined });
         res.writeHead(200, { "content-type": "application/json" });
         if (body.callbackUrl) {
           res.end(JSON.stringify({ ok: true }));
@@ -213,7 +213,7 @@ describe("webhook workflow", () => {
   });
 
   it("uses the webhook's response as the result, and signs the request", async () => {
-    const conn = (await api<ConnectionDto>("POST", "/v1/connections", { moduleId: "conclave/webhook-workflow", name: "Hook", values: { url: hookUrl, secret: "s3cret" } })).body;
+    const conn = (await api<ConnectionDto>("POST", "/v1/connections", { moduleId: "ubyss/webhook-workflow", name: "Hook", values: { url: hookUrl, secret: "s3cret" } })).body;
     const { ws, taskTypeId } = await workspace(conn.id, "workflow@1", "webhook");
     const run = await waitFor(await start(ws.id, taskTypeId, "Ada Lovelace"), (r) => r.status === "succeeded");
     expect(JSON.parse(run.output!)).toEqual({ saved: "Ada Lovelace" });
@@ -221,7 +221,7 @@ describe("webhook workflow", () => {
   });
 
   it("takes the result from the callback URL in callback mode", async () => {
-    const conn = (await api<ConnectionDto>("POST", "/v1/connections", { moduleId: "conclave/webhook-workflow", name: "Hook", values: { url: hookUrl, mode: "callback" } })).body;
+    const conn = (await api<ConnectionDto>("POST", "/v1/connections", { moduleId: "ubyss/webhook-workflow", name: "Hook", values: { url: hookUrl, mode: "callback" } })).body;
     const { ws, taskTypeId } = await workspace(conn.id, "workflow@1", "webhook");
     const run = await waitFor(await start(ws.id, taskTypeId, "x"), (r) => r.status === "succeeded");
     expect(run.output).toBe("Lead saved");
@@ -255,7 +255,7 @@ describe("Local Bridge", () => {
     expect(inbox.map((i) => i.title)).toContain("New device paired: Ada's laptop");
 
     // Nothing is reachable until a target is added on the computer.
-    const conn = (await api<ConnectionDto>("POST", "/v1/connections", { moduleId: "conclave/bridge", name: "Laptop agent", values: { device: "Ada's laptop", target: "sample" } })).body;
+    const conn = (await api<ConnectionDto>("POST", "/v1/connections", { moduleId: "ubyss/bridge", name: "Laptop agent", values: { device: "Ada's laptop", target: "sample" } })).body;
     const controller = new AbortController();
     let ready = false;
     // The bridge stops with a reason when the server drops the device; that is checked below.
@@ -284,7 +284,7 @@ describe("Local Bridge", () => {
     expect(readFileSync(join(home, "activity.log"), "utf8")).toMatch(/sample \(connection [0-9a-f]{8}\) agent\.startRun/);
 
     // A second connection to the same target gets its own process there, with its own settings.
-    const other = (await api<ConnectionDto>("POST", "/v1/connections", { moduleId: "conclave/bridge", name: "Laptop agent, careful", values: { device: "Ada's laptop", target: "sample", mode: "plan" } })).body;
+    const other = (await api<ConnectionDto>("POST", "/v1/connections", { moduleId: "ubyss/bridge", name: "Laptop agent, careful", values: { device: "Ada's laptop", target: "sample", mode: "plan" } })).body;
     expect((await api<ConnectionTestDto>("POST", `/v1/connections/${other.id}/test`)).body).toMatchObject({ ok: true });
     const activity = readFileSync(join(home, "activity.log"), "utf8");
     expect(activity).toContain(`sample (connection ${conn.id.slice(0, 8)}) initialize`);
@@ -324,9 +324,25 @@ describe("Local Bridge", () => {
       await running;
     });
     while (!ready) await new Promise((r) => setTimeout(r, 20));
-    const conn = (await api<ConnectionDto>("POST", "/v1/connections", { moduleId: "conclave/bridge", name: "Desk agent", values: { device: "Desk", target: "sample" } })).body;
+    const conn = (await api<ConnectionDto>("POST", "/v1/connections", { moduleId: "ubyss/bridge", name: "Desk agent", values: { device: "Desk", target: "sample" } })).body;
     const test = (await api<ConnectionTestDto>("POST", `/v1/connections/${conn.id}/test`)).body;
     expect(test.ok).toBe(false);
     expect(test.detail).toMatch(/not signed by the server this computer paired with/);
   }, 60_000);
+});
+
+describe("bridge targets saved before the rename", () => {
+  it("start the bridge under its new file name", () => {
+    const home = mkdtempSync(join(tmpdir(), "bridge-home-"));
+    try {
+      writeFileSync(
+        join(home, "targets.json"),
+        JSON.stringify({ targets: [{ name: "claude-plan", kind: "stdio", command: '"node" "D:\\x\\bin\\conclave-bridge.mjs" serve-agent claude', egress: [] }] }),
+      );
+      const [t] = loadTargets(home);
+      expect(t).toMatchObject({ name: "claude-plan", command: '"node" "D:\\x\\bin\\ubyss-bridge.mjs" serve-agent claude' });
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
 });

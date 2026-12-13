@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
-import { NodeCallError, type ChannelEvent, type OutgoingMessage } from "@conclave/contract";
-import { defineModule, requireString, statusForError } from "@conclave/module-sdk";
+import { NodeCallError, type ChannelEvent, type OutgoingMessage } from "@ubyss/contract";
+import { defineModule, requireString, statusForError } from "@ubyss/module-sdk";
 import nodemailer, { type Transporter } from "nodemailer";
 
 /**
@@ -12,9 +12,9 @@ import nodemailer, { type Transporter } from "nodemailer";
  *
  * In: an inbound-mail service (Postmark, SendGrid Inbound Parse, Mailgun
  * routes, a Cloudflare Email Worker, or anything that POSTs the mail as JSON
- * or a form) forwards mail sent to the inbound address to Conclave's webhook
+ * or a form) forwards mail sent to the inbound address to Ubyss's webhook
  * address. A new email from someone on a channel's list starts its workflow;
- * a reply answers its approval. Senders are matched to Conclave members by
+ * a reply answers its approval. Senders are matched to Ubyss members by
  * address.
  */
 
@@ -128,12 +128,12 @@ ${m.title ? `<p style="font-weight:600;margin:0 0 8px">${escapeHtml(m.title)}</p
 ${m.files?.length ? `<ul style="padding-left:18px">${m.files.map((f) => `<li><a href="${escapeHtml(f.url)}">${escapeHtml(f.name)}</a></li>`).join("")}</ul>` : ""}
 ${m.link ? `<p><a href="${escapeHtml(m.link.url)}" style="color:#1D3A8A">${escapeHtml(m.link.label)}</a></p>` : ""}
 ${ask ? `<p style="color:#6b6b74;font-size:12px">${escapeHtml(ask)}</p>` : ""}</div>`;
-  return { subject: m.title || "Conclave", text: lines.join("\n\n"), html };
+  return { subject: m.title || "Ubyss", text: lines.join("\n\n"), html };
 }
 
 export default defineModule({
   manifest: {
-    id: "conclave/email",
+    id: "ubyss/email",
     version: "1.0.0",
     name: "Email",
     description: "Results and approvals by email over SMTP. Mail forwarded by an inbound-mail service starts tasks and answers approvals.",
@@ -141,13 +141,13 @@ export default defineModule({
     docks: ["protocol"],
     config: [
       { key: "smtpUrl", label: "SMTP server", type: "secret", required: true, placeholder: "smtps://user:password@smtp.example.com:465", help: "Where mail goes out. smtps:// for port 465, smtp:// for 587 with STARTTLS." },
-      { key: "from", label: "From", type: "string", required: true, placeholder: "Conclave <conclave@example.com>" },
+      { key: "from", label: "From", type: "string", required: true, placeholder: "Ubyss <ubyss@example.com>" },
       {
         key: "inbound",
         label: "Inbound address",
         type: "string",
         placeholder: "tasks@in.example.com",
-        help: "Where replies and new tasks are sent. Your inbound-mail service forwards it to Conclave's webhook address; leave empty if email is only for sending.",
+        help: "Where replies and new tasks are sent. Your inbound-mail service forwards it to Ubyss's webhook address; leave empty if email is only for sending.",
       },
     ],
     permissions: { egress: [], secrets: ["smtpUrl"] },
@@ -174,7 +174,7 @@ export default defineModule({
             const { subject, text, html } = render(message);
             const box = inbound();
             const replyTo = box ? (message.replyKey ? withKey(box, message.replyKey) : box) : undefined;
-            const id = `<${randomBytes(12).toString("hex")}@conclave>`;
+            const id = `<${randomBytes(12).toString("hex")}@ubyss>`;
             try {
               await mailer().sendMail({
                 from: from(),

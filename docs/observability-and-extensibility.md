@@ -7,7 +7,7 @@ what was deliberately left out.
 
 ## What other products already do
 
-| Product | What it does well | What Conclave does instead |
+| Product | What it does well | What Ubyss does instead |
 | --- | --- | --- |
 | Agent organisers (roles, budgets, approvals for agents) | Manage agents as a team | Treat agents as one kind of node among models, tools and workflow engines, all behind the same call contract |
 | App builders (visual workflows, plugins, publishing) | Build AI apps inside their own runtime | Orchestrate systems that already exist, where they run |
@@ -78,13 +78,13 @@ change. Nothing read them across workspaces.
 
 The sidebar's "This month" figure was a label; it is now the way into Insights.
 
-## 3. Modules without changing Conclave
+## 3. Modules without changing Ubyss
 
 The test of a module system is a module nobody here has heard of. Until now,
 adding one meant editing the server's module list.
 
 - At start the server loads modules from `<data dir>/modules`
-  (`CONCLAVE_MODULES_DIR`) and from `CONCLAVE_MODULES` (package names or paths).
+  (`UBYSS_MODULES_DIR`) and from `UBYSS_MODULES` (package names or paths).
   A module is a file or folder whose default export is `{ manifest, create }`.
 - The manifest is validated and normalised the same way as a built-in module's.
   A broken module is skipped with the reason in the log; one bad file does not
@@ -98,7 +98,7 @@ adding one meant editing the server's module list.
 
 **Trust.** A module in this folder runs inside the server. A signature or a
 valid manifest says where a package came from, not that it is safe, so
-installing one is the server admin's decision, like `CONCLAVE_SIDECARS`. Code
+installing one is the server admin's decision, like `UBYSS_SIDECARS`. Code
 that should not be trusted that far goes in the remote, sidecar or Local Bridge
 dock, where the process boundary does the isolating. The same module code runs
 in any of them.
@@ -151,7 +151,7 @@ enough for correctness; streaming would only make progress lines arrive sooner.
 
 ## What was left out on purpose
 
-- **A new protocol.** CMP stays the contract between Conclave and its modules.
+- **A new protocol.** CMP stays the contract between Ubyss and its modules.
   MCP and A2A are adapters into it.
 - **More ports.** Model, Tool, Agent and Workflow are implemented. Each further
   port is a contract, a conformance suite and a security surface; they wait for

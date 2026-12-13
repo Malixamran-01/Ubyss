@@ -1,5 +1,5 @@
 import { createHash, createPublicKey, randomBytes, verify, type JsonWebKey } from "node:crypto";
-import type { OutsideIdentity } from "@conclave/core";
+import type { OutsideIdentity } from "@ubyss/core";
 
 /**
  * Sign-in with outside identity providers (ACC-001): any OpenID Connect
@@ -37,21 +37,21 @@ const b64url = (buf: Buffer) => buf.toString("base64url");
 /** Read providers from the environment. */
 export function providersFromEnv(env: NodeJS.ProcessEnv): ProviderConfig[] {
   const list: ProviderConfig[] = [];
-  if (env.CONCLAVE_GOOGLE_CLIENT_ID && env.CONCLAVE_GOOGLE_CLIENT_SECRET) {
-    list.push({ id: "google", name: "Google", kind: "oidc", issuer: "https://accounts.google.com", clientId: env.CONCLAVE_GOOGLE_CLIENT_ID, clientSecret: env.CONCLAVE_GOOGLE_CLIENT_SECRET });
+  if (env.UBYSS_GOOGLE_CLIENT_ID && env.UBYSS_GOOGLE_CLIENT_SECRET) {
+    list.push({ id: "google", name: "Google", kind: "oidc", issuer: "https://accounts.google.com", clientId: env.UBYSS_GOOGLE_CLIENT_ID, clientSecret: env.UBYSS_GOOGLE_CLIENT_SECRET });
   }
-  if (env.CONCLAVE_GITHUB_CLIENT_ID && env.CONCLAVE_GITHUB_CLIENT_SECRET) {
-    list.push({ id: "github", name: "GitHub", kind: "github", clientId: env.CONCLAVE_GITHUB_CLIENT_ID, clientSecret: env.CONCLAVE_GITHUB_CLIENT_SECRET });
+  if (env.UBYSS_GITHUB_CLIENT_ID && env.UBYSS_GITHUB_CLIENT_SECRET) {
+    list.push({ id: "github", name: "GitHub", kind: "github", clientId: env.UBYSS_GITHUB_CLIENT_ID, clientSecret: env.UBYSS_GITHUB_CLIENT_SECRET });
   }
-  // Any other OIDC provider: CONCLAVE_OIDC_ISSUER, _CLIENT_ID, _CLIENT_SECRET, optional _NAME.
-  if (env.CONCLAVE_OIDC_ISSUER && env.CONCLAVE_OIDC_CLIENT_ID && env.CONCLAVE_OIDC_CLIENT_SECRET) {
+  // Any other OIDC provider: UBYSS_OIDC_ISSUER, _CLIENT_ID, _CLIENT_SECRET, optional _NAME.
+  if (env.UBYSS_OIDC_ISSUER && env.UBYSS_OIDC_CLIENT_ID && env.UBYSS_OIDC_CLIENT_SECRET) {
     list.push({
       id: "oidc",
-      name: env.CONCLAVE_OIDC_NAME ?? "Single sign-on",
+      name: env.UBYSS_OIDC_NAME ?? "Single sign-on",
       kind: "oidc",
-      issuer: env.CONCLAVE_OIDC_ISSUER.replace(/\/+$/, ""),
-      clientId: env.CONCLAVE_OIDC_CLIENT_ID,
-      clientSecret: env.CONCLAVE_OIDC_CLIENT_SECRET,
+      issuer: env.UBYSS_OIDC_ISSUER.replace(/\/+$/, ""),
+      clientId: env.UBYSS_OIDC_CLIENT_ID,
+      clientSecret: env.UBYSS_OIDC_CLIENT_SECRET,
     });
   }
   return list;
@@ -176,7 +176,7 @@ export class IdentityProviders {
     });
     const { access_token } = (await res.json()) as { access_token?: string };
     if (!access_token) throw new Error("GitHub refused the code.");
-    const headers = { authorization: `Bearer ${access_token}`, accept: "application/vnd.github+json", "user-agent": "conclave" };
+    const headers = { authorization: `Bearer ${access_token}`, accept: "application/vnd.github+json", "user-agent": "ubyss" };
     const user = (await (await this.fetchImpl("https://api.github.com/user", { headers })).json()) as { id: number; login: string; name: string | null };
     const emails = (await (await this.fetchImpl("https://api.github.com/user/emails", { headers })).json()) as { email: string; primary: boolean; verified: boolean }[];
     const primary = Array.isArray(emails) ? (emails.find((e) => e.primary && e.verified) ?? emails.find((e) => e.verified)) : undefined;

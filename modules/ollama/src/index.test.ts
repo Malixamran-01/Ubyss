@@ -1,4 +1,4 @@
-import { runConformance, testCallContext } from "@conclave/module-sdk/conformance";
+import { runConformance, testCallContext } from "@ubyss/module-sdk/conformance";
 import { describe, expect, it } from "vitest";
 import ollama from "./index";
 

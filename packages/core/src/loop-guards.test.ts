@@ -35,7 +35,7 @@ describe("near-repeat keys", () => {
 describe("loop guards between tasks", () => {
   it("holds a webhook call almost the same as two that just started tasks", async () => {
     h = await harness();
-    const t = h.conclave.triggers;
+    const t = h.ubyss.triggers;
     const { hookPath, trigger } = await t.create(h.actor, h.workspaceId, { name: "Ticket", kind: "webhook", taskTypeId: h.taskTypeId, brief: { topic: "{{payload.subject}}" } });
     const token = hookPath!.split("/").at(-1)!;
     for (let i = 1; i <= 3; i++) {
@@ -56,7 +56,7 @@ describe("loop guards between tasks", () => {
 
   it("follows a task's own call back to this server, and cuts the loop and long chains", async () => {
     h = await harness();
-    const t = h.conclave.triggers;
+    const t = h.ubyss.triggers;
     const a = await t.create(h.actor, h.workspaceId, { name: "A", kind: "webhook", taskTypeId: h.taskTypeId, brief: { topic: "{{payload.subject}}" } });
     const b = await t.create(h.actor, h.workspaceId, { name: "B", kind: "webhook", taskTypeId: h.taskTypeId, brief: { topic: "{{payload.subject}}" } });
     const tokenA = a.hookPath!.split("/").at(-1)!;
@@ -74,17 +74,17 @@ describe("loop guards between tasks", () => {
     expect(readCause(`${runA}.forged0000000000000000`)).toBeNull();
 
     // Task A calls B: B starts, and its task remembers the chain.
-    await t.receiveWebhook(tokenB, { subject: "Second link" }, { "webhook-id": "b1", "x-conclave-cause": header! });
+    await t.receiveWebhook(tokenB, { subject: "Second link" }, { "webhook-id": "b1", "x-ubyss-cause": header! });
     await t.processEvents();
     const [fromB] = await t.events(h.actor, h.workspaceId, b.trigger.id);
     expect(fromB!.outcome).toBe("started");
-    const [chain] = await h.conclave.db.query<{ trigger_chain: { trigger?: string; from?: string }[] }>(`select trigger_chain from runs where id = $1`, [fromB!.runId]);
+    const [chain] = await h.ubyss.db.query<{ trigger_chain: { trigger?: string; from?: string }[] }>(`select trigger_chain from runs where id = $1`, [fromB!.runId]);
     expect(chain!.trigger_chain.map((x) => x.trigger ?? null)).toEqual([b.trigger.id, a.trigger.id]);
     expect(chain!.trigger_chain[0]!.from).toBe(runA);
 
     // B's task calls A again: A started the chain, so it would loop.
     const headerB = await withCause(fromB!.runId!, async () => causeHeader(own));
-    await t.receiveWebhook(tokenA, { subject: "Back to the start" }, { "webhook-id": "a2", "x-conclave-cause": headerB! });
+    await t.receiveWebhook(tokenA, { subject: "Back to the start" }, { "webhook-id": "a2", "x-ubyss-cause": headerB! });
     await t.processEvents();
     const [back] = await t.events(h.actor, h.workspaceId, a.trigger.id);
     expect(back!).toMatchObject({ outcome: "skipped" });
@@ -93,16 +93,16 @@ describe("loop guards between tasks", () => {
     expect(rowA!.lastError).toMatch(/would loop/);
 
     // A chain already three triggers long stops at the next one.
-    await h.conclave.db.query(`update runs set trigger_chain = $2::jsonb where id = $1`, [fromB!.runId, JSON.stringify([{ trigger: "x1", name: "One" }, { trigger: "x2", name: "Two" }, { trigger: "x3", name: "Three" }])]);
-    await t.receiveWebhook(tokenB, { subject: "Fourth link" }, { "webhook-id": "b2", "x-conclave-cause": headerB! });
+    await h.ubyss.db.query(`update runs set trigger_chain = $2::jsonb where id = $1`, [fromB!.runId, JSON.stringify([{ trigger: "x1", name: "One" }, { trigger: "x2", name: "Two" }, { trigger: "x3", name: "Three" }])]);
+    await t.receiveWebhook(tokenB, { subject: "Fourth link" }, { "webhook-id": "b2", "x-ubyss-cause": headerB! });
     await t.processEvents();
     expect((await t.events(h.actor, h.workspaceId, b.trigger.id))[0]!.reason).toMatch(/Stopped a chain: tasks had already set off 3 triggers in a row \(Three → Two → One\)/);
   });
 
   it("knows a task's own post when it comes back as an event, with no header", async () => {
     h = await harness();
-    const t = h.conclave.triggers;
-    const db = h.conclave.db;
+    const t = h.ubyss.triggers;
+    const db = h.ubyss.db;
     const { hookPath, trigger } = await t.create(h.actor, h.workspaceId, { name: "Issue comments", kind: "webhook", taskTypeId: h.taskTypeId, brief: { topic: "{{payload.comment}}" } });
     const token = hookPath!.split("/").at(-1)!;
     const issue = "The export button on the billing page does nothing when the invoice list is empty";
@@ -116,7 +116,7 @@ describe("loop guards between tasks", () => {
     expect(await noteWrite(db, { orgId: h.actor.orgId, runId, target: "GitHub · add_comment", payload: { repo: "acme/web", body: reply } })).toBe(true);
 
     // GitHub sends the comment back under its own ids and markup: the trigger knows it and starts nothing.
-    await t.receiveWebhook(token, { comment: `> quoted\n\n${reply.replace("Thanks", "thanks")}`, id: 77123, user: "conclave-bot" }, { "webhook-id": "c2" });
+    await t.receiveWebhook(token, { comment: `> quoted\n\n${reply.replace("Thanks", "thanks")}`, id: 77123, user: "ubyss-bot" }, { "webhook-id": "c2" });
     // A new comment from a person still starts a task.
     await t.receiveWebhook(token, { comment: "Still broken for me on Safari after clearing the cache, the button is greyed out and the console shows an error" }, { "webhook-id": "c3" });
     await t.processEvents();
@@ -133,7 +133,7 @@ describe("loop guards between tasks", () => {
     h = await harness();
     const seen: (string | null)[] = [];
     const base = (async (_input: unknown, init?: RequestInit) => {
-      seen.push(new Headers(init?.headers).get("x-conclave-cause"));
+      seen.push(new Headers(init?.headers).get("x-ubyss-cause"));
       return new Response("ok");
     }) as typeof fetch;
     const manifest = { id: "test/http", permissions: { egress: ["localhost:8787", "api.example.com"], secrets: [] } } as unknown as Parameters<typeof egressFetch>[0];
@@ -149,12 +149,12 @@ describe("loop guards between tasks", () => {
 
   it("a schedule skips a slot while the task it started last is still at work", async () => {
     h = await harness();
-    const t = h.conclave.triggers;
+    const t = h.ubyss.triggers;
     const { trigger } = await t.create(h.actor, h.workspaceId, { name: "Every hour", kind: "schedule", taskTypeId: h.taskTypeId, schedule: { mode: "interval", everyMinutes: 60 }, brief: { topic: "News" } });
     expect(await t.fireDue(new Date(Date.now() + 61 * 60_000))).toBe(1);
     const [first] = await t.list(h.actor, h.workspaceId);
     // Still at work when the next slot comes.
-    await h.conclave.db.query(`update runs set status = 'running' where id = $1`, [first!.lastRunId]);
+    await h.ubyss.db.query(`update runs set status = 'running' where id = $1`, [first!.lastRunId]);
     expect(await t.fireDue(new Date(Date.now() + 125 * 60_000))).toBe(0);
     const [after] = (await t.list(h.actor, h.workspaceId)).filter((x) => x.id === trigger.id);
     expect(after!.lastError).toMatch(/still at work/);

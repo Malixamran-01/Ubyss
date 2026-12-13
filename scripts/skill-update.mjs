@@ -1,4 +1,4 @@
-// Regenerates the Conclave skill's reference files (API routes, workflow schema) from the code.
+// Regenerates the Ubyss skill's reference files (API routes, workflow schema) from the code.
 // The same test fails in CI when they are out of date, so run this after changing routes or the workflow format.
 import { spawnSync } from "node:child_process";
 

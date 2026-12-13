@@ -1,12 +1,12 @@
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { runConformance, testCallContext } from "@conclave/module-sdk/conformance";
+import { runConformance, testCallContext } from "@ubyss/module-sdk/conformance";
 import { afterAll, describe, expect, it } from "vitest";
 import { chunksOf, notesModule, tokenize } from "./index";
 
-const base = mkdtempSync(join(tmpdir(), "conclave-notes-"));
-const outside = mkdtempSync(join(tmpdir(), "conclave-outside-"));
+const base = mkdtempSync(join(tmpdir(), "ubyss-notes-"));
+const outside = mkdtempSync(join(tmpdir(), "ubyss-outside-"));
 afterAll(() => {
   rmSync(base, { recursive: true, force: true });
   rmSync(outside, { recursive: true, force: true });

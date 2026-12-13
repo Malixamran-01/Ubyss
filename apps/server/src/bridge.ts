@@ -1,9 +1,9 @@
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { NodeCallError } from "@conclave/contract";
-import type { Conclave, Devices } from "@conclave/core";
-import { AGENT_TOOLS } from "@conclave/module-cli-agent";
+import { NodeCallError } from "@ubyss/contract";
+import type { Ubyss, Devices } from "@ubyss/core";
+import { AGENT_TOOLS } from "@ubyss/module-cli-agent";
 import {
   BRIDGE_INSTANCE,
   bridgeCallMessage,
@@ -15,8 +15,8 @@ import {
   type BridgeServerMessage,
   type BridgeTargetInfo,
   type CmpClient,
-  type ConclaveModule,
-} from "@conclave/module-sdk";
+  type UbyssModule,
+} from "@ubyss/module-sdk";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { param, principal, RateLimiter } from "./auth/guard";
@@ -124,16 +124,16 @@ export class BridgeHub {
   }
 
   /** Pairing, device management and the device socket. */
-  routes(app: FastifyInstance, conclave: Conclave): void {
-    const devices = conclave.devices;
+  routes(app: FastifyInstance, ubyss: Ubyss): void {
+    const devices = ubyss.devices;
     this.attach(devices);
     const PUBLIC = { guard: { auth: "public" as const } };
     const limiter = new RateLimiter(20, 10 * 60_000);
     const claimLimiter = new RateLimiter(10, 10 * 60_000);
 
     // The bridge as one installable package (npm run build:bridge), so people can pair a computer with a
-    // hosted Conclave without a copy of this project: npm install -g <this server>/v1/bridge/conclave-bridge.tgz
-    const tgz = fileURLToPath(new URL("../../bridge/dist/conclave-bridge.tgz", import.meta.url));
+    // hosted Ubyss without a copy of this project: npm install -g <this server>/v1/bridge/ubyss-bridge.tgz
+    const tgz = fileURLToPath(new URL("../../bridge/dist/ubyss-bridge.tgz", import.meta.url));
     let cached: { body: Buffer; sha256: string; version: string } | null = null;
     const bridgePackage = () => {
       if (!existsSync(tgz)) return null;
@@ -149,19 +149,19 @@ export class BridgeHub {
       }
       return cached;
     };
-    app.get("/v1/bridge/conclave-bridge.tgz", { config: PUBLIC }, async (_req, reply) => {
+    app.get("/v1/bridge/ubyss-bridge.tgz", { config: PUBLIC }, async (_req, reply) => {
       const pkg = bridgePackage();
       if (!pkg) return reply.code(404).send({ title: "Not built", detail: "This server has no bridge package. Its admin builds it with npm run build:bridge." });
       return reply
         .type("application/gzip")
         .header("cache-control", "no-cache")
-        .header("content-disposition", 'attachment; filename="conclave-bridge.tgz"')
+        .header("content-disposition", 'attachment; filename="ubyss-bridge.tgz"')
         .header("x-content-sha256", pkg.sha256)
         .send(pkg.body);
     });
     app.get("/v1/bridge/package", { config: { guard: { auth: "user" as const } } }, async () => {
       const pkg = bridgePackage();
-      return pkg ? { available: true, version: pkg.version, path: "/v1/bridge/conclave-bridge.tgz", sha256: pkg.sha256 } : { available: false };
+      return pkg ? { available: true, version: pkg.version, path: "/v1/bridge/ubyss-bridge.tgz", sha256: pkg.sha256 } : { available: false };
     });
 
     app.post("/v1/bridge/pairings", { config: PUBLIC }, async (req, reply) => {
@@ -186,12 +186,12 @@ export class BridgeHub {
     });
     app.get("/v1/devices", { config: { guard: { auth: "user" } } }, async (req) => {
       const p = principal(req);
-      const all = await conclave.access.can(conclave.db, p, "org:manage");
+      const all = await ubyss.access.can(ubyss.db, p, "org:manage");
       return (await devices.list(p, all)).map((d) => ({ ...d, ...this.status(d.id) }));
     });
     app.delete("/v1/devices/:id", { config: { guard: { auth: "user" } } }, async (req, reply) => {
       const p = principal(req);
-      const all = await conclave.access.can(conclave.db, p, "org:manage");
+      const all = await ubyss.access.can(ubyss.db, p, "org:manage");
       const id = param("id")(req)!;
       await devices.revoke(p, id, all);
       this.disconnect(id);
@@ -286,10 +286,10 @@ function send(socket: Socket, msg: BridgeServerMessage): void {
  * The connection names the device and one of the targets its person added
  * there; only devices of the connection's own organisation are reachable.
  */
-export function bridgeDock(hub: BridgeHub): ConclaveModule {
+export function bridgeDock(hub: BridgeHub): UbyssModule {
   return defineModule({
     manifest: {
-      id: "conclave/bridge",
+      id: "ubyss/bridge",
       version: "0.1.0",
       name: "Local Bridge target",
       description: "A module or local app on a paired computer, reached through its Local Bridge. It can provide agents, workflows, tools or models.",
@@ -297,10 +297,10 @@ export function bridgeDock(hub: BridgeHub): ConclaveModule {
       docks: ["bridge"],
       config: [
         { key: "device", label: "Device", type: "string", required: true, help: "The device's name, from Settings > Devices." },
-        { key: "target", label: "Target", type: "string", required: true, help: "The target's name, as added on that computer (conclave-bridge target add)." },
+        { key: "target", label: "Target", type: "string", required: true, help: "The target's name, as added on that computer (ubyss-bridge target add)." },
         { key: "pricePerCallUsd", label: "Price per call (USD)", type: "number", default: 0 },
         { key: "pricePerMinuteUsd", label: "Price per minute (USD)", type: "number", default: 0 },
-        { key: "plan", label: "Your own plan", type: "string", help: "yes: the target is a tool signed in to your own plan (conclave-bridge plan add). Only tasks you start use it." },
+        { key: "plan", label: "Your own plan", type: "string", help: "yes: the target is a tool signed in to your own plan (ubyss-bridge plan add). Only tasks you start use it." },
         { key: "model", label: "Model", type: "string", help: "Optional. Passed to the target, such as a model for a coding tool." },
         { key: "mode", label: "What it may do", type: "string", help: "Optional. Passed to the target, such as a permission mode or sandbox for a coding tool." },
         {

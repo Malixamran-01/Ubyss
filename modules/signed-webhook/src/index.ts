@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { NodeCallError, type IncomingEvent } from "@conclave/contract";
-import { defineModule, requireString, statusForError } from "@conclave/module-sdk";
+import { NodeCallError, type IncomingEvent } from "@ubyss/contract";
+import { defineModule, requireString, statusForError } from "@ubyss/module-sdk";
 
 /**
  * Events from any service that signs its webhooks the Standard Webhooks way
@@ -50,7 +50,7 @@ export function toEvent(id: string, payload: unknown, opts: { typeField: string;
 
 export default defineModule({
   manifest: {
-    id: "conclave/signed-webhook",
+    id: "ubyss/signed-webhook",
     version: "1.0.0",
     name: "Signed webhook",
     description: "Events from services that sign webhooks the Standard Webhooks way (OpenAI, Anthropic, Supabase, Resend, Clerk, anything sent through Svix). Signatures are checked; retries start nothing twice.",
@@ -92,7 +92,7 @@ export default defineModule({
         try {
           const s = secret().trim().replace(/^whsec_/, "");
           if (!Buffer.from(s, "base64").length) return { status: "signed_out", detail: "The signing secret is empty." };
-          return { status: "working", detail: "Waiting for calls. Give the service Conclave's address for this connection." };
+          return { status: "working", detail: "Waiting for calls. Give the service Ubyss's address for this connection." };
         } catch (err) {
           return statusForError(err);
         }

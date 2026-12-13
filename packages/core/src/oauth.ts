@@ -14,7 +14,7 @@ import { invalid, type Actor } from "./errors";
  *
  * Two ways in:
  * - MCP servers: the server's protected-resource metadata names its
- *   authorization server, and Conclave registers itself there as a client
+ *   authorization server, and Ubyss registers itself there as a client
  *   (dynamic client registration), as the MCP authorization spec describes.
  * - REST APIs: the person registers an app with the service and gives its
  *   client ID and secret; the sign-in and token URLs come from the plugin.
@@ -49,7 +49,7 @@ export interface OAuthState {
  * - the first sign-in uses client_id "dynamic_agent_client", and the callback
  *   returns the client this app was issued, which is saved and reused;
  * - the callback must be a loopback address on 127.0.0.1 (never "localhost"),
- *   so it works only when Conclave runs on the person's own computer;
+ *   so it works only when Ubyss runs on the person's own computer;
  * - each host sends the same opaque ext_agent_host_id every time.
  */
 export const CHATGPT = {
@@ -59,10 +59,10 @@ export const CHATGPT = {
   resource: "https://api.openai.com/v1",
   scope: "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct",
   firstClient: "dynamic_agent_client",
-  module: "conclave/chatgpt-plan",
+  module: "ubyss/chatgpt-plan",
 } as const;
 
-/** The loopback callback Sign in with ChatGPT needs, or null when Conclave is not on this computer. */
+/** The loopback callback Sign in with ChatGPT needs, or null when Ubyss is not on this computer. */
 export function loopbackRedirect(publicUrl: string): string | null {
   const u = new URL(publicUrl);
   if (!["localhost", "127.0.0.1", "[::1]"].includes(u.hostname) || u.protocol !== "http:") return null;
@@ -105,7 +105,7 @@ export class OAuthFlows {
   private readonly pending = new Map<string, Pending>();
   private readonly fetchImpl: typeof fetch;
   readonly redirectUri: string;
-  /** Sign in with ChatGPT's callback, when Conclave runs on this computer. */
+  /** Sign in with ChatGPT's callback, when Ubyss runs on this computer. */
   readonly loopback: string | null;
   private readonly hostId: string;
 
@@ -120,7 +120,7 @@ export class OAuthFlows {
   private startChatGpt(actor: Actor, connectionId: string, previous: OAuthState | null): { authorizeUrl: string } {
     if (!this.loopback) {
       throw invalid([
-        "Signing in with ChatGPT works only when Conclave runs on your own computer: OpenAI sends the sign-in back to this computer's own address. On a shared server, use an OpenAI API key instead.",
+        "Signing in with ChatGPT works only when Ubyss runs on your own computer: OpenAI sends the sign-in back to this computer's own address. On a shared server, use an OpenAI API key instead.",
       ]);
     }
     const again = previous?.kind === "chatgpt" && previous.client.client_id !== CHATGPT.firstClient ? previous : null;
@@ -140,7 +140,7 @@ export class OAuthFlows {
       code_challenge: b64url(createHash("sha256").update(verifier).digest()),
       code_challenge_method: "S256",
       ext_agent_host_id: this.hostId,
-      ...(again ? (again.idToken ? { id_token_hint: again.idToken } : {}) : { agent_name_hint: "Conclave" }),
+      ...(again ? (again.idToken ? { id_token_hint: again.idToken } : {}) : { agent_name_hint: "Ubyss" }),
     };
     for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
     const state: OAuthState = {
@@ -178,7 +178,7 @@ export class OAuthFlows {
     let scope: string | undefined;
 
     if (target.moduleId === CHATGPT.module) return this.startChatGpt(actor, connectionId, previous);
-    if (target.moduleId === "conclave/mcp") {
+    if (target.moduleId === "ubyss/mcp") {
       const serverUrl = String(target.config.url ?? "");
       if (!serverUrl) throw invalid(["This connection has no server URL."]);
       const info = await discoverOAuthServerInfo(serverUrl, { fetchFn: this.fetchImpl }).catch((err: unknown) => {
@@ -193,7 +193,7 @@ export class OAuthFlows {
         client = await registerClient(info.authorizationServerUrl, {
           metadata,
           clientMetadata: {
-            client_name: "Conclave",
+            client_name: "Ubyss",
             redirect_uris: [this.redirectUri],
             grant_types: ["authorization_code", "refresh_token"],
             response_types: ["code"],
@@ -201,7 +201,7 @@ export class OAuthFlows {
           },
           fetchFn: this.fetchImpl,
         }).catch((err: unknown) => {
-          throw invalid([`The server refused to register Conclave for sign-in: ${err instanceof Error ? err.message : String(err)}`]);
+          throw invalid([`The server refused to register Ubyss for sign-in: ${err instanceof Error ? err.message : String(err)}`]);
         });
       }
       const supported = info.resourceMetadata?.scopes_supported;
@@ -213,7 +213,7 @@ export class OAuthFlows {
         resource: info.resourceMetadata?.resource ?? serverUrl,
         redirectUri: this.redirectUri,
       };
-    } else if (target.moduleId === "conclave/http-api") {
+    } else if (target.moduleId === "ubyss/http-api") {
       const authorize = String(target.config.authorizeUrl ?? "");
       const token = String(target.config.tokenUrl ?? "");
       const clientId = String(target.config.clientId ?? "");
@@ -272,10 +272,10 @@ export class OAuthFlows {
       });
       const id = claims(tokens.id_token);
       if (id && (id.nonce !== pending.idNonce || (id.aud !== clientId && !(Array.isArray(id.aud) && id.aud.includes(clientId))))) {
-        throw invalid(["The sign-in answer did not match the one Conclave asked for, so it was not used."]);
+        throw invalid(["The sign-in answer did not match the one Ubyss asked for, so it was not used."]);
       }
       if (tokens.scope && !tokens.scope.split(/[\s+]+/).includes("chatgpt.tokens.use.direct")) {
-        throw invalid(["You signed in, but did not allow Conclave to use your ChatGPT plan. Sign in again and allow it."]);
+        throw invalid(["You signed in, but did not allow Ubyss to use your ChatGPT plan. Sign in again and allow it."]);
       }
       const state: OAuthState = { ...pending.state, client: { client_id: clientId }, ...(tokens.id_token ? { idToken: tokens.id_token } : {}) };
       return { actor: pending.actor, connectionId: pending.connectionId, secrets: secretsFor(state, { ...tokens, token_type: "bearer" }) };

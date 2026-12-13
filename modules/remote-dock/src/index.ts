@@ -1,5 +1,5 @@
-import { NodeCallError } from "@conclave/contract";
-import { cmpInstance, defineModule, httpClient, requireString, type CmpSigner, type ConclaveModule } from "@conclave/module-sdk";
+import { NodeCallError } from "@ubyss/contract";
+import { cmpInstance, defineModule, httpClient, requireString, type CmpSigner, type UbyssModule } from "@ubyss/module-sdk";
 
 export interface RemoteDockOptions {
   /**
@@ -11,7 +11,7 @@ export interface RemoteDockOptions {
 
 /**
  * Remote dock (SRS 4.11, MOD-003): a module that runs on its author's own
- * server and speaks the Conclave Module Protocol over HTTPS. Every request
+ * server and speaks the Ubyss Module Protocol over HTTPS. Every request
  * and answer is signed. Whatever ports the module provides (agents,
  * workflows, tools, models) appear on this connection.
  *
@@ -21,11 +21,11 @@ export interface RemoteDockOptions {
  *   secret is kept on the module's side.
  * - A shared secret, for modules that were set up with one.
  */
-export function remoteDock(opts: RemoteDockOptions = {}): ConclaveModule {
+export function remoteDock(opts: RemoteDockOptions = {}): UbyssModule {
   const { signer } = opts;
   return defineModule({
     manifest: {
-      id: "conclave/remote",
+      id: "ubyss/remote",
       version: "0.2.0",
       name: "Remote module",
       description: "A module on its own server, reached over HTTPS with signed requests. It can provide agents, workflows, tools or models.",

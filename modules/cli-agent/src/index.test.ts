@@ -1,12 +1,12 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AgentEvent } from "@conclave/contract";
-import { runConformance, testCallContext } from "@conclave/module-sdk/conformance";
+import type { AgentEvent } from "@ubyss/contract";
+import { runConformance, testCallContext } from "@ubyss/module-sdk/conformance";
 import { afterAll, describe, expect, it } from "vitest";
 import { cliAgent, PRESETS, splitWords } from "./index";
 
-const dir = mkdtempSync(join(tmpdir(), "conclave-cli-test-"));
+const dir = mkdtempSync(join(tmpdir(), "ubyss-cli-test-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
 
 /** A stand-in for a command-line agent: reads the task from standard input and records how it was started. */
@@ -18,7 +18,7 @@ let task = "";
 process.stdin.setEncoding("utf8");
 for await (const chunk of process.stdin) task += chunk;
 const args = process.argv.slice(2);
-writeFileSync(${JSON.stringify(join(dir, "seen.json"))}, JSON.stringify({ args, task, cwd: process.cwd(), anthropicKey: process.env.ANTHROPIC_API_KEY ?? null, codexKey: process.env.CODEX_API_KEY ?? null, leaked: process.env.CONCLAVE_TEST_LEAK ?? null }));
+writeFileSync(${JSON.stringify(join(dir, "seen.json"))}, JSON.stringify({ args, task, cwd: process.cwd(), anthropicKey: process.env.ANTHROPIC_API_KEY ?? null, codexKey: process.env.CODEX_API_KEY ?? null, leaked: process.env.UBYSS_TEST_LEAK ?? null }));
 if (task.includes("[[fail]]")) { console.error("Something went wrong inside the tool."); process.exit(3); }
 if (task.includes("[[slow]]")) await new Promise((r) => setTimeout(r, 30000));
 console.error("Reading the task");
@@ -47,9 +47,9 @@ describe("command-line agent", () => {
   });
 
   it("gives the task on standard input, never on the command line, and returns what the tool printed", async () => {
-    process.env.CONCLAVE_TEST_LEAK = "must-not-reach-the-tool";
+    process.env.UBYSS_TEST_LEAK = "must-not-reach-the-tool";
     const events = await runTask(make({ preset: "custom", command }), "Summarise the tide tables\nwith care", { harbour: "North" });
-    delete process.env.CONCLAVE_TEST_LEAK;
+    delete process.env.UBYSS_TEST_LEAK;
     expect(events.at(-1)).toEqual({ type: "completed", text: "Done: Summarise the tide tables", usage: { costUsd: 0 } });
     expect(events.some((e) => e.type === "progress" && e.text === "Reading the task")).toBe(true);
     const s = seen();
@@ -58,7 +58,7 @@ describe("command-line agent", () => {
     // The tool sees none of the host's own environment.
     expect(s.leaked).toBeNull();
     // With no folder set, each run gets its own empty one.
-    expect(s.cwd).toMatch(/conclave-cli-/);
+    expect(s.cwd).toMatch(/ubyss-cli-/);
   });
 
   it("starts Claude Code in print mode; with a key it ignores any saved sign-in and reports the cost", async () => {
@@ -100,7 +100,7 @@ describe("command-line agent", () => {
 
   it("on a server it needs an API key and the admin's say; a subscription sign-in is never used", async () => {
     const closed = make({ preset: "claude-code" }, { apiKey: "k" }, {});
-    expect(await closed.health()).toMatchObject({ status: "unreachable", detail: expect.stringContaining("CONCLAVE_CLI_AGENTS") });
+    expect(await closed.health()).toMatchObject({ status: "unreachable", detail: expect.stringContaining("UBYSS_CLI_AGENTS") });
     await expect(closed.ports.agent!.startRun({ text: "x" }, testCallContext())).rejects.toMatchObject({ code: "refused" });
 
     const noKey = make({ preset: "claude-code" }, {}, { allowed: ["claude-code"] });
@@ -116,7 +116,7 @@ describe("command-line agent", () => {
   it("reports a failed, refused, missing or cancelled run with a contract error", async () => {
     expect((await runTask(make({ preset: "custom", command }), "[[fail]]")).at(-1)).toMatchObject({ type: "failed", code: "internal", message: "Something went wrong inside the tool." });
     expect((await runTask(make({ preset: "claude-code", command }), "[[refuse]]")).at(-1)).toMatchObject({ type: "failed", message: "Done: [[refuse]]" });
-    expect((await runTask(make({ preset: "custom", command: "conclave-no-such-tool-xyz" }), "x")).at(-1)).toMatchObject({ type: "failed", code: "not_found" });
+    expect((await runTask(make({ preset: "custom", command: "ubyss-no-such-tool-xyz" }), "x")).at(-1)).toMatchObject({ type: "failed", code: "not_found" });
 
     const slow = make({ preset: "custom", command });
     const agent = slow.ports.agent!;

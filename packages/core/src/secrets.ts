@@ -1,6 +1,6 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
-import { newId } from "@conclave/contract";
-import type { Queryable } from "@conclave/db";
+import { newId } from "@ubyss/contract";
+import type { Queryable } from "@ubyss/db";
 
 /**
  * Envelope encryption (CON-002, SEC-002). Each org has a data key wrapped by

@@ -1,12 +1,12 @@
 import { createHash, randomBytes, scrypt as scryptCb, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
-import { newId, type InviteDto, type MeDto, type MemberDto, type MfaChallengeDto, type MfaMethod, type TokenDto } from "@conclave/contract";
+import { newId, type InviteDto, type MeDto, type MemberDto, type MfaChallengeDto, type MfaMethod, type TokenDto } from "@ubyss/contract";
 
 export type { InviteDto, MeDto, MemberDto, TokenDto };
-import { iso, json, type Db, type Queryable } from "@conclave/db";
+import { iso, json, type Db, type Queryable } from "@ubyss/db";
 import { isPermission, isRole, ROLE_PERMISSIONS, type Permission, type Principal, type Role } from "./access";
 import { audit } from "./connections";
-import { ConclaveError, conflict, invalid, notFound } from "./errors";
+import { UbyssError, conflict, invalid, notFound } from "./errors";
 import type { SecondFactors } from "./mfa";
 
 /**
@@ -120,7 +120,7 @@ export class Accounts {
     );
     // Same answer and similar time whether or not the email exists.
     const ok = await verifyPassword(String(input.password ?? ""), user?.password_hash ?? "scrypt$16384$8$1$AAAAAAAAAAAAAAAAAAAAAA==$AAAA");
-    if (!user || !ok || user.disabled_at) throw new ConclaveError(401, "Sign-in failed", "The email or password is wrong.");
+    if (!user || !ok || user.disabled_at) throw new UbyssError(401, "Sign-in failed", "The email or password is wrong.");
     if (this.mfa && (await this.mfa.methodsFor(user.id)).length > 0) return { mfaRequired: await this.mfa.issueTicket(user.id) };
     return this.sessionFor(user.id, meta, "password");
   }
@@ -147,7 +147,7 @@ export class Accounts {
   /** Start a session for someone who has proven who they are. */
   async sessionFor(userId: string, meta: SessionMeta, method: string | MfaMethod): Promise<Session> {
     const [user] = await this.db.query<{ disabled_at: Date | null }>(`select disabled_at from users where id = $1`, [userId]);
-    if (!user || user.disabled_at) throw new ConclaveError(403, "Sign-in failed", "This account is turned off.");
+    if (!user || user.disabled_at) throw new UbyssError(403, "Sign-in failed", "This account is turned off.");
     const orgId = await this.defaultOrg(userId);
     const session = await this.startSession(userId, orgId, meta);
     await audit(this.db, { orgId, userId }, "user.sign_in", userId, { method, ip: meta.ip ?? null });
@@ -160,7 +160,7 @@ export class Accounts {
       const [linked] = await q.query<{ user_id: string }>(`select user_id from identities where provider = $1 and subject = $2`, [identity.provider, identity.subject]);
       if (linked) return linked.user_id;
       const email = identity.email && identity.emailVerified ? normEmail(identity.email) : null;
-      if (!email) throw new ConclaveError(403, "Sign-in failed", "Your account there has no verified email address.");
+      if (!email) throw new UbyssError(403, "Sign-in failed", "Your account there has no verified email address.");
 
       const [existing] = await q.query<{ id: string }>(`select id from users where email = $1`, [email]);
       let id = existing?.id;
@@ -172,7 +172,7 @@ export class Accounts {
         const domain = email.split("@")[1] ?? "";
         const [firstOrg] = await q.query<{ id: string }>(`select id from orgs order by created_at limit 1`);
         if (!invite && !(this.signupDomains.includes(domain) && firstOrg)) {
-          throw new ConclaveError(403, "No invite", `There is no invite for ${email}. Ask an owner to invite you.`);
+          throw new UbyssError(403, "No invite", `There is no invite for ${email}. Ask an owner to invite you.`);
         }
         id = newId();
         await q.query(`insert into users (id, email, name) values ($1, $2, $3)`, [id, email, identity.name?.trim() || email.split("@")[0]]);
@@ -187,7 +187,7 @@ export class Accounts {
       return id;
     });
     const [user] = await this.db.query<{ disabled_at: Date | null }>(`select disabled_at from users where id = $1`, [userId]);
-    if (user?.disabled_at) throw new ConclaveError(403, "Sign-in failed", "This account is turned off.");
+    if (user?.disabled_at) throw new UbyssError(403, "Sign-in failed", "This account is turned off.");
     const orgId = await this.defaultOrg(userId);
     const session = await this.startSession(userId, orgId, meta);
     await audit(this.db, { orgId, userId }, "user.sign_in", userId, { method: identity.provider, ip: meta.ip ?? null });
@@ -199,7 +199,7 @@ export class Accounts {
       `select org_id from memberships where user_id = $1 order by case role when 'owner' then 0 when 'editor' then 1 when 'runner' then 2 else 3 end, org_id limit 1`,
       [userId],
     );
-    if (!m) throw new ConclaveError(403, "Sign-in failed", "This account does not belong to any organisation.");
+    if (!m) throw new UbyssError(403, "Sign-in failed", "This account does not belong to any organisation.");
     return m.org_id;
   }
 
@@ -211,7 +211,7 @@ export class Accounts {
     );
     await this.db.query(`update users set last_sign_in_at = now() where id = $1`, [userId]);
     const principal = await this.principalFor(userId, orgId, null, "session");
-    if (!principal) throw new ConclaveError(403, "Sign-in failed", "You are not a member of this organisation.");
+    if (!principal) throw new UbyssError(403, "Sign-in failed", "You are not a member of this organisation.");
     return { token, principal };
   }
 
@@ -283,7 +283,7 @@ export class Accounts {
     if (errors.length) throw invalid(errors);
     const [user] = await this.db.query<{ password_hash: string | null }>(`select password_hash from users where id = $1`, [p.userId]);
     if (user?.password_hash && !(await verifyPassword(input.current ?? "", user.password_hash))) {
-      throw new ConclaveError(403, "Not allowed", "The current password is wrong.");
+      throw new UbyssError(403, "Not allowed", "The current password is wrong.");
     }
     await this.db.tx(async (q) => {
       await q.query(`update users set password_hash = $2 where id = $1`, [p.userId, await hashPassword(input.next)]);
@@ -379,7 +379,7 @@ export class Accounts {
 
   async createInvite(p: Principal, input: { email?: string | null; role: Role }): Promise<{ token: string; invite: InviteDto }> {
     if (!isRole(input.role)) throw invalid([`Unknown role "${input.role}".`]);
-    if (input.role === "owner" && p.role !== "owner") throw new ConclaveError(403, "Not allowed", "Only owners can invite owners.");
+    if (input.role === "owner" && p.role !== "owner") throw new UbyssError(403, "Not allowed", "Only owners can invite owners.");
     const email = input.email?.trim() ? normEmail(input.email) : null;
     if (email && !EMAIL.test(email)) throw invalid(["That email address does not look right."]);
     if (email) {
@@ -465,7 +465,7 @@ export class Accounts {
     // A token can never do more than the person who made it (and a token cannot mint wider tokens).
     const allowed = ROLE_PERMISSIONS[p.role].filter((x) => !p.scopes || p.scopes.includes(x));
     const beyond = scopes.filter((s) => !allowed.includes(s as Permission));
-    if (beyond.length) throw new ConclaveError(403, "Not allowed", `Your role cannot grant ${beyond.join(", ")}.`);
+    if (beyond.length) throw new UbyssError(403, "Not allowed", `Your role cannot grant ${beyond.join(", ")}.`);
     const days = input.expiresInDays ?? null;
     if (days !== null && !(days > 0 && days <= 3650)) throw invalid(["Expiry must be between 1 and 3650 days."]);
 

@@ -1,4 +1,4 @@
-import type { WorkspaceDto } from "@conclave/contract";
+import type { WorkspaceDto } from "@ubyss/contract";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { useEffect, useState } from "react";

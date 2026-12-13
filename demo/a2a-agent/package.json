@@ -1,8 +1,8 @@
 {
-  "name": "conclave-demo-a2a-agent",
+  "name": "ubyss-demo-a2a-agent",
   "private": true,
   "type": "module",
-  "description": "A small real A2A agent, built on the official A2A SDK, for trying Conclave's A2A connections. Serves protocol 1.0 and 0.3 side by side.",
+  "description": "A small real A2A agent, built on the official A2A SDK, for trying Ubyss's A2A connections. Serves protocol 1.0 and 0.3 side by side.",
   "scripts": {
     "start": "node --experimental-strip-types agent.ts"
   },

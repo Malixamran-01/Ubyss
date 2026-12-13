@@ -3608,6 +3608,10 @@
       },
       "placeholder": {
         "type": "string"
+      },
+      "default": {
+        "type": "string",
+        "maxLength": 50000
       }
     },
     "required": [

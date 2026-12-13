@@ -33,27 +33,27 @@ function CopyRow({ label, value }: { label: string; value: string }) {
 
 const ENV = [
   [
-    "CONCLAVE_SAML_METADATA",
+    "UBYSS_SAML_METADATA",
     "The identity provider's metadata: an https URL, a file path, or the XML itself.",
   ],
   [
-    "CONCLAVE_SAML_NAME",
+    "UBYSS_SAML_NAME",
     "What the button says after “Continue with”. Default: single sign-on.",
   ],
   [
-    "CONCLAVE_SAML_SSO_URL, CONCLAVE_SAML_IDP_CERT",
+    "UBYSS_SAML_SSO_URL, UBYSS_SAML_IDP_CERT",
     "Instead of metadata: the sign-in URL and signing certificate.",
   ],
   [
-    "CONCLAVE_SAML_SP_KEY, CONCLAVE_SAML_SP_CERT",
+    "UBYSS_SAML_SP_KEY, UBYSS_SAML_SP_CERT",
     "Optional: sign requests and accept encrypted assertions.",
   ],
   [
-    "CONCLAVE_SAML_IDP_INITIATED=true",
+    "UBYSS_SAML_IDP_INITIATED=true",
     "Also accept sign-ins started from the identity provider's dashboard.",
   ],
   [
-    "CONCLAVE_SAML_TRUST_EMAIL=false",
+    "UBYSS_SAML_TRUST_EMAIL=false",
     "Do not link to existing accounts by the email the provider sends.",
   ],
 ] as const;
@@ -154,7 +154,7 @@ export function SsoSection() {
               {saml.certificates.some((c) => c.daysLeft < 30) ? (
                 <p role="status" className="m-0 text-xs text-warn-ink">
                   Get the new certificate from your identity provider and update
-                  CONCLAVE_SAML_METADATA before it expires, or sign-in will stop
+                  UBYSS_SAML_METADATA before it expires, or sign-in will stop
                   working.
                 </p>
               ) : null}
@@ -204,7 +204,7 @@ export function SsoSection() {
         ) : (
           <p className="m-0 text-[13px] text-muted">
             None set up. Google, GitHub and any OpenID Connect provider are set
-            with CONCLAVE_GOOGLE_*, CONCLAVE_GITHUB_* and CONCLAVE_OIDC_* in the
+            with UBYSS_GOOGLE_*, UBYSS_GITHUB_* and UBYSS_OIDC_* in the
             server environment.
           </p>
         )}

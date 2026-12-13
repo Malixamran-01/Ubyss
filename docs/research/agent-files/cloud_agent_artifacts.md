@@ -19,7 +19,7 @@ Every product runs the agent in a per-task isolated cloud machine (VM or sandbox
 
 ### Inferences
 - In Claude Code on the web, unpushed files are effectively lost once the VM is reclaimed, because only conversation history is restored. The docs tell users to "ask Claude to commit and push" for changes to show in the diff.
-- There are two durable output stores across the field: (a) git (Codex, Copilot, Cursor, Claude Code, Jules) and (b) a vendor-hosted artifact/attachment store (Devin attachments, Manus Library, Cursor artifacts, Jules media activities). Conclave likely needs both: a git sink and a blob store for step outputs.
+- There are two durable output stores across the field: (a) git (Codex, Copilot, Cursor, Claude Code, Jules) and (b) a vendor-hosted artifact/attachment store (Devin attachments, Manus Library, Cursor artifacts, Jules media activities). Ubyss likely needs both: a git sink and a blob store for step outputs.
 
 ### Gaps
 - Exact VM or container lifetimes for Codex, Devin, Jules and OpenHands Cloud were not found in current docs. Codex's 2025 behaviour of caching containers for up to about 12 hours is from memory and could not be verified on the current page.
@@ -156,7 +156,7 @@ Nobody writes to the default branch directly. Changes land on an agent branch or
 - **Cursor:** agents "verify their work before pushing a PR", with visual artifacts so reviewers don't need to check out the branch — [capabilities](https://docs.grok.com/build/agents-window/cloud-agent/capabilities.md)
 
 ### Inferences
-- For Conclave, the step's outputs (patch or files) are the natural thing to gate with an approval. The PR or "apply" step comes after approval, which matches Jules' separation of `changeSet` (proposal) from `outputs.pullRequest` (applied).
+- For Ubyss, the step's outputs (patch or files) are the natural thing to gate with an approval. The PR or "apply" step comes after approval, which matches Jules' separation of `changeSet` (proposal) from `outputs.pullRequest` (applied).
 
 ### Gaps
 - Devin and OpenHands approval flows before applying changes were not researched in detail.

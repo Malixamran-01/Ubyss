@@ -1,5 +1,5 @@
-import { newId } from "@conclave/contract";
-import { iso, json, type Db, type Queryable } from "@conclave/db";
+import { newId } from "@ubyss/contract";
+import { iso, json, type Db, type Queryable } from "@ubyss/db";
 
 /**
  * ExecutionEngine (SRS 8.2, PROF-001). The built-in implementation keeps

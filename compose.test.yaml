@@ -3,11 +3,11 @@
 services:
   test-postgres:
     image: pgvector/pgvector:pg17
-    container_name: conclave-test-pg
+    container_name: ubyss-test-pg
     environment:
-      POSTGRES_USER: conclave
-      POSTGRES_PASSWORD: conclave
-      POSTGRES_DB: conclave
+      POSTGRES_USER: ubyss
+      POSTGRES_PASSWORD: ubyss
+      POSTGRES_DB: ubyss
     ports:
       - "127.0.0.1:55432:5432"
     tmpfs:

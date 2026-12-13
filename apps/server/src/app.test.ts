@@ -1,15 +1,15 @@
 import { generateKeyPairSync, sign } from "node:crypto";
-import type { RunDetailDto, ServerMessage, WorkspaceDetailDto } from "@conclave/contract";
-import { createConclave, SecretVault, type Conclave } from "@conclave/core";
-import { createTestDb } from "@conclave/db";
-import mockModel from "@conclave/module-mock-model";
-import openaiCompatible from "@conclave/module-openai-compatible";
+import type { RunDetailDto, ServerMessage, WorkspaceDetailDto } from "@ubyss/contract";
+import { createUbyss, SecretVault, type Ubyss } from "@ubyss/core";
+import { createTestDb } from "@ubyss/db";
+import mockModel from "@ubyss/module-mock-model";
+import openaiCompatible from "@ubyss/module-openai-compatible";
 import type { FastifyInstance } from "fastify";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildApp, type AppOptions } from "./app";
 import { IdentityProviders } from "./auth/oidc";
 
-let conclave: Conclave;
+let ubyss: Ubyss;
 let app: FastifyInstance;
 let ownerCookie = "";
 
@@ -17,9 +17,9 @@ const PASSWORD = "correct horse battery";
 
 async function boot(extra: Partial<AppOptions> = {}) {
   const db = await createTestDb();
-  conclave = await createConclave({ db, modules: [mockModel, openaiCompatible], masterKey: SecretVault.generateMasterKey() });
-  await conclave.bootstrapOwner();
-  app = await buildApp({ conclave, ...extra });
+  ubyss = await createUbyss({ db, modules: [mockModel, openaiCompatible], masterKey: SecretVault.generateMasterKey() });
+  await ubyss.bootstrapOwner();
+  app = await buildApp({ ubyss, ...extra });
   const res = await app.inject({ method: "POST", url: "/v1/auth/setup", payload: { name: "Ada", email: "ada@example.com", password: PASSWORD, orgName: "Ada Co" } });
   expect(res.statusCode).toBe(200);
   ownerCookie = cookieFrom(res.headers["set-cookie"]);
@@ -31,8 +31,8 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await app.close();
-  await conclave.stop();
-  await conclave.db.close();
+  await ubyss.stop();
+  await ubyss.db.close();
 });
 
 function cookieFrom(header: string | string[] | undefined): string {
@@ -45,13 +45,13 @@ async function api<T>(method: Method, url: string, body?: unknown, auth: { cooki
   const headers: Record<string, string> = {};
   if (auth.cookie) headers.cookie = auth.cookie === "owner" ? ownerCookie : auth.cookie;
   if (auth.bearer) headers.authorization = `Bearer ${auth.bearer}`;
-  if (auth.csrf !== false) headers["x-requested-with"] = "conclave";
+  if (auth.csrf !== false) headers["x-requested-with"] = "ubyss";
   const res = await app.inject({ method, url, headers, ...(body !== undefined ? { payload: body as object } : {}) });
   return { status: res.statusCode, body: (res.body ? JSON.parse(res.body) : null) as T, headers: res.headers };
 }
 
 async function setupWorkspace() {
-  const conn = await api<{ id: string }>("POST", "/v1/connections", { moduleId: "conclave/mock-model", name: "Mock", values: {} });
+  const conn = await api<{ id: string }>("POST", "/v1/connections", { moduleId: "ubyss/mock-model", name: "Mock", values: {} });
   const ws = await api<WorkspaceDetailDto>("POST", "/v1/workspaces", { templateKey: "research-brief", defaultNode: { connectionId: conn.body.id, model: "mock-small" } });
   return ws.body;
 }
@@ -65,10 +65,10 @@ async function invite(role: "editor" | "runner" | "viewer", email: string) {
 }
 
 const advance = async () => {
-  const worker = conclave.engine.startWorker(conclave.orchestrator.advance, { autoStart: false });
+  const worker = ubyss.engine.startWorker(ubyss.orchestrator.advance, { autoStart: false });
   await worker.drain();
   await worker.stop();
-  await conclave.relay.drain();
+  await ubyss.relay.drain();
 };
 
 describe("Access control (ACC-005)", () => {
@@ -94,7 +94,7 @@ describe("Access control (ACC-005)", () => {
 
     expect((await api("GET", `/v1/workspaces/${ws.id}`, undefined, { cookie: viewer })).status).toBe(200);
     expect((await api("POST", `/v1/workspaces/${ws.id}/tasks`, body, { cookie: viewer })).status).toBe(403);
-    expect((await api("POST", "/v1/connections", { moduleId: "conclave/mock-model", name: "x", values: {} }, { cookie: runner })).status).toBe(403);
+    expect((await api("POST", "/v1/connections", { moduleId: "ubyss/mock-model", name: "x", values: {} }, { cookie: runner })).status).toBe(403);
     expect((await api("POST", "/v1/org/invites", { role: "viewer" }, { cookie: runner })).status).toBe(403);
     const started = await api<RunDetailDto>("POST", `/v1/workspaces/${ws.id}/tasks`, body, { cookie: runner });
     expect(started.status).toBe(201);
@@ -141,11 +141,11 @@ describe("Sign-in", () => {
 
   it("asks for the setup code on a public instance", async () => {
     await app.close();
-    await conclave.stop();
-    await conclave.db.close();
+    await ubyss.stop();
+    await ubyss.db.close();
     const db = await createTestDb();
-    conclave = await createConclave({ db, modules: [mockModel], masterKey: SecretVault.generateMasterKey() });
-    app = await buildApp({ conclave, setupCode: "424242" });
+    ubyss = await createUbyss({ db, modules: [mockModel], masterKey: SecretVault.generateMasterKey() });
+    app = await buildApp({ ubyss, setupCode: "424242" });
     const payload = { name: "Ada", email: "ada@example.com", password: PASSWORD };
     expect((await app.inject({ method: "POST", url: "/v1/auth/setup", payload })).statusCode).toBe(403);
     expect((await app.inject({ method: "POST", url: "/v1/auth/setup", payload: { ...payload, setupCode: "424242" } })).statusCode).toBe(200);
@@ -175,7 +175,7 @@ describe("Sign-in", () => {
 
     const providers = new IdentityProviders([{ id: "test", name: "Test IdP", kind: "oidc", issuer, clientId: "client-1", clientSecret: "s" }], "http://localhost:8787", fake);
     await app.close();
-    app = await buildApp({ conclave, providers });
+    app = await buildApp({ ubyss, providers });
     await api("POST", "/v1/org/invites", { email: "gia@example.com", role: "runner" });
 
     const state = await api<{ providers: { id: string }[] }>("GET", "/v1/auth/state", undefined, {});
@@ -231,7 +231,7 @@ describe("REST API", () => {
   it("returns the same task for a repeated Idempotency-Key", async () => {
     const ws = await setupWorkspace();
     const body = { taskTypeId: ws.taskTypes[0]!.id, brief: { topic: "Once only" } };
-    const send = () => app.inject({ method: "POST", url: `/v1/workspaces/${ws.id}/tasks`, payload: body, headers: { cookie: ownerCookie, "x-requested-with": "conclave", "idempotency-key": "abc" } });
+    const send = () => app.inject({ method: "POST", url: `/v1/workspaces/${ws.id}/tasks`, payload: body, headers: { cookie: ownerCookie, "x-requested-with": "ubyss", "idempotency-key": "abc" } });
     const a = JSON.parse((await send()).body);
     const b = JSON.parse((await send()).body);
     expect(b.id).toBe(a.id);
@@ -239,7 +239,7 @@ describe("REST API", () => {
 
   it("never returns saved secrets", async () => {
     const created = await api<{ id: string }>("POST", "/v1/connections", {
-      moduleId: "conclave/openai-compatible",
+      moduleId: "ubyss/openai-compatible",
       name: "Server",
       values: { baseUrl: "http://localhost:1234/v1", apiKey: "sk-never-show-me" },
     });
@@ -282,7 +282,7 @@ describe("Realtime", () => {
 
 describe("Two-factor and notifications over HTTP (ACC-002, NOTE-003)", () => {
   it("gives no session cookie for a password alone once two-factor is on", async () => {
-    const { base32Decode, totp } = await import("@conclave/core");
+    const { base32Decode, totp } = await import("@ubyss/core");
     const setup = await api<{ secret: string }>("POST", "/v1/me/totp/setup", {});
     const seed = base32Decode(setup.body.secret);
     expect((await api("POST", "/v1/me/totp/enable", { code: totp(seed, new Date()) })).status).toBe(200);
@@ -295,7 +295,7 @@ describe("Two-factor and notifications over HTTP (ACC-002, NOTE-003)", () => {
 
     const done = await app.inject({ method: "POST", url: "/v1/auth/mfa", payload: { ticket: mfaRequired.ticket, code: totp(seed, new Date(Date.now() + 30_000)) } });
     expect(done.statusCode).toBe(200);
-    expect(cookieFrom(done.headers["set-cookie"])).toMatch(/^conclave_session=/);
+    expect(cookieFrom(done.headers["set-cookie"])).toMatch(/^ubyss_session=/);
   });
 
   it("does not let an access token change sign-in methods", async () => {

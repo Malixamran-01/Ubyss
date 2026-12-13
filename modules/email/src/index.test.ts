@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import email, { addressOf, newWords, readInbound, readMultipart, render, withKey } from "./index";
 
-const make = (config: Record<string, string> = { from: "Conclave <conclave@example.com>", inbound: "tasks@in.example.com" }) =>
+const make = (config: Record<string, string> = { from: "Ubyss <ubyss@example.com>", inbound: "tasks@in.example.com" }) =>
   email.create({ config, secrets: { smtpUrl: "smtp://u:p@smtp.example.com:587" }, fetch, log: { info() {}, warn() {} } });
 
 describe("email channel", () => {
@@ -46,7 +46,7 @@ describe("email channel", () => {
     const fresh = await port.receive({ headers: { "content-type": "application/json" }, body: JSON.stringify({ From: "ada@example.com", To: "tasks@in.example.com", Subject: "Kelp forests", TextBody: "For the newsletter" }) });
     expect(fresh.events[0]).toMatchObject({ text: "Kelp forests\n\nFor the newsletter" });
     expect(fresh.events[0]).not.toHaveProperty("replyKey");
-    const own = await port.receive({ headers: { "content-type": "application/json" }, body: JSON.stringify({ From: "conclave@example.com", TextBody: "loop" }) });
+    const own = await port.receive({ headers: { "content-type": "application/json" }, body: JSON.stringify({ From: "ubyss@example.com", TextBody: "loop" }) });
     expect(own.events).toEqual([]);
   });
 });

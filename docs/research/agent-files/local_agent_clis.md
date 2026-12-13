@@ -5,7 +5,7 @@ Scope note: researched 2026-12-11 from official docs. OpenAI's Codex docs now re
 ## Working directory model (cwd, --cd, --add-dir, --include-directories; reading/writing outside it)
 
 ### Takeaway
-Every tool treats the process working directory (or an explicit `-C/--cd`) as the workspace root and offers a flag to add more roots: Codex `--add-dir`, Claude Code `--add-dir`/`additionalDirectories`, Copilot `--add-dir`, Gemini `--include-directories` (max 5). Reads are generally broad. Writes outside the roots are blocked or need approval, except for unsandboxed shell commands. The safest pattern for Conclave is to spawn each run with cwd set to a per-task folder that holds the input files and collects the outputs.
+Every tool treats the process working directory (or an explicit `-C/--cd`) as the workspace root and offers a flag to add more roots: Codex `--add-dir`, Claude Code `--add-dir`/`additionalDirectories`, Copilot `--add-dir`, Gemini `--include-directories` (max 5). Reads are generally broad. Writes outside the roots are blocked or need approval, except for unsandboxed shell commands. The safest pattern for Ubyss is to spawn each run with cwd set to a per-task folder that holds the input files and collects the outputs.
 
 ### Cited Findings
 **Codex CLI**
@@ -39,7 +39,7 @@ Every tool treats the process working directory (or an explicit `-C/--cd`) as th
 
 ### Inferences
 - Goose almost certainly uses the process cwd as its workspace (inferred from the examples; not stated).
-- Conclave should always pass the task folder explicitly (`codex exec -C`, cwd for `claude`, cwd for the others) rather than relying on the parent process cwd.
+- Ubyss should always pass the task folder explicitly (`codex exec -C`, cwd for `claude`, cwd for the others) rather than relying on the parent process cwd.
 - Only Codex (sandboxed) and Claude Code (with the sandbox on, plus `blockWritesOutsideWorkingDirectories`) give real OS-level guarantees against writes outside the folder. Copilot's path checks are tool-level. Aider writes only the files it has been given, but it has no shell tool by default.
 
 ### Gaps
@@ -50,7 +50,7 @@ Every tool treats the process working directory (or an explicit `-C/--cd`) as th
 ## Sandboxing and write permissions (incl. Windows)
 
 ### Takeaway
-Codex has the strongest built-in OS sandbox, including a native Windows sandbox. `codex exec` defaults to read-only, so Conclave must pass `--sandbox workspace-write` to collect output files, and the network is off by default. Claude Code gates its file tools through permission modes. Its OS sandbox covers only shell commands and does not run on native Windows (WSL2 only). Copilot is purely permission-based. Gemini has optional docker/podman/seatbelt/Windows-native sandboxes, and in headless mode anything needing approval is denied unless set to yolo/auto_edit. Aider and Goose have no documented sandbox.
+Codex has the strongest built-in OS sandbox, including a native Windows sandbox. `codex exec` defaults to read-only, so Ubyss must pass `--sandbox workspace-write` to collect output files, and the network is off by default. Claude Code gates its file tools through permission modes. Its OS sandbox covers only shell commands and does not run on native Windows (WSL2 only). Copilot is purely permission-based. Gemini has optional docker/podman/seatbelt/Windows-native sandboxes, and in headless mode anything needing approval is denied unless set to yolo/auto_edit. Aider and Goose have no documented sandbox.
 
 ### Cited Findings
 **Codex**
@@ -119,8 +119,8 @@ Codex has the strongest built-in OS sandbox, including a native Windows sandbox.
 - A third-party cheat sheet lists the modes auto / approve / smart_approve / chat — [thevibefather Goose cheatsheet](https://thevibefather.com/cheatsheets/goose) (unofficial)
 
 ### Inferences
-- For Conclave on Windows, Codex is the only tool with a documented native Windows sandbox for its commands. Claude Code on native Windows relies only on permission rules plus `blockWritesOutsideWorkingDirectories`, which does not cover Bash/PowerShell. Gemini's Windows sandbox leaves persistent ACL changes on folders.
-- Older Codex docs (2025) described `--full-auto` (workspace-write + on-request) and an `untrusted` approval policy. Both are now removed or unsupported per the current docs. Conclave should not emit `--full-auto` against current versions. A recommended unattended Codex call is: `codex exec -C <dir> --sandbox workspace-write --skip-git-repo-check --json -o <file> "<prompt>"`, with approval `never` via `-c approval_policy="never"`. The exact `-c` key name is inferred from the config reference.
+- For Ubyss on Windows, Codex is the only tool with a documented native Windows sandbox for its commands. Claude Code on native Windows relies only on permission rules plus `blockWritesOutsideWorkingDirectories`, which does not cover Bash/PowerShell. Gemini's Windows sandbox leaves persistent ACL changes on folders.
+- Older Codex docs (2025) described `--full-auto` (workspace-write + on-request) and an `untrusted` approval policy. Both are now removed or unsupported per the current docs. Ubyss should not emit `--full-auto` against current versions. A recommended unattended Codex call is: `codex exec -C <dir> --sandbox workspace-write --skip-git-repo-check --json -o <file> "<prompt>"`, with approval `never` via `-c approval_policy="never"`. The exact `-c` key name is inferred from the config reference.
 - A recommended Claude Code call is `claude --bare -p "<prompt>" --output-format stream-json --verbose --permission-mode acceptEdits --permission-prompts none`, run with cwd set to the task folder. `acceptEdits` does not approve arbitrary shell commands; add `--allowedTools` for those.
 
 ### Gaps
@@ -161,7 +161,7 @@ Codex is the only tool whose event stream has an explicit, structured list of ch
 
 ### Inferences
 - Claude Code's stream-json `assistant` messages contain `tool_use` blocks whose `input` holds `file_path` for Write/Edit/NotebookEdit. This comes from general knowledge of the tool schema and was not re-verified in this session. These blocks give "files the agent intended to write", but not files written by Bash/PowerShell.
-- Even Codex's `file_change` list misses files created by shell commands (`command_execution`). Conclave should treat event-derived lists as hints and compute the authoritative set by snapshotting the task folder (path, size, mtime, hash) before and after.
+- Even Codex's `file_change` list misses files created by shell commands (`command_execution`). Ubyss should treat event-derived lists as hints and compute the authoritative set by snapshotting the task folder (path, size, mtime, hash) before and after.
 
 ### Gaps
 - Copilot `-p --output-format json` event type names and whether any event lists edited files.
@@ -201,7 +201,7 @@ Few hard file limits are documented. The documented ones are Claude Code's 10 MB
 - Goose: `GOOSE_MAX_TURNS` (examples use 50/100). A recipe extension `timeout` example uses 300 with the unit not stated — [Goose headless tutorial](https://goose-docs.ai/docs/tutorials/headless-goose)
 
 ### Gaps
-- No documented per-file read size limits or file-count limits found for Codex, Copilot, Aider or Goose; Conclave should enforce its own wall-clock timeout and output-folder size cap.
+- No documented per-file read size limits or file-count limits found for Codex, Copilot, Aider or Goose; Ubyss should enforce its own wall-clock timeout and output-folder size cap.
 
 ## Known gotchas (git repo requirement, files outside workspace, temp files, .gitignore)
 
@@ -222,8 +222,8 @@ Few hard file limits are documented. The documented ones are Claude Code's 10 MB
 - Copilot: `--share` writes `./copilot-session-<ID>.md` into the cwd by default — [Copilot CLI programmatic reference](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-programmatic-reference)
 
 ### Inferences
-- Conclave should run each task in a dedicated folder and exclude tool artefacts when collecting outputs: `.aider*`, `.gitignore` edits, `copilot-session-*.md`, `.git/`. A filter list per tool would serve.
-- For non-git task folders: pass `--skip-git-repo-check` to Codex, `--no-git` (or `--no-auto-commits`) to Aider, and expect Claude Code to omit its git status snapshot. Alternatively, `git init` the task folder, which also gives a free change list via `git status --porcelain`. Codex cannot write `.git`, so commits must come from Conclave.
+- Ubyss should run each task in a dedicated folder and exclude tool artefacts when collecting outputs: `.aider*`, `.gitignore` edits, `copilot-session-*.md`, `.git/`. A filter list per tool would serve.
+- For non-git task folders: pass `--skip-git-repo-check` to Codex, `--no-git` (or `--no-auto-commits`) to Aider, and expect Claude Code to omit its git status snapshot. Alternatively, `git init` the task folder, which also gives a free change list via `git status --porcelain`. Codex cannot write `.git`, so commits must come from Ubyss.
 
 ### Gaps
 - Whether Copilot, Gemini and Goose need a git repo: no requirement documented in the pages read.

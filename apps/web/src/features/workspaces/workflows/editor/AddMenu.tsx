@@ -1,4 +1,4 @@
-import type { ConnectionDto, StepKind, ToolInfo } from "@conclave/contract";
+import type { ConnectionDto, StepKind, ToolInfo } from "@ubyss/contract";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { api } from "../../../../lib/api";

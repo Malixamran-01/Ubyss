@@ -1,22 +1,22 @@
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { conditionSchema, inputFieldSchema, taskTypeTemplateSchema, workflowDefinitionSchema } from "@conclave/contract";
-import { createConclave, SecretVault } from "@conclave/core";
-import { createTestDb } from "@conclave/db";
+import { conditionSchema, inputFieldSchema, taskTypeTemplateSchema, workflowDefinitionSchema } from "@ubyss/contract";
+import { createUbyss, SecretVault } from "@ubyss/core";
+import { createTestDb } from "@ubyss/db";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { buildApp } from "./app";
 import { BridgeHub } from "./bridge";
 
 /**
- * The Conclave skill (plugins/conclave/skills/conclave) carries a reference generated from the
+ * The Ubyss skill (plugins/ubyss/skills/ubyss) carries a reference generated from the
  * code: every API route with who may call it, and the workflow format as JSON
  * Schema. This test fails when those files are out of date; `npm run
  * skill:update` writes them again.
  */
 const root = fileURLToPath(new URL("../../../", import.meta.url));
-const refDir = join(root, "plugins/conclave/skills/conclave/reference");
+const refDir = join(root, "plugins/ubyss/skills/ubyss/reference");
 const routesDir = join(root, "apps/server/src");
 
 interface Guard {
@@ -60,9 +60,9 @@ const who = (g: Guard | undefined): string => {
 
 async function apiReference(): Promise<{ text: string; routes: string[] }> {
   const routes: { method: string; url: string; guard?: Guard }[] = [];
-  const conclave = await createConclave({ db: await createTestDb(), modules: [], masterKey: SecretVault.generateMasterKey() });
+  const ubyss = await createUbyss({ db: await createTestDb(), modules: [], masterKey: SecretVault.generateMasterKey() });
   const app = await buildApp({
-    conclave,
+    ubyss,
     bridge: new BridgeHub(),
     onRoute: (r) => {
       for (const method of [r.method].flat()) {
@@ -82,7 +82,7 @@ async function apiReference(): Promise<{ text: string; routes: string[] }> {
   }
   const order = ["GET", "POST", "PUT", "PATCH", "DELETE"];
   const out = [
-    "# Conclave API reference",
+    "# Ubyss API reference",
     "",
     "Generated from the server by `npm run skill:update`; do not edit by hand. Every route, who may call it, and the",
     "comment written above it in the source. Send `Authorization: Bearer <token>` (an access token from",
@@ -104,21 +104,22 @@ async function apiReference(): Promise<{ text: string; routes: string[] }> {
 
 /** Routes the skill's guides and the MCP server name, as "METHOD /v1/path" with any variable part as ":p". */
 function mentionedRoutes(): { where: string; route: string }[] {
-  const plugin = join(root, "plugins/conclave");
+  const plugin = join(root, "plugins/ubyss");
   const found: { where: string; route: string }[] = [];
-  const docs = ["skills/conclave/SKILL.md", ...["concepts", "recipes", "workflows"].map((n) => `skills/conclave/reference/${n}.md`), "README.md"];
+  const docs = ["skills/ubyss/SKILL.md", ...["concepts", "recipes", "workflows"].map((n) => `skills/ubyss/reference/${n}.md`), "README.md"];
   for (const doc of docs) {
     for (const m of readFileSync(join(plugin, doc), "utf8").matchAll(/\b(GET|POST|PUT|PATCH|DELETE) (\/v1\/(?:[\w:.$-]|<[^>]*>|\/)+)/g)) {
       found.push({ where: doc, route: `${m[1]} ${m[2]!.replace(/\$\w+|<[^>]*>/g, ":p")}` });
     }
   }
-  for (const m of readFileSync(join(plugin, "mcp/conclave-mcp.mjs"), "utf8").matchAll(/api\("(\w+)", `([^`]+)`/g)) {
+  for (const m of readFileSync(join(plugin, "mcp/ubyss-mcp.mjs"), "utf8").matchAll(/api\("(\w+)", `([^`]+)`/g)) {
     // A conditional part like ${trace ? "/trace" : ""} is checked with and without it.
     const path = m[2]!;
     const variants = /\$\{[^}]*\?[^}]*\}/.test(path)
       ? [path.replace(/\$\{[^}]*\?\s*"([^"]*)"[^}]*\}/, "$1"), path.replace(/\$\{[^}]*\?[^}]*\}/, "")]
       : [path];
-    for (const v of variants) found.push({ where: "mcp/conclave-mcp.mjs", route: `${m[1]} ${v.replace(/\$\{[^}]*\}/g, ":p")}` });
+    // The query string is not part of the route.
+    for (const v of variants) found.push({ where: "mcp/ubyss-mcp.mjs", route: `${m[1]} ${v.replace(/\?.*$/, "").replace(/\$\{[^}]*\}/g, ":p")}` });
   }
   return found;
 }
@@ -141,7 +142,7 @@ function workflowSchema(): string {
   return `${JSON.stringify(schema, null, 2)}\n`;
 }
 
-describe("Conclave skill reference", () => {
+describe("Ubyss skill reference", () => {
   it("matches the server's routes and the workflow format", async () => {
     const api = await apiReference();
     const files = { "api.md": api.text, "workflow.schema.json": workflowSchema() };
@@ -154,7 +155,7 @@ describe("Conclave skill reference", () => {
       } catch {
         /* missing: fails below */
       }
-      expect(current, `plugins/conclave/skills/conclave/reference/${name} is out of date. Run: npm run skill:update`).toBe(text);
+      expect(current, `plugins/ubyss/skills/ubyss/reference/${name} is out of date. Run: npm run skill:update`).toBe(text);
     }
   }, 60_000);
 
@@ -167,7 +168,7 @@ describe("Conclave skill reference", () => {
   }, 60_000);
 
   it("has examples that are valid task types", () => {
-    const dir = join(root, "plugins/conclave/skills/conclave/examples");
+    const dir = join(root, "plugins/ubyss/skills/ubyss/examples");
     const files = readdirSync(dir).filter((f) => f.endsWith(".json"));
     expect(files.length).toBeGreaterThan(0);
     for (const f of files) {

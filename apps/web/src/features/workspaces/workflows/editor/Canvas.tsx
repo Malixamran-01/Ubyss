@@ -7,7 +7,7 @@ import {
   type CanvasNote,
   type NodePosition,
   type Step,
-} from "@conclave/contract";
+} from "@ubyss/contract";
 import {
   useCallback,
   useEffect,

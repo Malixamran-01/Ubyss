@@ -10,12 +10,12 @@
 </dl>
 <h4>Build steps</h4>
 <ol>
-  <li><b>CLI.</b> <code>conclave-bridge pair &lt;server-url&gt;</code>, <code>target add &lt;name&gt; --stdio "&lt;command&gt;" [--egress hosts]</code>, <code>target add &lt;name&gt; --http &lt;loopback url&gt;</code>, <code>target list</code>, <code>target remove</code>, <code>run</code>, <code>status</code>.</li>
+  <li><b>CLI.</b> <code>ubyss-bridge pair &lt;server-url&gt;</code>, <code>target add &lt;name&gt; --stdio "&lt;command&gt;" [--egress hosts]</code>, <code>target add &lt;name&gt; --http &lt;loopback url&gt;</code>, <code>target list</code>, <code>target remove</code>, <code>run</code>, <code>status</code>.</li>
   <li><b>Pairing.</b> The device makes an Ed25519 key pair and shows a one-time code (8 characters, 10 minutes, stored hashed). A signed-in person enters it in Settings, Devices. The device shows who claimed it and asks its owner to confirm. The person is told in their inbox.</li>
   <li><b>Connection.</b> One outbound WebSocket per device. The device proves itself by signing the server's random challenge.</li>
   <li><b>Signed calls.</b> Every call the server sends is signed with the server's Ed25519 key, derived from the master key and pinned by the device at pairing. The bridge checks the signature, a five-minute window, that the call was not seen before, that the method is a host-to-module CMP call, and that the target exists on that computer.</li>
   <li><b>Default deny.</b> Nothing is reachable until the owner adds a target at the computer. The server cannot add or widen one. Targets are read from disk on every call, so removing one works at once.</li>
-  <li><b>Bridge dock</b> (<code>conclave/bridge</code>): a connection names a device and a target. Removing a device disconnects it at once.</li>
+  <li><b>Bridge dock</b> (<code>ubyss/bridge</code>): a connection names a device and a target. Removing a device disconnects it at once.</li>
   <li><b>Local activity log.</b> Time, target and method for every call; never contents.</li>
 </ol>
 <p class="small">Still to build, with the desktop app: the device key in the OS keychain; OS sandboxing of targets; local prompts for sensitive actions; per-target rate and size limits; a daily activity summary; a tray pause.</p>
@@ -52,20 +52,20 @@
   <li>An agent that answers with a message and no task finishes at once.</li>
 </ol>
 <p class="small">A task always starts with an ordinary send, so its id is kept before anything else can go wrong. When the card sets <code>capabilities.streaming</code>, the dock then follows the task live (SubscribeToTask in 1.0, <code>tasks/resubscribe</code> in 0.3, server-sent events); a stream that closes at a question is opened again after the answer, and one that drops or is refused falls back to asking for the task. Usage is read from the task, the last status update, or the last status message, because 0.3 SDKs keep only the status. Push notifications are not built.</p>
-<div class="done"><b>Proven (December 2026).</b> <code>demo/a2a-agent</code> serves the same agent on the official SDKs for 1.0 (port 41241) and 0.3 (port 41240). Both ran every path through Conclave, streamed and polled: answer with reported cost, question and answer, progress, cancel, failed, rejected, and a restart of Conclave mid-task.</div>
+<div class="done"><b>Proven (December 2026).</b> <code>demo/a2a-agent</code> serves the same agent on the official SDKs for 1.0 (port 41241) and 0.3 (port 41240). Both ran every path through Ubyss, streamed and polled: answer with reported cost, question and answer, progress, cancel, failed, rejected, and a restart of Ubyss mid-task.</div>
 <div class="done"><b>Done when.</b> Conformance passes for 1.0 and 0.3, with and without a question, and the specific tests check headers, method names and reported usage.</div>
 </section>
 
 <section class="stage">
 <h2><span class="n">STAGE 25</span>Installed modules <span class="have">IN REPO</span></h2>
-<div class="goal"><b>Goal.</b> A developer adds a module for a system the Conclave team has never heard of, without changing Conclave, and it is at once a node in existing workflows with budgets, traces and audit working.</div>
+<div class="goal"><b>Goal.</b> A developer adds a module for a system the Ubyss team has never heard of, without changing Ubyss, and it is at once a node in existing workflows with budgets, traces and audit working.</div>
 <dl class="meta">
   <dt>Depends on</dt><dd>Stages 5, 8, 15</dd>
   <dt>Files</dt><dd><code>apps/server/src/modules.ts</code>, <code>modules.test.ts</code>; <code>ModuleRegistry.install(module, source)</code>; <code>ModulePermissions</code> in <code>ConnectionsPage.tsx</code></dd>
 </dl>
 <h4>Build steps</h4>
 <ol>
-  <li>At start, load modules from <code>&lt;data dir&gt;/modules</code> (<code>CONCLAVE_MODULES_DIR</code>): every <code>.js</code>, <code>.mjs</code> or <code>.ts</code> file, and every sub-folder with a <code>package.json</code> entry or an <code>index</code> file. Also load each name or path in <code>CONCLAVE_MODULES</code>.</li>
+  <li>At start, load modules from <code>&lt;data dir&gt;/modules</code> (<code>UBYSS_MODULES_DIR</code>): every <code>.js</code>, <code>.mjs</code> or <code>.ts</code> file, and every sub-folder with a <code>package.json</code> entry or an <code>index</code> file. Also load each name or path in <code>UBYSS_MODULES</code>.</li>
   <li>A module's default export is <code>{ manifest, create }</code>. Validate and normalise the manifest with the same schema as a built-in module.</li>
   <li>A broken module is skipped and the reason logged. One bad file must not stop the server.</li>
   <li>An installed module may not take the id of a module already present.</li>
@@ -160,7 +160,7 @@
   <li><b>Sensitive tools.</b> A tool marked <code>sensitive</code> needs either a policy that allows it or an approval step before it. The editor warns when neither is there.</li>
   <li><b>Record the decision</b> on the step row, and show it in the trace's detail panel: "Allowed by policy X" or "Refused: Y".</li>
   <li><b>UI.</b> Workspace, Settings, "What this workspace may use": a table of connections and tools with allow, ask first, or never. Keep it to those three words.</li>
-  <li><b>Gateway keys for outside agents.</b> When an agent calls back into Conclave (through MCP or the API), give it a short-lived key bound to the run, carrying the run's grant and remaining budget, so its calls are children of the step that started it.</li>
+  <li><b>Gateway keys for outside agents.</b> When an agent calls back into Ubyss (through MCP or the API), give it a short-lived key bound to the run, carrying the run's grant and remaining budget, so its calls are children of the step that started it.</li>
 </ol>
 <div class="done"><b>Done when.</b> A test builds a three-level nest where level three tries a tool level one was never allowed. It is refused, the refusal is in the trace, and no money was held.</div>
 </section>
@@ -170,14 +170,14 @@
 <p>Rows 1 to 10 are now in the repository; what was built is noted in each.</p>
 <table>
   <tr><th style="width:4%">#</th><th style="width:24%">Build</th><th>What to do</th><th style="width:22%">Why now</th></tr>
-  <tr><td>1</td><td>Prove A2A on a real agent</td><td><span class="have">IN REPO</span> <code>demo/a2a-agent</code> runs one agent on the official A2A SDKs, 1.0 and 0.3, side by side. Every path was run through Conclave on both: an answer with cost, a question answered from the inbox, progress, cancel, failed, rejected, and a restart mid-task. Fixed: 0.3 SDKs keep usage only on the last status message. Streaming added: the dock follows SubscribeToTask (1.0) or <code>tasks/resubscribe</code> (0.3) when the card says the agent streams, and asks again when the stream drops. Not yet tried against a third-party public agent</td><td>Interoperability gate</td></tr>
+  <tr><td>1</td><td>Prove A2A on a real agent</td><td><span class="have">IN REPO</span> <code>demo/a2a-agent</code> runs one agent on the official A2A SDKs, 1.0 and 0.3, side by side. Every path was run through Ubyss on both: an answer with cost, a question answered from the inbox, progress, cancel, failed, rejected, and a restart mid-task. Fixed: 0.3 SDKs keep usage only on the last status message. Streaming added: the dock follows SubscribeToTask (1.0) or <code>tasks/resubscribe</code> (0.3) when the card says the agent streams, and asks again when the stream drops. Not yet tried against a third-party public agent</td><td>Interoperability gate</td></tr>
   <tr><td>2</td><td>n8n module</td><td><span class="have">IN REPO</span> <code>modules/n8n</code>. n8n's API has no call that starts a workflow, so the module lists published workflows over the API, starts one through its Webhook node, finds the execution it started, follows it and stops it on cancel. Tested against a fake n8n only</td><td>Listing and cancel are what the webhook cannot do</td></tr>
-  <tr><td>3</td><td>OpenTelemetry export</td><td><span class="have">IN REPO</span> <code>packages/core/src/otel.ts</code>. With <code>CONCLAVE_OTLP_ENDPOINT</code> set, each finished top-level task is sent once as OTLP/HTTP JSON, with GenAI attributes. Not yet tried against a real collector</td><td>The ids are already standard</td></tr>
+  <tr><td>3</td><td>OpenTelemetry export</td><td><span class="have">IN REPO</span> <code>packages/core/src/otel.ts</code>. With <code>UBYSS_OTLP_ENDPOINT</code> set, each finished top-level task is sent once as OTLP/HTTP JSON, with GenAI attributes. Not yet tried against a real collector</td><td>The ids are already standard</td></tr>
   <tr><td>4</td><td>Loop guards</td><td><span class="have">IN REPO</span> for two of three: a node that already answered exactly this input three times in the task tree, and a sub-task that would start a task above it with the same brief. Since built (December 2026): near-identical events (fingerprint and SimHash), trigger chains cut at 3 through a signed cause header and a journal of what tasks write outside, workspace breakers, and the editor's warnings for workflows that call each other</td><td>Needed before agents call agents</td></tr>
-  <tr><td>5</td><td>Module install from the app</td><td><span class="have">IN REPO</span> <code>apps/server/src/uploads.ts</code>, <code>module-runner.ts</code>, <code>routes/modules.ts</code>, <code>InstallModule.tsx</code>. One JavaScript file; its manifest is read in a separate process and shown before anything is installed; each connection runs it as its own process with a bare environment and egress through the server; no restart. Off unless <code>CONCLAVE_MODULE_UPLOADS=on</code>. It is a process boundary, not a sandbox</td><td>Extensibility gate without shell access</td></tr>
+  <tr><td>5</td><td>Module install from the app</td><td><span class="have">IN REPO</span> <code>apps/server/src/uploads.ts</code>, <code>module-runner.ts</code>, <code>routes/modules.ts</code>, <code>InstallModule.tsx</code>. One JavaScript file; its manifest is read in a separate process and shown before anything is installed; each connection runs it as its own process with a bare environment and egress through the server; no restart. Off unless <code>UBYSS_MODULE_UPLOADS=on</code>. It is a process boundary, not a sandbox</td><td>Extensibility gate without shell access</td></tr>
   <tr><td>6</td><td>Remote dock: short-lived credentials</td><td><span class="have">IN REPO</span> in <code>cmp.ts</code> and <code>modules/remote-dock</code>. The server signs each request with its own Ed25519 key: good for five minutes, once, for one module address. The module holds only the server's public key and signs answers with its own, which can be pinned. Shared secrets remain, and a module accepts two secrets or several server keys at once for changes without a gap. Mutual TLS is not built</td><td>A leaked secret should not last</td></tr>
   <tr><td>7</td><td>Three real templates</td><td><span class="have">IN REPO</span> Support Triage (router and branches), Field Research (an outside agent), Content Desk (one sub-task per item). Not yet published as packages</td><td>Shows composition, not features</td></tr>
-  <tr><td>8</td><td>Knowledge port</td><td><span class="have">IN REPO</span> <code>KnowledgePortV1</code> (<code>listSources</code>, <code>search</code>) with passages that carry their source and a 0 to 1 score; a <b>Look up</b> step run by the same code as tool steps; the port in CMP, the docks and the conformance kit. Two modules: <code>modules/notes</code> (a folder of Markdown and text, BM25, inside <code>CONCLAVE_KNOWLEDGE_DIR</code> only) and <code>modules/search-endpoint</code> (any retrieval endpoint). Changed from the plan: no embeddings module, because a module has no store of its own to keep vectors in; a vector store is reached through the search endpoint dock instead. Core still chunks, embeds and indexes nothing</td><td>First port beyond the four; only when a module needs it</td></tr>
+  <tr><td>8</td><td>Knowledge port</td><td><span class="have">IN REPO</span> <code>KnowledgePortV1</code> (<code>listSources</code>, <code>search</code>) with passages that carry their source and a 0 to 1 score; a <b>Look up</b> step run by the same code as tool steps; the port in CMP, the docks and the conformance kit. Two modules: <code>modules/notes</code> (a folder of Markdown and text, BM25, inside <code>UBYSS_KNOWLEDGE_DIR</code> only) and <code>modules/search-endpoint</code> (any retrieval endpoint). Changed from the plan: no embeddings module, because a module has no store of its own to keep vectors in; a vector store is reached through the search endpoint dock instead. Core still chunks, embeds and indexes nothing</td><td>First port beyond the four; only when a module needs it</td></tr>
   <tr><td>9</td><td>Trigger port</td><td><span class="have">IN REPO</span> as part of core, not as a port: <code>packages/core/src/triggers.ts</code>, migration <code>0009_triggers</code>, <code>TriggersCard.tsx</code>. Schedules (interval, or a time of day on chosen weekdays in a time zone, following clock changes) and webhooks (address shown once, kept as a hash, 60 an hour at most). The brief is filled from <code>{{payload.field}}</code>, <code>{{date}}</code>, <code>{{time}}</code>; the task runs as the trigger's maker and records the trigger in <code>runs.trigger_chain</code>. A trigger port for other systems' events is still to build</td><td>Automation without a person</td></tr>
   <tr><td>10</td><td>The Hive as an execution explorer</td><td><span class="have">IN REPO</span> as Insights, Map (<code>insights.map</code>, <code>ExecutionMap.tsx</code>): workspaces and the connections they called, line width by calls, red where calls failed, dashed arcs for work handed between workspaces, and the same numbers as a table. Since built (December 2026): clicking a line, or its row's Tasks button, opens a drawer of the tasks behind it (<code>insights.mapTasks</code>, <code>GET /v1/insights/map/tasks</code>), latest first, with their calls, failures and cost on that line, who started each sub-task, and a link to each trace</td><td>A graph of real execution, not a picture of entities</td></tr>
   <tr><td>11</td><td>Standard profile</td><td>More than one server container: a shared event bus (Postgres LISTEN/NOTIFY, then NATS), a shared idempotency store and rate limiter (Valkey), sticky-free WebSockets</td><td>Only when one container is not enough</td></tr>
@@ -299,25 +299,25 @@
 <h3>X4 · Settings</h3>
 <table>
   <tr><th style="width:36%">Variable</th><th>Meaning</th></tr>
-  <tr><td><code>CONCLAVE_DATABASE_URL</code></td><td><code>pglite:&lt;dir&gt;</code>, <code>pglite:memory</code> or <code>postgres://</code>. Default: PGlite in the data folder</td></tr>
-  <tr><td><code>CONCLAVE_DATA_DIR</code></td><td>Where PGlite, the master key and installed modules live</td></tr>
-  <tr><td><code>CONCLAVE_MASTER_KEY</code></td><td>32 bytes, base64. Back it up; without it, saved secrets cannot be read</td></tr>
-  <tr><td><code>CONCLAVE_PUBLIC_URL</code></td><td>The address people use; links and callbacks are built from it; https turns on Secure cookies</td></tr>
-  <tr><td><code>CONCLAVE_SETUP_CODE</code></td><td>Needed to create the owner on a server that listens beyond localhost</td></tr>
+  <tr><td><code>UBYSS_DATABASE_URL</code></td><td><code>pglite:&lt;dir&gt;</code>, <code>pglite:memory</code> or <code>postgres://</code>. Default: PGlite in the data folder</td></tr>
+  <tr><td><code>UBYSS_DATA_DIR</code></td><td>Where PGlite, the master key and installed modules live</td></tr>
+  <tr><td><code>UBYSS_MASTER_KEY</code></td><td>32 bytes, base64. Back it up; without it, saved secrets cannot be read</td></tr>
+  <tr><td><code>UBYSS_PUBLIC_URL</code></td><td>The address people use; links and callbacks are built from it; https turns on Secure cookies</td></tr>
+  <tr><td><code>UBYSS_SETUP_CODE</code></td><td>Needed to create the owner on a server that listens beyond localhost</td></tr>
   <tr><td><code>HOST</code>, <code>PORT</code></td><td>Listen address. Default <code>127.0.0.1:8787</code></td></tr>
-  <tr><td><code>CONCLAVE_GOOGLE_*</code>, <code>CONCLAVE_GITHUB_*</code>, <code>CONCLAVE_OIDC_*</code></td><td>OpenID Connect sign-in</td></tr>
-  <tr><td><code>CONCLAVE_SAML_*</code></td><td>SAML sign-in: metadata, name, certificates, entity id, options</td></tr>
-  <tr><td><code>CONCLAVE_SIGNUP_DOMAINS</code></td><td>Email domains whose verified users may join as viewers</td></tr>
-  <tr><td><code>CONCLAVE_SMTP_URL</code>, <code>CONCLAVE_MAIL_FROM</code></td><td>Email digests</td></tr>
-  <tr><td><code>CONCLAVE_VAPID_SUBJECT</code>, <code>CONCLAVE_PUSH_HOSTS</code></td><td>Web push contact and allowed push services</td></tr>
-  <tr><td><code>CONCLAVE_WEBAUTHN_ORIGINS</code></td><td>Extra origins passkeys may be used from</td></tr>
-  <tr><td><code>CONCLAVE_SIDECARS</code></td><td>Commands sidecar connections may start, separated by <code>;</code>, or <code>*</code>. Off by default</td></tr>
-  <tr><td><code>CONCLAVE_CLI_AGENTS</code></td><td>Command-line agents this server may run: <code>claude-code</code>, <code>codex</code>, or <code>*</code>. None by default</td></tr>
-  <tr><td><code>CONCLAVE_KNOWLEDGE_DIR</code></td><td>The one folder Notes folder connections may read. Default <code>&lt;data dir&gt;/knowledge</code></td></tr>
-  <tr><td><code>CONCLAVE_MODULE_UPLOADS</code></td><td><code>on</code> lets owners install modules from the app. Off by default</td></tr>
-  <tr><td><code>CONCLAVE_MODULES_DIR</code>, <code>CONCLAVE_MODULES</code></td><td>Folder and list of modules installed at start</td></tr>
-  <tr><td><code>CONCLAVE_OTLP_ENDPOINT</code>, <code>CONCLAVE_OTLP_HEADERS</code></td><td>Send finished traces to an OpenTelemetry collector</td></tr>
-  <tr><td><code>CONCLAVE_TEST_DATABASE_URL</code></td><td>Run the test suite on a real Postgres</td></tr>
+  <tr><td><code>UBYSS_GOOGLE_*</code>, <code>UBYSS_GITHUB_*</code>, <code>UBYSS_OIDC_*</code></td><td>OpenID Connect sign-in</td></tr>
+  <tr><td><code>UBYSS_SAML_*</code></td><td>SAML sign-in: metadata, name, certificates, entity id, options</td></tr>
+  <tr><td><code>UBYSS_SIGNUP_DOMAINS</code></td><td>Email domains whose verified users may join as viewers</td></tr>
+  <tr><td><code>UBYSS_SMTP_URL</code>, <code>UBYSS_MAIL_FROM</code></td><td>Email digests</td></tr>
+  <tr><td><code>UBYSS_VAPID_SUBJECT</code>, <code>UBYSS_PUSH_HOSTS</code></td><td>Web push contact and allowed push services</td></tr>
+  <tr><td><code>UBYSS_WEBAUTHN_ORIGINS</code></td><td>Extra origins passkeys may be used from</td></tr>
+  <tr><td><code>UBYSS_SIDECARS</code></td><td>Commands sidecar connections may start, separated by <code>;</code>, or <code>*</code>. Off by default</td></tr>
+  <tr><td><code>UBYSS_CLI_AGENTS</code></td><td>Command-line agents this server may run: <code>claude-code</code>, <code>codex</code>, or <code>*</code>. None by default</td></tr>
+  <tr><td><code>UBYSS_KNOWLEDGE_DIR</code></td><td>The one folder Notes folder connections may read. Default <code>&lt;data dir&gt;/knowledge</code></td></tr>
+  <tr><td><code>UBYSS_MODULE_UPLOADS</code></td><td><code>on</code> lets owners install modules from the app. Off by default</td></tr>
+  <tr><td><code>UBYSS_MODULES_DIR</code>, <code>UBYSS_MODULES</code></td><td>Folder and list of modules installed at start</td></tr>
+  <tr><td><code>UBYSS_OTLP_ENDPOINT</code>, <code>UBYSS_OTLP_HEADERS</code></td><td>Send finished traces to an OpenTelemetry collector</td></tr>
+  <tr><td><code>UBYSS_TEST_DATABASE_URL</code></td><td>Run the test suite on a real Postgres</td></tr>
 </table>
 
 <h3>X5 · Build checklist</h3>

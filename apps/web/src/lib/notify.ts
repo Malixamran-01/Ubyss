@@ -1,4 +1,4 @@
-import type { InboxItemDto } from "@conclave/contract";
+import type { InboxItemDto } from "@ubyss/contract";
 import { api } from "./api";
 
 /**

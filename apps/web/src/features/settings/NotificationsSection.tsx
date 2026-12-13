@@ -1,4 +1,4 @@
-import type { AlertLevel, NotificationPrefsDto, NotificationSettingsDto } from "@conclave/contract";
+import type { AlertLevel, NotificationPrefsDto, NotificationSettingsDto } from "@ubyss/contract";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
 import { api } from "../../lib/api";
@@ -100,7 +100,7 @@ export function NotificationsSection() {
               ? "Blocked in this browser. Allow notifications for this site in the browser's settings."
               : permission === "unsupported"
                 ? "This browser cannot show notifications."
-                : "While Conclave is open in a tab you are not looking at."
+                : "While Ubyss is open in a tab you are not looking at."
           }
         >
           {permission === "default" && (
@@ -118,8 +118,8 @@ export function NotificationsSection() {
               : permission === "denied"
                 ? "Notifications are blocked for this site in this browser."
               : thisBrowser
-                ? "This browser gets pushes, even with Conclave closed."
-                : "Reach this browser even when Conclave is closed."
+                ? "This browser gets pushes, even with Ubyss closed."
+                : "Reach this browser even when Ubyss is closed."
           }
         >
           {pushSupported() && permission !== "denied" && server.pushPublicKey && (
@@ -145,7 +145,7 @@ export function NotificationsSection() {
 
         <Row
           title="Email digest"
-          help={server.email ? "A summary of what came in, with what still needs you first." : "Email is not set up on this server. An admin sets CONCLAVE_SMTP_URL."}
+          help={server.email ? "A summary of what came in, with what still needs you first." : "Email is not set up on this server. An admin sets UBYSS_SMTP_URL."}
         >
           <Select
             aria-label="Email digest"

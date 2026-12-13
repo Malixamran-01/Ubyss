@@ -1,4 +1,4 @@
-import type { ModuleDto } from "@conclave/contract";
+import type { ModuleDto } from "@ubyss/contract";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { api } from "../../lib/api";
@@ -78,7 +78,7 @@ export function InstallModule() {
       <div className="flex flex-col gap-1">
         <SectionTitle count={installed.length || undefined}>Your own modules</SectionTitle>
         <p className="m-0 text-[13px] text-muted">
-          A module teaches Conclave to use one more system. Install one from a file and it appears under “Add a connection” at once, with budgets, rules, traces and the audit
+          A module teaches Ubyss to use one more system. Install one from a file and it appears under “Add a connection” at once, with budgets, rules, traces and the audit
           trail already working.
         </p>
       </div>
@@ -120,7 +120,7 @@ export function InstallModule() {
 
       {canInstall && !enabled ? (
         <p className="m-0 rounded-[10px] border border-line-soft bg-surface-2 px-3 py-2 text-[13px] text-ink-2">
-          Installing from the app is turned off on this server. Its admin turns it on with <code className="font-mono text-xs">CONCLAVE_MODULE_UPLOADS=on</code>, or puts module
+          Installing from the app is turned off on this server. Its admin turns it on with <code className="font-mono text-xs">UBYSS_MODULE_UPLOADS=on</code>, or puts module
           files in the server’s modules folder.
         </p>
       ) : null}

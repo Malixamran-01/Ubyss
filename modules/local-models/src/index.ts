@@ -1,5 +1,5 @@
-import { NodeCallError, type LocalGenerationSettings, type LocalModelSettings, type LocalSetupDto } from "@conclave/contract";
-import { defineModule, type ConclaveModule } from "@conclave/module-sdk";
+import { NodeCallError, type LocalGenerationSettings, type LocalModelSettings, type LocalSetupDto } from "@ubyss/contract";
+import { defineModule, type UbyssModule } from "@ubyss/module-sdk";
 import { kindOf, parametersOf, pickModel, taskOf } from "./classify";
 import { cleanSettings, generationOnly } from "./fit";
 import { LocalModels } from "./runtime";
@@ -69,18 +69,18 @@ export function writeSetup(setup: Partial<LocalSetupDto>): Record<string, string
 }
 
 /**
- * Local models, run by Conclave itself with llama.cpp: no Ollama, no key, no cost per call. The
+ * Local models, run by Ubyss itself with llama.cpp: no Ollama, no key, no cost per call. The
  * connection names which of this machine's models it offers, keeps their settings and profiles, offers
  * aliases (a model with a profile, under a friendly name) and "auto", which picks a model per request.
  * The runtime is shared by every connection.
  */
-export function localModels(runtime: LocalModels): ConclaveModule {
+export function localModels(runtime: LocalModels): UbyssModule {
   return defineModule({
     manifest: {
-      id: "conclave/local-models",
+      id: "ubyss/local-models",
       version: "1.1.0",
       name: "Local models",
-      description: "Models that run inside Conclave on this machine, with llama.cpp. Finds the ones you have, downloads more, and needs no other program.",
+      description: "Models that run inside Ubyss on this machine, with llama.cpp. Finds the ones you have, downloads more, and needs no other program.",
       ports: ["model@1"],
       docks: ["built-in"],
       config: [

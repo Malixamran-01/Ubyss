@@ -1,20 +1,19 @@
-import type { AuthStateDto, MfaChallengeDto } from "@conclave/contract";
+import type { AuthStateDto, MfaChallengeDto } from "@ubyss/contract";
+import { BrandMark } from "../../ui/brand";
 import { browserSupportsWebAuthn, startAuthentication, type PublicKeyCredentialRequestOptionsJSON } from "@simplewebauthn/browser";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { api } from "../../lib/api";
 import { Button, ErrorNote, Field, Input } from "../../ui";
 
-/** Centered card on the warm background, with the Conclave mark. */
+/** Centered card on the warm background, with the Ubyss mark. */
 function AuthCard({ title, subtitle, children }: { title: string; subtitle?: ReactNode; children: ReactNode }) {
   return (
     <main className="flex min-h-screen items-center justify-center bg-bg px-4 py-10">
       <div className="flex w-full max-w-[420px] flex-col gap-6">
         <div className="flex items-center justify-center gap-2.5">
-          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent text-[15px] font-medium text-on-accent" aria-hidden>
-            C
-          </span>
-          <span className="text-lg font-medium">Conclave</span>
+          <BrandMark height={22} />
+          <span className="text-lg font-medium">Ubyss</span>
         </div>
         <section className="flex flex-col gap-5 rounded-2xl border border-line bg-surface p-7">
           <header className="flex flex-col gap-1.5">
@@ -46,7 +45,7 @@ export function SetupPage({ state }: { state: AuthStateDto }) {
   });
 
   return (
-    <AuthCard title="Set up Conclave" subtitle="Create the owner account for this instance. You can invite your team afterwards.">
+    <AuthCard title="Set up Ubyss" subtitle="Create the owner account for this instance. You can invite your team afterwards.">
       <form
         className="flex flex-col gap-4"
         onSubmit={(e) => {

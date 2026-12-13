@@ -1,5 +1,5 @@
 {
-  "name": "@conclave/module-email",
+  "name": "@ubyss/module-email",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -8,8 +8,8 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@conclave/contract": "*",
-    "@conclave/module-sdk": "*",
+    "@ubyss/contract": "*",
+    "@ubyss/module-sdk": "*",
     "nodemailer": "^10.3.1"
   },
   "devDependencies": {

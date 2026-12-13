@@ -11,10 +11,10 @@ afterEach(async () => {
 /** Create a workspace from a template with the mock model on every model role, and run its first task type. */
 async function runTemplate(key: string, brief: Record<string, string>) {
   h = await harness();
-  const ws = await h.conclave.workspaces.createFromTemplate(h.actor, { templateKey: key, defaultNode: { connectionId: h.connectionId, model: "mock-small" } });
-  const { id } = await h.conclave.orchestrator.start(h.actor, { workspaceId: ws.id, taskTypeId: ws.taskTypes[0]!.id, brief });
+  const ws = await h.ubyss.workspaces.createFromTemplate(h.actor, { templateKey: key, defaultNode: { connectionId: h.connectionId, model: "mock-small" } });
+  const { id } = await h.ubyss.orchestrator.start(h.actor, { workspaceId: ws.id, taskTypeId: ws.taskTypes[0]!.id, brief });
   await h.settle();
-  return { ws, run: await h.conclave.orchestrator.get(h.actor, id) };
+  return { ws, run: await h.ubyss.orchestrator.get(h.actor, id) };
 }
 
 describe("built-in templates", () => {
@@ -59,7 +59,7 @@ describe("built-in templates", () => {
     expect(posts.children!.every((c) => c.status === "succeeded")).toBe(true);
     expect(run.steps.find((s) => s.key === "overview")!.status).toBe("succeeded");
     // Every sub-task is in the campaign's trace, and their cost rolled up into it.
-    const trace = await h!.conclave.insights.trace(h!.actor, run.id);
+    const trace = await h!.ubyss.insights.trace(h!.actor, run.id);
     expect(trace.counts.tasks).toBe(1 + posts.children!.length);
     expect(trace.systems.reduce((n, s) => n + s.costUsd, 0)).toBeCloseTo(run.costUsd, 6);
   });

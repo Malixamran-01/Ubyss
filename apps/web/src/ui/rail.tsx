@@ -1,4 +1,4 @@
-import type { RunSummaryDto } from "@conclave/contract";
+import type { RunSummaryDto } from "@ubyss/contract";
 
 export type Seg = "done" | "wait" | "run" | "fail" | "todo";
 
@@ -22,7 +22,7 @@ export function railOf(t: Pick<RunSummaryDto, "status" | "stepsDone" | "stepsTot
 export const railLabel = (segs: Seg[]) => `${segs.filter((s) => s === "done").length} of ${segs.length} steps done`;
 
 /**
- * The step rail: one short segment per workflow step. Conclave's signature detail, used on task
+ * The step rail: one short segment per workflow step. Ubyss's signature detail, used on task
  * rows and in hover cards in place of status pills.
  */
 export function StepRail({ segs, max = 8 }: { segs: Seg[]; max?: number }) {

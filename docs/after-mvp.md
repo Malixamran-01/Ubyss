@@ -15,7 +15,7 @@ not as a new file.
 
 ## The list
 
-- Before general release: a manual WCAG 2.2 AA audit; the bridge on npm (`npx conclave-bridge pair <server>`);
+- Before general release: a manual WCAG 2.2 AA audit; the bridge on npm (`npx ubyss-bridge pair <server>`);
   a tray app for the bridge (one-click pairing, starts with the computer, shows whether it is connected).
 - The rest of the Local Bridge's protections, with a desktop app: keys in the system keychain, sandboxed targets,
   local prompts, rate limits.
@@ -30,7 +30,7 @@ not as a new file.
 
 ## Files from agents on the Local Bridge
 
-Status: **planned for after the MVP** (written 2026-12-11; nothing built yet) · Owner: Conclave core
+Status: **planned for after the MVP** (written 2026-12-11; nothing built yet) · Owner: Ubyss core
 
 Research behind it: the appendix at the end of this file (sources cited inline), and the five raw note files in
 [docs/research/agent-files](research/agent-files/):
@@ -70,10 +70,10 @@ task. Nothing about it needs a new key: it runs on the person's own tools and pl
 Short version of the report (sources there):
 
 1. **Every agent works in a folder.** Codex (`-C`, `--add-dir`, sandbox `workspace-write`), Claude Code (`cwd`,
-   `--add-dir`, `acceptEdits`), Copilot (`--add-dir`), Gemini (`--include-directories`). → Conclave gives each run
+   `--add-dir`, `acceptEdits`), Copilot (`--add-dir`), Gemini (`--include-directories`). → Ubyss gives each run
    its own folder and points the tool at it.
 2. **No CLI reliably reports what it made.** Codex's `--json` lists `file_change` items, but misses files made by
-   shell commands (ffmpeg writes through the shell). The others report nothing structured. → Conclave decides what
+   shell commands (ffmpeg writes through the shell). The others report nothing structured. → Ubyss decides what
    came back by looking at the folder, not by trusting the tool's report: an **out folder** by default, or a
    before/after comparison of the whole folder when asked.
 3. **Writing needs permission.** `codex exec` is read-only by default; Claude Code in print mode denies anything that
@@ -85,12 +85,12 @@ Short version of the report (sources there):
    (model, agent, person), and patches shown as diffs.
 5. **Protocols move small files inline and large ones by reference.** A2A 1.0 `Part` has `raw` (base64) or `url`;
    MCP has embedded `blob` or `resource_link`; OpenAI and Anthropic upload to a store and pass an id. Base64 costs a
-   third more; Node's WebSocket caps a message at 100 MiB, and Conclave's CMP channel at 10 MB. → Files never ride
+   third more; Node's WebSocket caps a message at 100 MiB, and Ubyss's CMP channel at 10 MB. → Files never ride
    inside a bridge call. A call carries a small descriptor `{id, name, mediaType, size, sha256}`; the bytes go over
    HTTPS through the step's gateway, in resumable chunks with a hash check (tus-style).
 6. **UIs:** coding agents show a "N files, +X −Y" line, a file list and per-file diffs; general agents show files as
    cards that open a viewer, plus a Files list for the whole project with generated files apart from uploads;
-   restores say what they do not undo. → Conclave shows files where they were made (the step), gathers them per task,
+   restores say what they do not undo. → Ubyss shows files where they were made (the step), gathers them per task,
    uses mono figures and letters (A, M) instead of badges, and states consequences before deleting.
 7. **Safety:** real CVEs in Claude Code and Codex came from symlinks out of the workspace and from checking a link's
    path instead of its target; on Windows, junctions do the same and a standard user can make them. Checking
@@ -151,7 +151,7 @@ a repo or opening pull requests (later: a "Apply the change" action), editing fi
 
 #### 6.3 While it runs
 
-- Progress lines from the tool, as today, plus Conclave's own: "Copying 2 files to the run folder · 182 MB",
+- Progress lines from the tool, as today, plus Ubyss's own: "Copying 2 files to the run folder · 182 MB",
   "Sending 3 files · 64 of 210 MB". The loader is the only moving mark.
 - Cancelling stops the tool and the transfer; partial uploads are discarded on the server within an hour.
 
@@ -167,13 +167,13 @@ a repo or opening pull requests (later: a "Apply the change" action), editing fi
 #### 7.1 Overview
 
 ```
- Conclave server                                     Person's computer (Local Bridge)
+ Ubyss server                                     Person's computer (Local Bridge)
  ┌───────────────────────────────┐   WebSocket (signed CMP calls, small JSON)   ┌──────────────────────────┐
- │ Orchestrator                   │◀──────────────────────────────────────────▶│ conclave-bridge           │
+ │ Orchestrator                   │◀──────────────────────────────────────────▶│ ubyss-bridge           │
  │  - agent.startRun{files:[desc]}│                                             │  └ target: claude-plan    │
  │  - completed{files:[uploadId]} │                                             │     (cli-agent module)    │
  │ File store (db | disk | s3)    │   HTTPS /v1/gateway/files/* (bytes, chunks) │     run folder:           │
- │ Gateway (per-step key)         │◀──────────────────────────────────────────▶│      in/  out/  .conclave/│
+ │ Gateway (per-step key)         │◀──────────────────────────────────────────▶│      in/  out/  .ubyss/│
  └───────────────────────────────┘                                             │     claude / codex / …    │
                                                                                 └──────────────────────────┘
 ```
@@ -221,12 +221,12 @@ create table file_usage (org_id uuid primary key, bytes bigint not null default 
 #### 7.3 Storage
 
 A `FileStore` interface in core (`put(stream, meta) → key`, `get(key, range?) → stream`, `delete(key)`), picked by
-`CONCLAVE_FILE_STORE`:
+`UBYSS_FILE_STORE`:
 
 | Store | When | Notes |
 |---|---|---|
 | `db` | Lite profile default for files ≤ 8 MB | What exists today; backups hold everything. |
-| `disk` | Lite profile default above 8 MB, and for every agent file | `CONCLAVE_DATA_DIR/files/ab/cd/<sha256>`: content-addressed, deduplicated, written to a temp name then renamed. |
+| `disk` | Lite profile default above 8 MB, and for every agent file | `UBYSS_DATA_DIR/files/ab/cd/<sha256>`: content-addressed, deduplicated, written to a temp name then renamed. |
 | `s3` | Standard and Scale profiles | Any S3-compatible store; multipart uploads map onto chunks. |
 
 The route `GET /v1/files/:id` streams from whichever store holds it and supports `Range`, so video seeks work.
@@ -292,7 +292,7 @@ swept.
 - Headers on every file: `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'; sandbox`
   (except PDF, which browsers will not render under `sandbox`; it gets `default-src 'none'; object-src 'self'`),
   `Cross-Origin-Resource-Policy: same-origin`, `Cache-Control: private`.
-- Optional `CONCLAVE_FILES_ORIGIN`: a separate origin (ideally a different registrable domain) that serves files with
+- Optional `UBYSS_FILES_ORIGIN`: a separate origin (ideally a different registrable domain) that serves files with
   short-lived signed URLs, for deployments that want to preview HTML or SVG. Off by default.
 - Text previews in the app are fetched as text and rendered by the app (never as HTML): code, Markdown (through the
   existing Prose renderer), CSV (first 200 rows as a table), patches (as a diff).
@@ -300,13 +300,13 @@ swept.
 #### 7.7 The cli-agent module on the computer
 
 Run folder: `<bridge home>/runs/<runId>-<stepKey>-<attempt>/` (or, when the connection names a working folder, that
-folder plus a private `.conclave/<run>/in|out` inside it):
+folder plus a private `.ubyss/<run>/in|out` inside it):
 
 ```
 runs/01a2…-cut-1/
   in/          read-only copies of the given files (chmod 0444 / read-only attribute)
   out/         what to hand back
-  .conclave/   TASK.md for tools that read the task from a file; manifest.json of what was given
+  .ubyss/   TASK.md for tools that read the task from a file; manifest.json of what was given
 ```
 
 Steps of one run:
@@ -321,7 +321,7 @@ Steps of one run:
    - Codex: `--sandbox workspace-write -C <folder> --skip-git-repo-check`; network stays off unless the connection
      says otherwise.
    - Copilot: `--add-dir <folder>` and `--allow-tool write`.
-   - Custom: told the folder in `CONCLAVE_RUN_DIR`, `CONCLAVE_IN_DIR`, `CONCLAVE_OUT_DIR`.
+   - Custom: told the folder in `UBYSS_RUN_DIR`, `UBYSS_IN_DIR`, `UBYSS_OUT_DIR`.
    The prompt note from 6.1 is appended.
 4. **Snapshot** (for `changed` mode): before the run, a map of path → size, mtime, inode for the folder.
 5. **Collect** after the tool exits with code 0 (see 7.8).
@@ -329,15 +329,15 @@ Steps of one run:
 7. **Complete** with the upload ids and the held list.
 8. **Clean up** unless kept: remove the folder; on Windows retry for locked files.
 
-**Tools on the computer.** `conclave-bridge status` and the device page list which media tools the bridge found on
+**Tools on the computer.** `ubyss-bridge status` and the device page list which media tools the bridge found on
 the PATH (ffmpeg and its version, ImageMagick, Python, LibreOffice, git), so a workflow can say "needs ffmpeg" and the
 editor can warn when the chosen device lacks it. ffmpeg older than 8.1.3 is flagged (CVE-2026-107697), and the prompt
 note asks agents to run ffmpeg with `-progress pipe:1` and `-protocol_whitelist file` on given files. Besides the
 step's total timeout, a run with no output and no file growth for 10 minutes is stopped as stuck.
 
 **Windows.** Claude Code's own sandbox needs WSL2 on Windows and Gemini's leaves folder permission changes behind, so
-on native Windows the only isolation is Codex's sandbox and Conclave's collector. The device page says so plainly
-("Agents on this computer can reach your files; Conclave only collects from the run folder"). Running targets under
+on native Windows the only isolation is Codex's sandbox and Ubyss's collector. The device page says so plainly
+("Agents on this computer can reach your files; Ubyss only collects from the run folder"). Running targets under
 a separate low-privilege account is part of the later bridge protections.
 
 The bridge lets the module reach only its paired server's `/v1/gateway/` path (added to the target's allowed hosts
@@ -362,7 +362,7 @@ automatically, path-checked), and file bytes go straight from the module process
   scanned with a small rule set (cloud keys, private key headers, `sk-`, `ghp_`, `xox…`, JWTs, high-entropy
   assignments). A hit → held back with reason `secret` and the rule name, never the matched text.
 - **Types**: the module sniffs the first bytes; the server sniffs again on `complete` and trusts its own result.
-- **Inputs are copies**: the agent never gets a path into Conclave's own folders, and `in/` is read-only.
+- **Inputs are copies**: the agent never gets a path into Ubyss's own folders, and `in/` is read-only.
 
 #### 7.9 Orchestrator
 
@@ -450,7 +450,7 @@ Files
   ⓘ Limits: 500 MB a file, 2 GB and 100 files a step. Set in Settings → Files.
 ```
 
-The prompt field gains `{{steps.x.files}}` chips for steps that make files, and a quiet line under it: "Conclave
+The prompt field gains `{{steps.x.files}}` chips for steps that make files, and a quiet line under it: "Ubyss
 adds where the files are and where to put results." with "Show what it adds" that reveals the exact note.
 
 #### 8.3 Task panel
@@ -501,9 +501,9 @@ computer).
 #### 8.9 Bridge CLI
 
 ```
-conclave-bridge runs                 list kept run folders: task, step, age, size, held-back files
-conclave-bridge runs open <id>       open the folder in the file manager
-conclave-bridge runs clear [--all]   remove kept folders (asks first)
+ubyss-bridge runs                 list kept run folders: task, step, age, size, held-back files
+ubyss-bridge runs open <id>       open the folder in the file manager
+ubyss-bridge runs clear [--all]   remove kept folders (asks first)
 ```
 
 #### 8.10 Copy (exact strings)
@@ -585,7 +585,7 @@ The channel port asks for the same things of every app:
 - `receive` for webhook calls, with the app's own signature checked; or `poll` where the app offers it;
 - `acknowledge` (answer a button press privately) and `update` (take buttons away once answered), where
   the app can;
-- a sender id that stays the same, so `link 123456` can tie it to a Conclave member.
+- a sender id that stays the same, so `link 123456` can tie it to a Ubyss member.
 
 An app that cannot do buttons still works: approvals are answered by replying (as email does today).
 
@@ -597,12 +597,12 @@ An app that cannot do buttons still works: approvals are answered by replying (a
 | 2 | **Microsoft Teams** | The usual chat app in larger companies | A bot registered through Azure (Bot Framework). Messages and button presses (Adaptive Cards) come to a webhook. | Needs an Azure app registration and the bot installed in the team by an admin. Needs a public HTTPS address. Proactive messages need the conversation reference saved from an earlier message. |
 | 3 | **WhatsApp** | Reaches people on their phones, common outside the US | Meta's WhatsApp Cloud API: a business phone number, a token, a webhook. Reply buttons are supported. | Needs a Meta business account and a verified number. Outside 24 hours after the person's last message, only pre-approved templates can be sent, and Meta charges per conversation. Webhooks are signed (`X-Hub-Signature-256`). Best for approvals to one person, not group chats. |
 | 4 | **Google Chat** | Teams on Google Workspace | A Chat app with an HTTP endpoint; cards with buttons. | Workspace accounts only; the app is set up in Google Cloud and needs a public address. |
-| 5 | **Mattermost** | Self-hosted, popular where data must stay in-house | A bot account token; buttons via interactive messages; events by outgoing webhooks or the WebSocket API. | Works fully on a private network next to a self-hosted Conclave. |
+| 5 | **Mattermost** | Self-hosted, popular where data must stay in-house | A bot account token; buttons via interactive messages; events by outgoing webhooks or the WebSocket API. | Works fully on a private network next to a self-hosted Ubyss. |
 | 6 | **Matrix (Element)** | Open, self-hostable, used by public-sector teams | A bot account on any homeserver; `/sync` polling, so no public address needed. | Encrypted rooms need the bot to handle end-to-end keys, which is the hard part; start with unencrypted rooms. Buttons are not standard: answer by reply. |
 | 7 | **SMS** (through Twilio or a similar provider) | Reaches anyone, no app needed | The provider's API to send; its webhook for replies. | Costs per message. Text only: answers by reply ("approve", "reject"). Phone numbers match members, like email addresses. Sender ids can be spoofed, so approvals need a reply key, as email has. |
 | 8 | **Rocket.Chat, Zulip** | Other self-hosted team chats | Bot accounts and their REST and real-time APIs. | Similar to Mattermost; build if users ask. |
 | 9 | **Webex, Lark (Feishu), DingTalk, LINE, Viber, WeChat Work** | Regional or company-specific | Each has a bot API with webhooks. | Build on demand for a customer who uses one. |
-| — | **A generic webhook channel** | Anything else, without a module per app | Conclave POSTs each message as JSON to a URL, and accepts replies at its own address. | Lets people wire up any app through n8n or Zapier in the meantime. Cheap to build; could come first. |
+| — | **A generic webhook channel** | Anything else, without a module per app | Ubyss POSTs each message as JSON to a URL, and accepts replies at its own address. | Lets people wire up any app through n8n or Zapier in the meantime. Cheap to build; could come first. |
 
 ### Left out on purpose
 
@@ -626,7 +626,7 @@ An app that cannot do buttons still works: approvals are answered by replying (a
 
 Built on 2026-12-11: the trigger port, one event inbox (`trigger_events`, unique on source and the sender's
 id, kept 30 days), one outcome per event and trigger (`trigger_matches`), conditions, "one task at a time for
-each thing", bots off by default, Conclave's own actions ignored, events past the hourly limit held, a log
+each thing", bots off by default, Ubyss's own actions ignored, events past the hourly limit held, a log
 with replay, dry runs on the latest event or a sample, poll cursors saved with their events, and modules for
 GitHub, feeds and Standard Webhooks. Webhook triggers moved onto the same inbox.
 
@@ -664,7 +664,7 @@ Still to do, in rough order:
 
 ## The rest of the loop guards
 
-Built on 2026-12-11: a signed cause header (`x-conclave-cause`) on requests a running task sends to this
+Built on 2026-12-11: a signed cause header (`x-ubyss-cause`) on requests a running task sends to this
 server, followed by triggers to refuse a task's own trigger and cut chains at 3 (GitHub's `workflow_run`
 limit); a fingerprint and 64-bit SimHash on every kept event, holding the third near-identical event in an
 hour per trigger; workspace breakers (30 automatic starts in 10 minutes, an hour's spend over a quarter of the
@@ -680,7 +680,7 @@ brief. An event that arrives without the cause header is compared with the last 
 it to that task (`trigger_events.cause_run_id`, `echo_of` names where it was written), so the same chain rules
 apply and the log shows "Repeats what a task this trigger started wrote to …" with a link to the task. Not
 covered yet: what outside agents (A2A, Claude Code, n8n's own nodes) write through their own tools, which
-Conclave never sees.
+Ubyss never sees.
 
 What the research found (December 2026): the platforms that stop loops reliably carry a hop count with the
 event (AWS Lambda stops at about 16, Dataverse at depth 8 within an hour, GitHub at 3), refuse their own
@@ -693,8 +693,8 @@ enforcement.
 
 Still to do:
 1. **The write journal for outside agents:** ask A2A and bridge agents to report what they wrote (or read it
-   from their tool-call events) and note it in the journal like Conclave's own writes.
-2. **Mark everything Conclave posts** in every channel and module (Slack metadata, Discord webhook id,
+   from their tool-call events) and note it in the journal like Ubyss's own writes.
+2. **Mark everything Ubyss posts** in every channel and module (Slack metadata, Discord webhook id,
    Mattermost props) and drop our own marks on the way in, beyond GitHub's own login.
 3. **A2A hop count and visited list** in messages, refusing a delegated agent that calls back into the
    workspace that called it.
@@ -710,36 +710,36 @@ Still to do:
    listens for.
 9. **Spend velocity** against the workspace's own baseline (EWMA), not only a fixed share of the budget.
 
-## The Conclave plugin once there is a cloud address
+## The Ubyss plugin once there is a cloud address
 
-The plugin (`plugins/conclave`: the skill plus a local MCP server) works with any Conclave. Each person enters
+The plugin (`plugins/ubyss`: the skill plus a local MCP server) works with any Ubyss. Each person enters
 their own server's address and an access token in the plugin's settings, so local and self-hosted users keep
 working unchanged. Two things to do when the hosted cloud has its address:
 
-1. **Default address.** Change `userConfig.conclave_url.default` in `.claude-plugin/plugin.json` from
+1. **Default address.** Change `userConfig.ubyss_url.default` in `.claude-plugin/plugin.json` from
    `http://localhost:8787` to the cloud address if most people will use the cloud. Local users type their own.
-   Bump `version` there and `VERSION` in `mcp/conclave-mcp.mjs`, rebuild the upload zip, and say in the plugin
+   Bump `version` there and `VERSION` in `mcp/ubyss-mcp.mjs`, rebuild the upload zip, and say in the plugin
    README which address to use for which install.
 2. **A hosted MCP endpoint.** Serve MCP from the server itself (streamable HTTP, for example `/v1/mcp`), signed
    in with the same `cnc_` access tokens and their scopes. Claude, Codex and other clients could then add
-   Conclave as a remote connector: no Node, no zip, and it works in cloud sessions, which cannot reach a local
+   Ubyss as a remote connector: no Node, no zip, and it works in cloud sessions, which cannot reach a local
    server or run the local MCP file. Reuse the MCP server's tool list so both stay identical, and give the
    endpoint the same route-access rules and audit trail as the API. Later, OAuth for remote connectors so people
    sign in instead of pasting a token. Keep the local plugin for local installs.
 
-Keep the skill's rule in `CLAUDE.md` ("Keep the Conclave skill and plugin current") for both: the tests check
+Keep the skill's rule in `CLAUDE.md` ("Keep the Ubyss skill and plugin current") for both: the tests check
 the guides and the MCP tools name only routes the server has.
 
 ## Python: a module SDK and an API client
 
-Conclave stays TypeScript: one language from the database to the browser, and the workflow format, rules and
+Ubyss stays TypeScript: one language from the database to the browser, and the workflow format, rules and
 access checks are defined once in `packages/contract`. Python developers join through the protocols instead,
 which a module already talks over HTTP or the bridge, not as an import into the server. Two packages make that
 easy:
 
-1. **Python module SDK** (`conclave-module` on PyPI, source in `sdk/python/module`). A port of
+1. **Python module SDK** (`ubyss-module` on PyPI, source in `sdk/python/module`). A port of
    `packages/module-sdk`: `define_module(manifest, create)`, the manifest and config-field types (including
-   `choices`), the five ports (model, tool, agent, workflow, knowledge), and `serve_http` speaking the Conclave
+   `choices`), the five ports (model, tool, agent, workflow, knowledge), and `serve_http` speaking the Ubyss
    Module Protocol (`cmp.ts`) with its signed requests (`cmp-auth`), so a Python tool or agent runs in the remote
    or sidecar dock, and `serve_stdio` for the Local Bridge (`bridge-protocol.ts`, including `instances`).
    - **Conformance:** a Python `run_conformance` with the same checks as `conformance.ts`. Better still, a test
@@ -748,7 +748,7 @@ easy:
    - Generate the manifest and message types from the TypeScript schemas (JSON Schema, as the skill's
      reference is), not by hand.
    - A sample module (a Python tool and a Python agent) and a page in the build guide.
-2. **Python API client** (`conclave` on PyPI, source in `sdk/python/client`) for scripts and notebooks. Token
+2. **Python API client** (`ubyss` on PyPI, source in `sdk/python/client`) for scripts and notebooks. Token
    sign-in with `cnc_` tokens, typed methods for the common jobs the MCP server covers (workspaces, task types,
    estimate, start, follow, trace, inbox, decide, triggers), a generic `request()` for the rest, and RFC 9457
    errors raised with their detail. Generate it from the route list the skill already builds
@@ -763,13 +763,13 @@ Done 2026-12-11 for the files-from-agents plan above. The five raw note files it
 [docs/research/agent-files](research/agent-files/). Facts here were current in December 2026; CLI flags and CVEs
 change, so re-check them before building.
 
-Every agent studied here works the same way underneath: it reads and writes inside a working folder, and its outputs either leave as a git diff or branch, or as files swept into an artifact store. No local CLI reliably tells its caller which files it made. Codex is the only one with a structured changed-files event, and even that misses files created by shell commands. So Conclave's Local Bridge should not depend on agent reports. It should create a fresh folder per step, copy the input files into it, run the agent with that folder as its only writable root, then compute the outputs itself by snapshotting the folder before and after the run. The collector is the part that matters for security. Real CVEs in Claude Code and Codex CLI show that symlinks, junctions and path re-resolution races are how agent file writes escape the workspace, and on Windows any standard user can create junctions. On the wire, A2A, MCP, OpenAI and Anthropic agree on a small file descriptor (name, media type, size, URI) and disagree on how bytes move. That points to one design: sign small descriptors that carry a sha256, and move the bytes separately in resumable chunks. Media work such as ffmpeg editing makes all of this harder. Outputs run to hundreds of MB, renders take minutes, and the input files are themselves an attack surface. In the UI, the field has settled on a summary line, a file list, per-file review and outputs linked back to the step that made them, which fits Conclave's step rail directly.
+Every agent studied here works the same way underneath: it reads and writes inside a working folder, and its outputs either leave as a git diff or branch, or as files swept into an artifact store. No local CLI reliably tells its caller which files it made. Codex is the only one with a structured changed-files event, and even that misses files created by shell commands. So Ubyss's Local Bridge should not depend on agent reports. It should create a fresh folder per step, copy the input files into it, run the agent with that folder as its only writable root, then compute the outputs itself by snapshotting the folder before and after the run. The collector is the part that matters for security. Real CVEs in Claude Code and Codex CLI show that symlinks, junctions and path re-resolution races are how agent file writes escape the workspace, and on Windows any standard user can create junctions. On the wire, A2A, MCP, OpenAI and Anthropic agree on a small file descriptor (name, media type, size, URI) and disagree on how bytes move. That points to one design: sign small descriptors that carry a sha256, and move the bytes separately in resumable chunks. Media work such as ffmpeg editing makes all of this harder. Outputs run to hundreds of MB, renders take minutes, and the input files are themselves an attack surface. In the UI, the field has settled on a summary line, a file list, per-file review and outputs linked back to the step that made them, which fits Ubyss's step rail directly.
 
 #### Eleven agents, one model: a folder in, a diff or a bundle out
 
 The local CLIs all treat the process working directory as the workspace root and offer a flag to add more roots. Codex uses `-C/--cd` and `--add-dir` ([Codex CLI reference](https://learn.chatgpt.com/docs/cli/reference)). Claude Code uses the cwd plus `--add-dir`/`additionalDirectories` ([Claude Code permission modes](https://code.claude.com/docs/en/permission-modes)). Copilot CLI uses `--add-dir`, and `--allow-all-paths` turns path checks off entirely ([Copilot CLI programmatic reference](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-programmatic-reference)). Gemini uses `--include-directories`, **capped at 5** ([Gemini configuration reference](https://raw.githubusercontent.com/google-gemini/gemini-cli/main/docs/reference/configuration.md)). Aider edits only the files named on its command line and takes read-only context through `--read` ([Aider scripting](https://aider.chat/docs/scripting.html)). Goose's headless examples simply `cd` into the target before `goose run` ([Goose headless tutorial](https://goose-docs.ai/docs/tutorials/headless-goose)). Reads are broad almost everywhere. Writes outside the roots are blocked or need approval, and in headless mode an approval prompt becomes a denial.
 
-How strongly those writes are contained varies a lot, and the differences matter most on Windows, where Conclave's bridge runs. **`codex exec` defaults to a read-only sandbox**, so a caller must pass `--sandbox workspace-write` to get any output files at all. Network is off in that mode, and `.git`, `.codex`, `.agents` and `.aws` stay read-only even inside writable roots ([Codex non-interactive mode](https://learn.chatgpt.com/docs/non-interactive-mode); [Codex agent approvals & security](https://learn.chatgpt.com/docs/agent-approvals-security)). Codex is the only tool with a **native Windows sandbox**. Its recommended `mxc` implementation needs no admin setup but requires Windows 11 24H2/25H2 builds 26100.9278/26200.9278, and it kills leftover child processes when the foreground command exits ([Codex Windows sandbox](https://learn.chatgpt.com/docs/windows/windows-sandbox)). Claude Code gates its Write and Edit tools through permission modes, and `blockWritesOutsideWorkingDirectories` hardens them. Its OS sandbox, though, covers only shell commands, and **on native Windows commands run unsandboxed**, so WSL2 is required for real isolation ([Claude Code sandboxing](https://code.claude.com/docs/en/sandboxing)). Gemini's optional Windows sandbox sets integrity levels with `icacls`, and **those ACL changes persist after the session** ([Gemini sandbox docs](https://raw.githubusercontent.com/google-gemini/gemini-cli/main/docs/cli/sandbox.md)). Copilot's controls are tool-level permissions only. Aider and Goose document no sandbox.
+How strongly those writes are contained varies a lot, and the differences matter most on Windows, where Ubyss's bridge runs. **`codex exec` defaults to a read-only sandbox**, so a caller must pass `--sandbox workspace-write` to get any output files at all. Network is off in that mode, and `.git`, `.codex`, `.agents` and `.aws` stay read-only even inside writable roots ([Codex non-interactive mode](https://learn.chatgpt.com/docs/non-interactive-mode); [Codex agent approvals & security](https://learn.chatgpt.com/docs/agent-approvals-security)). Codex is the only tool with a **native Windows sandbox**. Its recommended `mxc` implementation needs no admin setup but requires Windows 11 24H2/25H2 builds 26100.9278/26200.9278, and it kills leftover child processes when the foreground command exits ([Codex Windows sandbox](https://learn.chatgpt.com/docs/windows/windows-sandbox)). Claude Code gates its Write and Edit tools through permission modes, and `blockWritesOutsideWorkingDirectories` hardens them. Its OS sandbox, though, covers only shell commands, and **on native Windows commands run unsandboxed**, so WSL2 is required for real isolation ([Claude Code sandboxing](https://code.claude.com/docs/en/sandboxing)). Gemini's optional Windows sandbox sets integrity levels with `icacls`, and **those ACL changes persist after the session** ([Gemini sandbox docs](https://raw.githubusercontent.com/google-gemini/gemini-cli/main/docs/cli/sandbox.md)). Copilot's controls are tool-level permissions only. Aider and Goose document no sandbox.
 
 | Agent | Workspace control | Unattended write setting | OS sandbox on native Windows | Machine-readable list of changed files |
 |---|---|---|---|---|
@@ -780,9 +780,9 @@ How strongly those writes are contained varies a lot, and the differences matter
 | Aider | named files, `--subtree-only` | `--yes-always` | None documented | None; git auto-commits |
 | Goose | process cwd (inferred) | `GOOSE_MODE=auto` | None documented | `stream-json`, schema undocumented |
 
-Several tools also misbehave when another program drives them, and Conclave's adapters must handle each case. Codex refuses to run outside a git repo without `--skip-git-repo-check`, and its old `--full-auto` flag "is no longer supported" ([Codex non-interactive mode](https://learn.chatgpt.com/docs/non-interactive-mode)). Without `--bare`, `claude -p` runs a project's `.claude/settings.json` hooks and `.mcp.json` servers **even in an untrusted folder, with no trust dialog** ([Claude Code headless](https://code.claude.com/docs/en/headless)). Aider auto-commits and edits `.gitignore` by default ([Aider options](https://aider.chat/docs/config/options.html)), and Copilot's `--share` drops a transcript file into the cwd ([Copilot CLI programmatic reference](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-programmatic-reference)). The Codex and Claude sandboxes both make temp directories writable, so an agent can leave its real output in `/tmp` or `$TMPDIR`, outside the task folder. Claude's docs advise writing under the working directory to pass files between sandboxed and unsandboxed commands ([Claude Code sandboxing](https://code.claude.com/docs/en/sandboxing)). Conclave's prompt should therefore name an explicit output folder, and its collector should keep a per-tool exclusion list (`.git/`, `.aider*`, `copilot-session-*.md`).
+Several tools also misbehave when another program drives them, and Ubyss's adapters must handle each case. Codex refuses to run outside a git repo without `--skip-git-repo-check`, and its old `--full-auto` flag "is no longer supported" ([Codex non-interactive mode](https://learn.chatgpt.com/docs/non-interactive-mode)). Without `--bare`, `claude -p` runs a project's `.claude/settings.json` hooks and `.mcp.json` servers **even in an untrusted folder, with no trust dialog** ([Claude Code headless](https://code.claude.com/docs/en/headless)). Aider auto-commits and edits `.gitignore` by default ([Aider options](https://aider.chat/docs/config/options.html)), and Copilot's `--share` drops a transcript file into the cwd ([Copilot CLI programmatic reference](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-programmatic-reference)). The Codex and Claude sandboxes both make temp directories writable, so an agent can leave its real output in `/tmp` or `$TMPDIR`, outside the task folder. Claude's docs advise writing under the working directory to pass files between sandboxed and unsandboxed commands ([Claude Code sandboxing](https://code.claude.com/docs/en/sandboxing)). Ubyss's prompt should therefore name an explicit output folder, and its collector should keep a per-tool exclusion list (`.git/`, `.aider*`, `copilot-session-*.md`).
 
-The cloud agents follow the same model at a larger scale. Each runs a task in a disposable VM or sandbox, including Codex cloud ([Codex cloud docs](https://learn.chatgpt.com/docs/cloud)), Claude Code on the web, whose "session's VM is reclaimed" after inactivity ([Claude Code cloud docs](https://code.claude.com/docs/en/claude-code-on-the-web)), and Cursor's cloud agents, each "in its own isolated VM with a full desktop" ([Cloud agent capabilities](https://docs.grok.com/build/agents-window/cloud-agent/capabilities.md); Cursor's docs now redirect to docs.grok.com). Only what the agent pushes out survives. There are two kinds of durable sink. **Git** is used by Codex, Copilot, Claude Code, Jules and Cursor. A **vendor artifact store** is used by Devin, Manus, OpenHands and Cursor. Conclave's local agents need the second kind, because a video, a spreadsheet or a slide deck is not a code change.
+The cloud agents follow the same model at a larger scale. Each runs a task in a disposable VM or sandbox, including Codex cloud ([Codex cloud docs](https://learn.chatgpt.com/docs/cloud)), Claude Code on the web, whose "session's VM is reclaimed" after inactivity ([Claude Code cloud docs](https://code.claude.com/docs/en/claude-code-on-the-web)), and Cursor's cloud agents, each "in its own isolated VM with a full desktop" ([Cloud agent capabilities](https://docs.grok.com/build/agents-window/cloud-agent/capabilities.md); Cursor's docs now redirect to docs.grok.com). Only what the agent pushes out survives. There are two kinds of durable sink. **Git** is used by Codex, Copilot, Claude Code, Jules and Cursor. A **vendor artifact store** is used by Devin, Manus, OpenHands and Cursor. Ubyss's local agents need the second kind, because a video, a spreadsheet or a slide deck is not a code change.
 
 #### Inputs go into the folder; outputs must be found by snapshot
 
@@ -794,31 +794,31 @@ The output side is where local CLIs fall short. Codex's JSONL stream has the onl
 
 The best reference designs for a return channel come from the hosted APIs. Anthropic's code execution tool gives each call a fresh `$OUTPUT_DIR`. **Top-level files there are captured and returned as `file_id`s, and files written elsewhere are not returned** ([Anthropic code execution tool](https://platform.claude.com/docs/en/agents-and-tools/tool-use/code-execution-tool)). Managed Agents do the same with `/mnt/session/outputs/` ([Anthropic Files API](https://platform.claude.com/docs/en/build-with-claude/files)). OpenAI surfaces generated files as `container_file_citation` annotations. Containers **expire after 20 minutes idle** and their data is discarded ([OpenAI Code Interpreter guide](https://developers.openai.com/api/docs/guides/tools-code-interpreter)), and community reports describe files landing in `/mnt/data` with no citation at all ([OpenAI community thread](https://community.openai.com/t/responses-api-code-interpreter-with-gpt-4-1-sometimes-creates-mnt-data-docx-but-returns-no-container-file-citation/1397663)). The lesson matches the local one: declare an output directory, sweep it rather than trusting announcements, and copy results out early, before the sandbox goes away.
 
-For typing outputs, Jules and Manus have the richest models. A Jules activity's `artifacts[]` holds a `changeSet` (a git patch with base commit and suggested message), `bashOutput`, or `media` with a `mimeType` and base64 data. The applied result, a pull request, sits separately in `Session.outputs[]` ([Jules types](https://jules.google/docs/api/reference/types)). Manus sorts artifacts into documents, slides, spreadsheets, images, videos, audio and others, and converts slides to PPTX or Markdown to PDF on request ([Manus artifacts](https://open.manus.ai/docs/v2/artifacts)). Devin's attachments carry `source: "devin" | "user"`, so inputs and outputs share one store with clear provenance ([Devin session attachments](https://docs.devin.ai/api-reference/v3/sessions/get-organizations-session-attachments.md)). Signed download URLs are consistently short-lived. Devin returns a 307 to a presigned URL, and Manus links last 48 hours and are re-signed on every response, so clients should re-list rather than store links ([Manus artifacts](https://open.manus.ai/docs/v2/artifacts)). Retention elsewhere is mostly undocumented. Copilot keeps Actions session chat for 28 days ([GitHub Docs](https://docs.github.com/en/copilot/concepts/agents/coding-agent/about-coding-agent)), Claude Science clears temporary workspace files about 12 hours after the last reply and keeps only saved artifacts ([Claude Science: Artifacts](https://claude.com/docs/claude-science/artifacts)), and Devin, Jules, OpenHands and Codex publish no figures. Conclave should choose a retention period, display it, and tie it to the workspace.
+For typing outputs, Jules and Manus have the richest models. A Jules activity's `artifacts[]` holds a `changeSet` (a git patch with base commit and suggested message), `bashOutput`, or `media` with a `mimeType` and base64 data. The applied result, a pull request, sits separately in `Session.outputs[]` ([Jules types](https://jules.google/docs/api/reference/types)). Manus sorts artifacts into documents, slides, spreadsheets, images, videos, audio and others, and converts slides to PPTX or Markdown to PDF on request ([Manus artifacts](https://open.manus.ai/docs/v2/artifacts)). Devin's attachments carry `source: "devin" | "user"`, so inputs and outputs share one store with clear provenance ([Devin session attachments](https://docs.devin.ai/api-reference/v3/sessions/get-organizations-session-attachments.md)). Signed download URLs are consistently short-lived. Devin returns a 307 to a presigned URL, and Manus links last 48 hours and are re-signed on every response, so clients should re-list rather than store links ([Manus artifacts](https://open.manus.ai/docs/v2/artifacts)). Retention elsewhere is mostly undocumented. Copilot keeps Actions session chat for 28 days ([GitHub Docs](https://docs.github.com/en/copilot/concepts/agents/coding-agent/about-coding-agent)), Claude Science clears temporary workspace files about 12 hours after the last reply and keeps only saved artifacts ([Claude Science: Artifacts](https://claude.com/docs/claude-science/artifacts)), and Devin, Jules, OpenHands and Codex publish no figures. Ubyss should choose a retention period, display it, and tie it to the workspace.
 
 #### The protocols agree on a descriptor and leave the bytes to you
 
 A2A v1.0.0 flattened its v0.3 TextPart/FilePart/DataPart union into one `Part` that "MUST contain exactly one of" `text`, `raw` (base64 bytes), `url` or `data`, with optional `filename` and `mediaType`. Results belong in `Artifact`s, which have an `artifactId`, not in messages. Large artifacts stream as `TaskArtifactUpdateEvent`s flagged `append` and `lastChunk` ([A2A spec](https://a2a-protocol.org/latest/specification/)). A2A sets **no numeric size limits**, has no hash or size field on a Part, and has no chunk offset. It says only that agents SHOULD enforce limits and MUST validate file URLs against SSRF. MCP describes files as Resources with `uri`, `mimeType` and an optional `size`, read back as `text` or a base64 `blob`. Tool results can return a `resource_link` by reference or an embedded resource inline ([MCP Resources](https://modelcontextprotocol.io/specification/2025-11-25/server/resources); [MCP Tools](https://modelcontextprotocol.io/specification/2025-11-25/server/tools)). The newest MCP version, 2026-07-28, **removed SSE stream resumability**, so a broken stream loses its in-flight request. It also deprecated Roots in favour of passing directories or files through tool parameters ([MCP 2026-07-28 changelog](https://modelcontextprotocol.io/specification/2026-07-28/changelog)). Neither protocol helps move a 600 MB render. Both supply the vocabulary for describing one.
 
-The vendor APIs set the practical size ceilings. Anthropic's Files API, now out of beta, allows **500 MB per file and 1 TB per organization**, rejects filenames containing `< > : " | ? * \ /` or control characters, and supports expiry from one hour to 90 days. Uploaded files cannot be downloaded; only files produced by code execution or skills can ([Anthropic Files API](https://platform.claude.com/docs/en/build-with-claude/files)). Its code execution container has 5 GiB of disk ([Anthropic code execution tool](https://platform.claude.com/docs/en/agents-and-tools/tool-use/code-execution-tool)). OpenAI's Files API allows **512 MB per file**. Its Uploads API accepts up to **8 GB in parts of at most 64 MB**, uploaded in parallel and ordered at completion, and an upload expires after an hour ([OpenAI Files create](https://developers.openai.com/api/reference/resources/files/methods/create); [OpenAI Uploads create](https://developers.openai.com/api/reference/resources/uploads/methods/create); [OpenAI Upload parts](https://developers.openai.com/api/reference/resources/uploads/subresources/parts/methods/create)). Anthropic also warns, "Never accept `file_id` values from end users or other untrusted sources". Conclave's file references should likewise be minted by the server and scoped to the tenant, never taken from what a device or an agent claims.
+The vendor APIs set the practical size ceilings. Anthropic's Files API, now out of beta, allows **500 MB per file and 1 TB per organization**, rejects filenames containing `< > : " | ? * \ /` or control characters, and supports expiry from one hour to 90 days. Uploaded files cannot be downloaded; only files produced by code execution or skills can ([Anthropic Files API](https://platform.claude.com/docs/en/build-with-claude/files)). Its code execution container has 5 GiB of disk ([Anthropic code execution tool](https://platform.claude.com/docs/en/agents-and-tools/tool-use/code-execution-tool)). OpenAI's Files API allows **512 MB per file**. Its Uploads API accepts up to **8 GB in parts of at most 64 MB**, uploaded in parallel and ordered at completion, and an upload expires after an hour ([OpenAI Files create](https://developers.openai.com/api/reference/resources/files/methods/create); [OpenAI Uploads create](https://developers.openai.com/api/reference/resources/uploads/methods/create); [OpenAI Upload parts](https://developers.openai.com/api/reference/resources/uploads/subresources/parts/methods/create)). Anthropic also warns, "Never accept `file_id` values from end users or other untrusted sources". Ubyss's file references should likewise be minted by the server and scoped to the tenant, never taken from what a device or an agent claims.
 
-The transport choice follows from the bridge's current code. Each bridge call is verified with an Ed25519 signature over its full `params`, and the bridge opens `new WebSocket(url)` without setting `maxPayload` (`D:\Projects\Linc\apps\bridge\src\index.ts`, around lines 230–241), so Node `ws` falls back to its **100 MiB per-message default** ([ws docs](https://github.com/websockets/ws/blob/master/doc/ws.md)). Inlining base64 into params would add about 33% overhead ([RFC 4648](https://datatracker.ietf.org/doc/html/rfc4648#section-4)), force whole-message buffering, sign megabytes per call, and hit a hard wall at 100 MiB. A better split is a signed JSON descriptor, `{artifactId, filename, mediaType, size, sha256, source, stepId}`, that moves on the existing channel. Small text files can sit inline under a threshold of tens of KB. Everything larger moves separately, either as binary WebSocket frames tagged `{transferId, offset}` or over a tus-style HTTP endpoint. tus already defines what Conclave needs: `HEAD` returns the committed `Upload-Offset`, `PATCH` resumes from it, `409` signals a mismatch, `Upload-Checksum` verifies each chunk, and `413` refuses oversize files ([tus protocol](https://tus.io/protocols/resumable-upload)). Signing a descriptor that includes the sha256 still binds the content cryptographically, and checking the whole-file hash on arrival closes the loop. Sending should apply backpressure by watching `bufferedAmount` and waiting on `send` callbacks ([ws docs](https://github.com/websockets/ws/blob/master/doc/ws.md)). None of the sources benchmarks chunk sizes over WebSocket. OpenAI's 64 MB parts set an upper bound, and chunks of a few MB stay well below `maxPayload`.
+The transport choice follows from the bridge's current code. Each bridge call is verified with an Ed25519 signature over its full `params`, and the bridge opens `new WebSocket(url)` without setting `maxPayload` (`D:\Projects\Linc\apps\bridge\src\index.ts`, around lines 230–241), so Node `ws` falls back to its **100 MiB per-message default** ([ws docs](https://github.com/websockets/ws/blob/master/doc/ws.md)). Inlining base64 into params would add about 33% overhead ([RFC 4648](https://datatracker.ietf.org/doc/html/rfc4648#section-4)), force whole-message buffering, sign megabytes per call, and hit a hard wall at 100 MiB. A better split is a signed JSON descriptor, `{artifactId, filename, mediaType, size, sha256, source, stepId}`, that moves on the existing channel. Small text files can sit inline under a threshold of tens of KB. Everything larger moves separately, either as binary WebSocket frames tagged `{transferId, offset}` or over a tus-style HTTP endpoint. tus already defines what Ubyss needs: `HEAD` returns the committed `Upload-Offset`, `PATCH` resumes from it, `409` signals a mismatch, `Upload-Checksum` verifies each chunk, and `413` refuses oversize files ([tus protocol](https://tus.io/protocols/resumable-upload)). Signing a descriptor that includes the sha256 still binds the content cryptographically, and checking the whole-file hash on arrival closes the loop. Sending should apply backpressure by watching `bufferedAmount` and waiting on `send` callbacks ([ws docs](https://github.com/websockets/ws/blob/master/doc/ws.md)). None of the sources benchmarks chunk sizes over WebSocket. OpenAI's 64 MB parts set an upper bound, and chunks of a few MB stay well below `maxPayload`.
 
 #### Path escape is the proven attack, and Windows junctions widen it
 
 Agent file writes have already broken out of workspaces several times, the same way each time. **CVE-2025-55345 (Codex CLI before 0.12.0, CVSS 8.8)** let workspace-write mode follow symlinks out of the cwd. In the proof of concept, a malicious AGENTS.md prompt-injects a write to `test.txt`, which is a planted symlink to a file outside the workspace ([JFrog](https://research.jfrog.com/vulnerabilities/codex-cli-symlink-arbitrary-file-overwrite-jfsa-2025-001378631/)). **CVE-2026-39861 (Claude Code before 2.1.64)** let sandboxed processes create symlinks out of the workspace that the unsandboxed process later wrote through without asking. Its severity is listed as 10.0 by GitLab and 7.7 by Feedly ([GitLab advisory](https://advisories.gitlab.com/npm/@anthropic-ai/claude-code/CVE-2026-39861/); [Feedly](https://feedly.com/cve/CVE-2026-39861)). CVE-2026-25724 checked deny rules against the symlink rather than its target ([GitLab advisory](https://advisories.gitlab.com/npm/@anthropic-ai/claude-code/CVE-2026-25724/)). CVE-2025-59532 let a model-influenced cwd escape the Codex workspace ([OpenAI advisory](https://openai.com/security/advisories/cve-2025-59532/)). A reported TOCTOU flaw, CVE-2026-103435, validated a path at check time and re-resolved it at write time ([Wiz](https://www.wiz.io/vulnerability-database/cve/cve-2026-103435)). Its metadata is inconsistent across aggregators, but the pattern is real. Separately, sandbox escapes in Cursor, Codex and Gemini CLI went through the Docker Desktop socket ([BleepingComputer](https://www.bleepingcomputer.com/news/security/cursor-codex-gemini-cli-antigravity-hit-by-sandbox-escapes/)). The combined threat model is prompt injection in an input file plus a planted link in the folder.
 
-Conclave's collector runs in Node on Windows, and there the threat is worse. **Junctions can be created by standard users and can point to any folder.** Microsoft calls them "the biggest existing gap", and in 2024 **32 of 42 MSRC path-redirection CVEs used attacker-created junctions** ([MSRC RedirectionGuard](https://www.microsoft.com/en-us/msrc/blog/2025/06/redirectionguard-mitigating-unsafe-junction-traversal-in-windows)). Windows 11's RedirectionGuard, enabled per process through `SetProcessMitigationPolicy`, blocks junctions created by non-admins, and the bridge process should opt in. Legitimate junctions also exist: pnpm and yarn create them in `node_modules` ([Go issue 61893](https://go.dev/issue/61893)), so a collector cannot treat every one as an attack, but it should never follow one. Node has no openat-style root-bounded API. `path.resolve(...).startsWith(root)` validates only a string, and `realpath` plus a prefix check is "inherently racy" ([Snyk](https://snyk.io/articles/safe-path-handling/)). A sound collector walks the step folder with `lstat`, never `stat`. It skips symlinks, junctions and other reparse points along with non-regular files such as FIFOs, and refuses files with more than one hard link. It opens each file without following links, compares the descriptor's `fstat` device and inode with the earlier `lstat`, and reads only from that descriptor. It enforces byte caps while streaming rather than trusting a size declared up front. The `fs-safe` library advertises a swap-resistant `root()` boundary for Node 20.11+ ([fs-safe](https://github.com/openclaw/fs-safe)), but it has no independent audit. Whether Node's `lstat` reports junctions as symlinks on the bridge's Node version needs a test, not an assumption.
+Ubyss's collector runs in Node on Windows, and there the threat is worse. **Junctions can be created by standard users and can point to any folder.** Microsoft calls them "the biggest existing gap", and in 2024 **32 of 42 MSRC path-redirection CVEs used attacker-created junctions** ([MSRC RedirectionGuard](https://www.microsoft.com/en-us/msrc/blog/2025/06/redirectionguard-mitigating-unsafe-junction-traversal-in-windows)). Windows 11's RedirectionGuard, enabled per process through `SetProcessMitigationPolicy`, blocks junctions created by non-admins, and the bridge process should opt in. Legitimate junctions also exist: pnpm and yarn create them in `node_modules` ([Go issue 61893](https://go.dev/issue/61893)), so a collector cannot treat every one as an attack, but it should never follow one. Node has no openat-style root-bounded API. `path.resolve(...).startsWith(root)` validates only a string, and `realpath` plus a prefix check is "inherently racy" ([Snyk](https://snyk.io/articles/safe-path-handling/)). A sound collector walks the step folder with `lstat`, never `stat`. It skips symlinks, junctions and other reparse points along with non-regular files such as FIFOs, and refuses files with more than one hard link. It opens each file without following links, compares the descriptor's `fstat` device and inode with the earlier `lstat`, and reads only from that descriptor. It enforces byte caps while streaming rather than trusting a size declared up front. The `fs-safe` library advertises a swap-resistant `root()` boundary for Node 20.11+ ([fs-safe](https://github.com/openclaw/fs-safe)), but it has no independent audit. Whether Node's `lstat` reports junctions as symlinks on the bridge's Node version needs a test, not an assumption.
 
 Filenames and types need the standard upload hygiene from OWASP. Store files under server-generated IDs and keep the original name only as display metadata. Reject `:` (NTFS alternate data streams), reserved device names, and leading dots and dashes. Allowlist extensions after decoding, measure decompressed size for archives, and re-encode images to strip metadata ([OWASP File Upload Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html)). Serving is a separate problem, because agents routinely produce HTML and SVG. Files should go out with `X-Content-Type-Options: nosniff`, `Content-Disposition: attachment`, `Content-Security-Policy: sandbox; default-src 'none'` and `Cross-Origin-Resource-Policy`, from an isolated origin. Active content should be previewed only inside a sandboxed iframe on a dedicated user-content domain ([web.dev: Securely hosting user data](https://web.dev/articles/securely-hosting-user-data)). In SVG XSS tests, direct viewing was exploitable, while attachment disposition, CSP, `<img>` embedding and sandboxed iframes were not ([digi.ninja](https://digi.ninja/blog/svg_xss.php)).
 
-Secrets are the outbound risk. An agent working in a user's environment can write a `.env` or paste a key into a report. Claude Code on the web already strips `.env`, `*.tfvars`, `id_rsa` and `*.pem` from uploaded bundles, **but not on native Windows** ([Claude Code cloud docs](https://code.claude.com/docs/en/claude-code-on-the-web)), so Conclave cannot assume the agent filters anything. In the SecretBench study, Gitleaks had the highest recall (88%) but 46% precision, and GitHub's scanner had 75% precision ([arXiv 2307.00714](https://arxiv.org/html/2307.00714v1)). A regex scan with high recall over text outputs is therefore a reasonable gate, as long as its findings go to a person for a decision instead of silently blocking or silently uploading. Prompt injection is the inbound risk. Coding agents follow instructions in auto-loaded content, including READMEs, rules files and images that docs reference ([OX Security](https://www.ox.security/academy/code-security/indirect-prompt-injection-in-ai-coding-tools-the-attack-your-ide-cant-see/)), and PDFs can carry invisible text ([CrackedPDFs, arXiv 2607.19396](https://arxiv.org/pdf/2607.19396)). Every file passed from an upstream step is untrusted data. The prompt should label where it came from, and the folder boundary should limit what injected instructions can reach.
+Secrets are the outbound risk. An agent working in a user's environment can write a `.env` or paste a key into a report. Claude Code on the web already strips `.env`, `*.tfvars`, `id_rsa` and `*.pem` from uploaded bundles, **but not on native Windows** ([Claude Code cloud docs](https://code.claude.com/docs/en/claude-code-on-the-web)), so Ubyss cannot assume the agent filters anything. In the SecretBench study, Gitleaks had the highest recall (88%) but 46% precision, and GitHub's scanner had 75% precision ([arXiv 2307.00714](https://arxiv.org/html/2307.00714v1)). A regex scan with high recall over text outputs is therefore a reasonable gate, as long as its findings go to a person for a decision instead of silently blocking or silently uploading. Prompt injection is the inbound risk. Coding agents follow instructions in auto-loaded content, including READMEs, rules files and images that docs reference ([OX Security](https://www.ox.security/academy/code-security/indirect-prompt-injection-in-ai-coding-tools-the-attack-your-ide-cant-see/)), and PDFs can carry invisible text ([CrackedPDFs, arXiv 2607.19396](https://arxiv.org/pdf/2607.19396)). Every file passed from an upstream step is untrusted data. The prompt should label where it came from, and the folder boundary should limit what injected instructions can reach.
 
 #### Media steps run for minutes, produce gigabytes, and attack their own tools
 
-Agent video editing has settled on one pipeline. Speech-to-text gives word-level timestamps, the model decides what to cut, and FFmpeg renders ([JSON2Video](https://json2video.com/claude-video/claude-video-editing/)). Kapwing's free Claude Code "/shorts-editor" skill uses FFmpeg for analysis, cutting and audio, and Whisper to find cut points ([Kapwing](https://www.kapwing.com/resources/how-to-edit-videos-with-claude-code-free-ai-video-editing-skill/)). A ChatPRD workflow writes a **TSV cut list for a human to approve** before the final render ([ChatPRD](https://www.chatprd.ai/how-i-ai/workflows/claude-code-short-form-video-editing)). That is an approval checkpoint that costs far less than a wasted render, and it maps directly onto a Conclave workflow: one step proposes the cut list, a person approves it, and the next step renders. Several MCP servers wrap FFmpeg in typed tools, among them mcp-video, Video_Editor_MCP and vfx-mcp ([PyPI mcp-video](https://pypi.org/project/mcp-video/1.2.2/); [Video_Editor_MCP](https://github.com/Kush36Agrawal/Video_Editor_MCP)). All of them assume FFmpeg is already on PATH. The shell approach "requires FFmpeg on every machine" and leaves wrong codecs, missing dependencies and permission errors for the developer to handle ([DEV.to](https://dev.to/javidjamae/build-an-ai-video-editing-agent-with-claude-and-ffmpeg-micro-mcp-4915)). The practical consequence for Conclave is that each device should report a capability inventory (ffmpeg, ffprobe, Whisper, LibreOffice and Python, with versions and paths). The control room can then say "this device cannot render video" before a task starts, not after it fails.
+Agent video editing has settled on one pipeline. Speech-to-text gives word-level timestamps, the model decides what to cut, and FFmpeg renders ([JSON2Video](https://json2video.com/claude-video/claude-video-editing/)). Kapwing's free Claude Code "/shorts-editor" skill uses FFmpeg for analysis, cutting and audio, and Whisper to find cut points ([Kapwing](https://www.kapwing.com/resources/how-to-edit-videos-with-claude-code-free-ai-video-editing-skill/)). A ChatPRD workflow writes a **TSV cut list for a human to approve** before the final render ([ChatPRD](https://www.chatprd.ai/how-i-ai/workflows/claude-code-short-form-video-editing)). That is an approval checkpoint that costs far less than a wasted render, and it maps directly onto a Ubyss workflow: one step proposes the cut list, a person approves it, and the next step renders. Several MCP servers wrap FFmpeg in typed tools, among them mcp-video, Video_Editor_MCP and vfx-mcp ([PyPI mcp-video](https://pypi.org/project/mcp-video/1.2.2/); [Video_Editor_MCP](https://github.com/Kush36Agrawal/Video_Editor_MCP)). All of them assume FFmpeg is already on PATH. The shell approach "requires FFmpeg on every machine" and leaves wrong codecs, missing dependencies and permission errors for the developer to handle ([DEV.to](https://dev.to/javidjamae/build-an-ai-video-editing-agent-with-claude-and-ffmpeg-micro-mcp-4915)). The practical consequence for Ubyss is that each device should report a capability inventory (ffmpeg, ffprobe, Whisper, LibreOffice and Python, with versions and paths). The control room can then say "this device cannot render video" before a task starts, not after it fails.
 
-Runtime and size need planning. x264 presets trade speed against file size ([FFmpeg H.264 guide](https://fftrac-bg.ffmpeg.org/wiki/Encode/H.264)). HandBrake's 1080p benchmark ran between **1.38× and 2.77× realtime** on CPU ([HandBrake docs](https://handbrake.fr/docs/en/1.3.0/technical/performance.html)), so a ten-minute 1080p re-encode takes several minutes on a laptop. At typical bitrates of 5–8 Mbps, that output is roughly 375–600 MB. This is arithmetic rather than a sourced measurement, but it puts media outputs above the `ws` default and well within the range where resumable transfer pays off. A hosted alternative, FFmpeg Micro, caps files at 2 GB ([DEV.to](https://dev.to/javidjamae/build-an-ai-video-editing-agent-with-claude-and-ffmpeg-micro-mcp-4915)). FFmpeg's `-progress pipe:1` emits `out_time` and `speed` as key=value lines ([libffmpeg progress docs](https://www.mintlify.com/charliethomson/libffmpeg/guides/progress-parsing)). That is enough to drive the running segment of the step rail, and to apply both a wall-clock timeout and a separate no-progress timeout. Cancel must kill the whole process tree and delete partial outputs. Codex's Windows `mxc` sandbox already kills leftover children ([Codex Windows sandbox](https://learn.chatgpt.com/docs/windows/windows-sandbox)), and Conclave should not depend on agents doing that themselves.
+Runtime and size need planning. x264 presets trade speed against file size ([FFmpeg H.264 guide](https://fftrac-bg.ffmpeg.org/wiki/Encode/H.264)). HandBrake's 1080p benchmark ran between **1.38× and 2.77× realtime** on CPU ([HandBrake docs](https://handbrake.fr/docs/en/1.3.0/technical/performance.html)), so a ten-minute 1080p re-encode takes several minutes on a laptop. At typical bitrates of 5–8 Mbps, that output is roughly 375–600 MB. This is arithmetic rather than a sourced measurement, but it puts media outputs above the `ws` default and well within the range where resumable transfer pays off. A hosted alternative, FFmpeg Micro, caps files at 2 GB ([DEV.to](https://dev.to/javidjamae/build-an-ai-video-editing-agent-with-claude-and-ffmpeg-micro-mcp-4915)). FFmpeg's `-progress pipe:1` emits `out_time` and `speed` as key=value lines ([libffmpeg progress docs](https://www.mintlify.com/charliethomson/libffmpeg/guides/progress-parsing)). That is enough to drive the running segment of the step rail, and to apply both a wall-clock timeout and a separate no-progress timeout. Cancel must kill the whole process tree and delete partial outputs. Codex's Windows `mxc` sandbox already kills leftover children ([Codex Windows sandbox](https://learn.chatgpt.com/docs/windows/windows-sandbox)), and Ubyss should not depend on agents doing that themselves.
 
 Media inputs are an attack surface too. **CVE-2026-107697** let FFmpeg's HLS demuxer open child playlists without `open_url()` checks, bypassing `protocol_whitelist` and `allowed_extensions`, so a crafted playlist could read local non-media files. It is fixed in 8.1.3 according to Wiz ([Red Hat](https://access.redhat.com/security/cve/CVE-2026-107697); [Wiz](https://www.wiz.io/vulnerability-database/cve/cve-2026-107697)), and it follows earlier DASH and HLS bypasses ([Red Hat bugzilla](https://bugzilla.redhat.com/show_bug.cgi?id=2253172)). The capability inventory should therefore record FFmpeg's version and flag old builds. The agent's prompt or skill should also require `-protocol_whitelist file`, `-nostdin` and `-y`, so an overwrite prompt cannot hang an unattended run, when it handles any input that came from outside.
 
@@ -828,10 +828,10 @@ The products split into two families. Coding agents show a diff surface. Jules h
 
 User complaints show what to avoid. Cursor users report that "Undo all" in Agent Review **reverts the working tree on disk** without a clear warning, and that "Approve All Files" needs a confirmation and an undo ([Cursor forum](https://forum.cursor.com/t/agent-review-undo-all-reverts-working-tree-on-disk-destructive-not-dismiss-only/164690); [Cursor forum](https://forum.cursor.com/t/approve-all-files-needs-confirmation-undo/166491)). They also report diffs where later changes in a file were applied without being highlighted ([Cursor forum](https://forum.cursor.com/t/not-all-agent-edits-are-shown-in-diff-view/152413)). Devin Review shows how to handle volume. It collapses and expands per file, searches the diff with a "changed lines only" filter, and by default **leaves tests and generated code out of the line counts**, with Relevant, Both and Full views ([Devin Review docs](https://docs.devin.ai/work-with-devin/devin-review)). Every restore flow in the field states what it does not undo. Lovable and Bolt leave databases alone ([Lovable docs](https://docs.lovable.dev/features/projects/history)), and VS Code checkpoints leave terminal commands and external effects in place ([VS Code docs](https://code.visualstudio.com/docs/agents/run/review-code-edits)).
 
-For Conclave, the step row carries a muted mono "3 files · 412 MB" next to its step rail. The trace shows the produced files inline at the step that created them, the way Jules shows mini diffs. The task drawer holds the full file list with A/M/D markers and type icons, and every file links to its provenance: step, agent, device, command log and the input files it consumed. The approval box asks one question per step, whether these outputs pass to the next step. Per-file "Viewed" marks reset on change, inline comments go back to the agent as "Send back", and any bulk reject states whether it only drops outputs from the workflow or also deletes them on the device. No product documents hunk-level review for non-code files such as a paragraph in a docx or a segment of a video. File-level approval with type-specific previews, plus a human-approved intermediate like the cut list, is the practical ceiling today.
+For Ubyss, the step row carries a muted mono "3 files · 412 MB" next to its step rail. The trace shows the produced files inline at the step that created them, the way Jules shows mini diffs. The task drawer holds the full file list with A/M/D markers and type icons, and every file links to its provenance: step, agent, device, command log and the input files it consumed. The approval box asks one question per step, whether these outputs pass to the next step. Per-file "Viewed" marks reset on change, inline comments go back to the agent as "Send back", and any bulk reject states whether it only drops outputs from the workflow or also deletes them on the device. No product documents hunk-level review for non-code files such as a paragraph in a docx or a segment of a video. File-level approval with type-specific previews, plus a human-approved intermediate like the cut list, is the practical ceiling today.
 
 #### Conclusion
 
-The research changes where Conclave should put trust. The natural assumption is that the agent reports what it produced and the bridge forwards it. The evidence says the agent is the least reliable witness to its own file output. Every local CLI misses shell-created files, OpenAI's hosted container sometimes omits citations, and the worst CVEs began with an agent being tricked into writing somewhere it believed was safe. That makes the Local Bridge, not the agent, the security and accounting boundary. It owns the per-step folder, the read-only inputs, the before-and-after snapshot, the link-refusing collector, the secret gate and the hashed, resumable upload. Because that boundary is agent-agnostic, Conclave can add Codex, Claude Code, Gemini or Goose adapters without re-auditing file safety for each one. The adapters reduce to choosing flags, such as `codex exec -C <dir> --sandbox workspace-write --skip-git-repo-check --json` or `claude --bare -p ... --permission-mode acceptEdits --permission-prompts none`, and an exclusion list.
+The research changes where Ubyss should put trust. The natural assumption is that the agent reports what it produced and the bridge forwards it. The evidence says the agent is the least reliable witness to its own file output. Every local CLI misses shell-created files, OpenAI's hosted container sometimes omits citations, and the worst CVEs began with an agent being tricked into writing somewhere it believed was safe. That makes the Local Bridge, not the agent, the security and accounting boundary. It owns the per-step folder, the read-only inputs, the before-and-after snapshot, the link-refusing collector, the secret gate and the hashed, resumable upload. Because that boundary is agent-agnostic, Ubyss can add Codex, Claude Code, Gemini or Goose adapters without re-auditing file safety for each one. The adapters reduce to choosing flags, such as `codex exec -C <dir> --sandbox workspace-write --skip-git-repo-check --json` or `claude --bare -p ... --permission-mode acceptEdits --permission-prompts none`, and an exclusion list.
 
-Two choices remain open and should be decided deliberately. The first is Windows isolation. Only Codex sandboxes commands natively, so for Claude Code, Copilot, Gemini, Aider and Goose on Windows the bridge's own controls are the only real containment. Conclave should either run those agents under WSL2 or a low-privilege account, or label them as unsandboxed on the device page. The second is retention. None of the major vendors publishes a policy that Conclave could simply copy, so Conclave has an opening to state its own plainly, for example how long step outputs are kept this month and what they cost in storage. That fits a product built around showing what everything costs.
+Two choices remain open and should be decided deliberately. The first is Windows isolation. Only Codex sandboxes commands natively, so for Claude Code, Copilot, Gemini, Aider and Goose on Windows the bridge's own controls are the only real containment. Ubyss should either run those agents under WSL2 or a low-privilege account, or label them as unsandboxed on the device page. The second is retention. None of the major vendors publishes a policy that Ubyss could simply copy, so Ubyss has an opening to state its own plainly, for example how long step outputs are kept this month and what they cost in storage. That fits a product built around showing what everything costs.

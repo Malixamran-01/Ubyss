@@ -13,6 +13,7 @@ import {
   traceparent,
   truncateWorkflow,
   validateBrief,
+  withDefaults,
   type PolicyDecisionDto,
   type GatewayCallDto,
   type GatewayContextDto,
@@ -47,16 +48,16 @@ import {
   type WorkspaceStep,
   fitToolArgs,
   missingInputsText,
-} from "@conclave/contract";
+} from "@ubyss/contract";
 import { createHash, randomBytes } from "node:crypto";
-import { json, num, type Db, type Queryable } from "@conclave/db";
-import type { AdvanceOutcome, ExecutionEngine, Signal } from "@conclave/engine";
+import { json, num, type Db, type Queryable } from "@ubyss/db";
+import type { AdvanceOutcome, ExecutionEngine, Signal } from "@ubyss/engine";
 import { Access, isRole, type Principal } from "./access";
 import { costOf, historicalP90, percentile, pricingFor, release, reserve, settle, upperBound } from "./budget";
 import type { Connections } from "./connections";
 import { audit } from "./connections";
 import { listActiveRuns, listRuns, loadInboxItem, loadRunDetail, loadRunSummary, toInboxDto, toStepDto, type InboxRow, type RunRow, type StepRow } from "./dto";
-import { budgetBlocked, ConclaveError, invalid, notFound, type Actor } from "./errors";
+import { budgetBlocked, UbyssError, invalid, notFound, type Actor } from "./errors";
 import { fileUrl, loadFiles, saveFiles, type FileRef } from "./files";
 import { emit, type EventBus } from "./events";
 import { listItems, render } from "./render";
@@ -336,7 +337,9 @@ export class Orchestrator {
     input: { workspaceId: string; taskTypeId: string; brief: Record<string, string>; /** The schedule, webhook or event that started it, when a person did not. `subject` is what the event was about. */ trigger?: { id: string; kind: string; name: string; subject?: string; /** The triggers before it, when a task's own call set this one off: the first names that task as `from`. */ chain?: { from?: string; [key: string]: unknown }[] } },
   ): Promise<RunDetailDto> {
     const tt = await this.taskType(this.db, actor, input.workspaceId, input.taskTypeId);
-    const errors = validateBrief(tt.input_fields, input.brief ?? {});
+    // Fields the workflow sets once (an audience, a tone) fill in wherever the brief leaves them empty.
+    input = { ...input, brief: withDefaults(tt.input_fields, input.brief ?? {}) };
+    const errors = validateBrief(tt.input_fields, input.brief);
     if (errors.length > 0) throw invalid(errors, "The brief is not complete");
 
     const roles = await this.roles(this.db, input.workspaceId);
@@ -466,7 +469,7 @@ export class Orchestrator {
         [approvalId, actor.orgId],
       );
       if (!approval) throw notFound("Approval");
-      if (approval.decision) throw new ConclaveError(409, "Already decided", `This approval was already answered (${approval.decision}).`);
+      if (approval.decision) throw new UbyssError(409, "Already decided", `This approval was already answered (${approval.decision}).`);
       const [kind] = await q.query<{ kind: string; rule: boolean }>(
         `select s.kind, a.kind = 'rule' as rule from approvals a join run_steps s on s.id = a.step_id where a.id = $1`,
         [approvalId],
@@ -1089,7 +1092,7 @@ export class Orchestrator {
       if (step.kind === "role" && step.output === "json") JSON.parse(result.text);
       const category = step.kind === "classify" ? pickCategory(step, result.text) : null;
       const cost = step.pricePerCallUsd ?? mediaResult?.costUsd ?? costOf(pricing, result.usage);
-      // Conclave made this call itself, so the tokens are metered unless the module had to estimate them.
+      // Ubyss made this call itself, so the tokens are metered unless the module had to estimate them.
       // A flat media price comes from a price list, not from metered tokens.
       const costSource =
         step.pricePerCallUsd !== undefined || result.usageSource === "estimated" || mediaResult?.costUsd !== undefined ? "estimated" : "metered";
@@ -1344,7 +1347,7 @@ export class Orchestrator {
 
   /** The live agent step a gateway key belongs to, or a 401 that says why not. */
   private async gatewayStep(token: string): Promise<{ state: LoadedRun; row: StepRow; step: Step }> {
-    const denied = (detail: string) => new ConclaveError(401, "Gateway key not accepted", detail);
+    const denied = (detail: string) => new UbyssError(401, "Gateway key not accepted", detail);
     if (!token.startsWith("cgw_")) throw denied("Send the key this step was given, as Authorization: Bearer cgw_….");
     const [key] = await this.db.query<{ run_id: string; step_id: string; expired: boolean }>(
       `select run_id, step_id, expires_at <= now() as expired from gateway_keys where token_hash = $1`,
@@ -1453,7 +1456,7 @@ export class Orchestrator {
         await record(q, { status: "failed", error: message, code, ...(policy ? { policy } : {}) });
         await this.emitRun(q, run.id);
       });
-      return new ConclaveError(status, title, message);
+      return new UbyssError(status, title, message);
     };
 
     if (!conn || conn.disabled_at) throw await refuse(409, "Not available", `${conn?.name ?? "The connection"} is turned off.`, "unavailable");
@@ -1530,7 +1533,7 @@ export class Orchestrator {
         await q.query(`update runs set call_count = call_count + 1 where id = $1`, [run.id]);
         await this.emitRun(q, run.id);
       });
-      throw new ConclaveError(502, "The call failed", e.message);
+      throw new UbyssError(502, "The call failed", e.message);
     }
     const knownCost = typeof reported?.costUsd === "number";
     const cost = knownCost ? Math.max(0, reported!.costUsd!) : price;
@@ -2397,7 +2400,7 @@ export class Orchestrator {
         await this.emitRun(q, run.id);
       });
     } catch (err) {
-      if (!(err instanceof ConclaveError)) throw err;
+      if (!(err instanceof UbyssError)) throw err;
       await fail(err.detail ?? err.message, err.status === 402 ? "budget_exceeded" : err.status === 409 ? "loop_detected" : "invalid_request");
     }
   }
@@ -2423,6 +2426,7 @@ export class Orchestrator {
       const template = step.inputs[field.key];
       if (template !== undefined) brief[field.key] = render(template, { ...ctx, loop: { index: iteration, item, ...(previous !== undefined ? { previous } : {}) } });
     }
+    Object.assign(brief, withDefaults(target.inputFields, brief));
     const errors = validateBrief(target.inputFields, brief);
     if (errors.length) throw invalid(errors.map((e) => `${labelOf(step)}: ${e}`));
 
@@ -2456,7 +2460,7 @@ export class Orchestrator {
       [run.id, target.taskTypeId, json(brief)],
     );
     if (same) {
-      throw new ConclaveError(409, "Loop", `Stopped: ${labelOf(step)} would start "${target.taskTypeName}" again with the same brief as a task above it. That can only go round in circles.`);
+      throw new UbyssError(409, "Loop", `Stopped: ${labelOf(step)} would start "${target.taskTypeName}" again with the same brief as a task above it. That can only go round in circles.`);
     }
     // What the sub-task may use: everything above it still applies, plus this workspace's own limits.
     const inherited = { rules: await this.policies.inheritedFor(q, run) };
@@ -2548,7 +2552,7 @@ export class Orchestrator {
         try {
           await startMore(from, count, previous);
         } catch (err) {
-          if (!(err instanceof ConclaveError)) throw err;
+          if (!(err instanceof UbyssError)) throw err;
           this.abortCalls(await this.db.tx((q) => stopAll(q, err.detail ?? err.message)));
         }
         changed = true;

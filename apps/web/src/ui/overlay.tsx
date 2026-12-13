@@ -108,6 +108,14 @@ function MenuList({ items, title, x, y, anchorH, onClose, width = 240 }: { items
     else if (e.key === "Home") go(0);
     else if (e.key === "End") go(all.length - 1);
     else if (e.key === "Tab") onClose();
+    else if (/^[1-9]$/.test(e.key)) {
+      // Numbered choices (a hint of "1", "2" …) are picked by their number, as in a model menu.
+      const it = items.find((x) => x.hint === e.key && !x.disabled);
+      if (!it) return;
+      e.preventDefault();
+      onClose();
+      it.onSelect?.();
+    }
   };
 
   const row =
@@ -246,6 +254,87 @@ export function MenuButton({
   );
 }
 
+/**
+ * A button that opens a small card of detail above or below itself, like a usage readout: closes
+ * on Escape, a click outside, or when the page moves. For choices, use MenuButton instead.
+ */
+export function PopoverButton({
+  label,
+  children,
+  card,
+  className,
+  width = 320,
+}: {
+  label: string;
+  children: ReactNode;
+  card: ReactNode;
+  className?: string;
+  width?: number;
+}) {
+  const [at, setAt] = useState<{ x: number; y: number; h: number } | null>(null);
+  const btn = useRef<HTMLButtonElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const close = useCallback(() => {
+    setAt(null);
+    btn.current?.focus({ preventScroll: true });
+  }, []);
+  const pos = useClamp(box, at?.x ?? 0, at?.y ?? 0, at?.h ?? 0);
+  useEffect(() => {
+    if (!at) return;
+    box.current?.focus({ preventScroll: true });
+    const away = (e: Event) => {
+      const t = e.target as Node;
+      if (!box.current?.contains(t) && !btn.current?.contains(t)) setAt(null);
+    };
+    const key = (e: KeyboardEvent) => e.key === "Escape" && close();
+    const scrolled = (e: Event) => !box.current?.contains(e.target as Node) && setAt(null);
+    window.addEventListener("pointerdown", away, true);
+    window.addEventListener("keydown", key);
+    window.addEventListener("scroll", scrolled, true);
+    window.addEventListener("resize", close);
+    return () => {
+      window.removeEventListener("pointerdown", away, true);
+      window.removeEventListener("keydown", key);
+      window.removeEventListener("scroll", scrolled, true);
+      window.removeEventListener("resize", close);
+    };
+  }, [at, close]);
+  return (
+    <>
+      <button
+        ref={btn}
+        type="button"
+        aria-label={label}
+        aria-haspopup="dialog"
+        aria-expanded={!!at}
+        onClick={(e) => {
+          if (at) return setAt(null);
+          const r = e.currentTarget.getBoundingClientRect();
+          setAt({ x: r.right - width > 8 ? r.right - width : r.left, y: r.bottom + 4, h: r.height });
+        }}
+        className={className}
+      >
+        {children}
+      </button>
+      {at
+        ? createPortal(
+            <div
+              ref={box}
+              role="dialog"
+              aria-label={label}
+              tabIndex={-1}
+              className={cx(floatCard, "float-in fixed z-[60] p-4 focus:outline-none")}
+              style={{ left: pos.left, top: pos.top, width }}
+            >
+              {card}
+            </div>,
+            document.body,
+          )
+        : null}
+    </>
+  );
+}
+
 type Opt = { value: string; label: string; disabled: boolean };
 function optionsOf(children: ReactNode): Opt[] {
   const out: Opt[] = [];
@@ -262,7 +351,7 @@ function optionsOf(children: ReactNode): Opt[] {
 
 /**
  * A dropdown with the same props as a native select (value, onChange, id, disabled and <option>
- * children), drawn as Conclave's own menu so it matches every other menu. A <label htmlFor> still
+ * children), drawn as Ubyss's own menu so it matches every other menu. A <label htmlFor> still
  * names it, and onChange gets an event whose target.value is the chosen value.
  */
 export function Select({
@@ -524,9 +613,51 @@ export function Meter({ used, of, tone }: { used: number; of: number; tone?: "ac
 // --------------------------------------------------------- Drawer and modal
 
 let locks = 0;
+let startY = 0;
+let startX = 0;
+
+/** Whether an element can still scroll the way a finger is moving it. */
+function canScroll(el: HTMLElement, dx: number, dy: number): boolean {
+  const st = getComputedStyle(el);
+  if (Math.abs(dy) >= Math.abs(dx)) {
+    if (!/(auto|scroll)/.test(st.overflowY) || el.scrollHeight <= el.clientHeight) return false;
+    // Finger down pulls content up, toward the top.
+    return dy > 0 ? el.scrollTop > 0 : el.scrollTop + el.clientHeight < el.scrollHeight - 1;
+  }
+  if (!/(auto|scroll)/.test(st.overflowX) || el.scrollWidth <= el.clientWidth) return false;
+  return dx > 0 ? el.scrollLeft > 0 : el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+}
+
+const touchStart = (e: TouchEvent) => {
+  startY = e.touches[0]?.clientY ?? 0;
+  startX = e.touches[0]?.clientX ?? 0;
+};
 /**
- * While a drawer or window is open, only it scrolls: the page behind keeps its place and loses its
- * scrollbar, and the gap the scrollbar leaves is padded so nothing shifts sideways.
+ * Phones scroll the page under an open window even when the page has overflow hidden, so a
+ * touch only moves something that can scroll inside the window on top, and only while it has
+ * room left; at the end of a list the page behind stays put instead of taking over.
+ */
+const touchMove = (e: TouchEvent) => {
+  if (e.touches.length > 1) return; // pinch zoom stays free
+  const layers = document.querySelectorAll<HTMLElement>('[aria-modal="true"], [data-scroll-lock-allow], [role="menu"], [role="listbox"]');
+  const top = layers[layers.length - 1];
+  const target = e.target as HTMLElement | null;
+  if (!top || !target || !top.contains(target)) {
+    if (e.cancelable) e.preventDefault();
+    return;
+  }
+  const dy = (e.touches[0]?.clientY ?? 0) - startY;
+  const dx = (e.touches[0]?.clientX ?? 0) - startX;
+  for (let el: HTMLElement | null = target; el && el !== top.parentElement; el = el.parentElement) {
+    if (canScroll(el, dx, dy)) return;
+  }
+  if (e.cancelable) e.preventDefault();
+};
+
+/**
+ * While a drawer, window, palette or the phone menu is open, only it scrolls: the page behind
+ * keeps its place, by wheel, keys or touch, and loses its scrollbar; the gap the scrollbar
+ * leaves is padded so nothing shifts sideways. Used by every overlay; never lock per component.
  */
 export function useScrollLock(on: boolean) {
   useEffect(() => {
@@ -535,12 +666,21 @@ export function useScrollLock(on: boolean) {
     if (locks++ === 0) {
       const gap = window.innerWidth - root.clientWidth;
       root.style.overflow = "hidden";
+      root.style.overscrollBehavior = "none";
       if (gap > 0) root.style.paddingRight = `${gap}px`;
+      // Pages that scroll inside a column (the Tasks split) hold still too.
+      for (const el of document.querySelectorAll<HTMLElement>("[data-page-scroll]")) el.style.overflowY = "hidden";
+      document.addEventListener("touchstart", touchStart, { capture: true, passive: true });
+      document.addEventListener("touchmove", touchMove, { capture: true, passive: false });
     }
     return () => {
       if (--locks === 0) {
         root.style.overflow = "";
+        root.style.overscrollBehavior = "";
         root.style.paddingRight = "";
+        for (const el of document.querySelectorAll<HTMLElement>("[data-page-scroll]")) el.style.overflowY = "";
+        document.removeEventListener("touchstart", touchStart, true);
+        document.removeEventListener("touchmove", touchMove, true);
       }
     };
   }, [on]);

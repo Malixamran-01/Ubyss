@@ -9,12 +9,12 @@ import { SAMPLE_SIDECAR } from "./server";
  * has real content to check.
  */
 setup("seed an owner, workspaces and a waiting task", async ({ request, baseURL }) => {
-  const headers = { "x-requested-with": "conclave" };
+  const headers = { "x-requested-with": "ubyss" };
   const password = randomBytes(18).toString("base64url");
   const setupRes = await request.post("/v1/auth/setup", { headers, data: { name: "Ada Lovelace", email: "ada@e2e.test", password, orgName: "E2E Labs" } });
   expect(setupRes.ok()).toBeTruthy();
 
-  const conn = await (await request.post("/v1/connections", { headers, data: { moduleId: "conclave/mock-model", name: "Mock model", values: {} } })).json();
+  const conn = await (await request.post("/v1/connections", { headers, data: { moduleId: "ubyss/mock-model", name: "Mock model", values: {} } })).json();
   const ws = await (
     await request.post("/v1/workspaces", { headers, data: { templateKey: "research-brief", defaultNode: { connectionId: conn.id, model: "mock-small" } } })
   ).json();
@@ -30,7 +30,7 @@ setup("seed an owner, workspaces and a waiting task", async ({ request, baseURL 
 
   // Agent and Workflow ports (SRS 4.11): the sample agent as a sidecar, and a task where it asks a question.
   const agent = await (
-    await request.post("/v1/connections", { headers, data: { moduleId: "conclave/sidecar", name: "Sample agent", values: { command: SAMPLE_SIDECAR, settings: '{"stepMs": 20}' } } })
+    await request.post("/v1/connections", { headers, data: { moduleId: "ubyss/sidecar", name: "Sample agent", values: { command: SAMPLE_SIDECAR, settings: '{"stepMs": 20}' } } })
   ).json();
   const outside = await (await request.post("/v1/workspaces", { headers, data: { blank: true, name: "Outside help", defaultNode: { connectionId: conn.id, model: "mock-small" } } })).json();
   await request.post(`/v1/workspaces/${outside.id}/roles`, { headers, data: { key: "researcher", name: "Researcher", port: "agent@1" } });
@@ -62,6 +62,6 @@ setup("seed an owner, workspaces and a waiting task", async ({ request, baseURL 
   mkdirSync("e2e/.auth", { recursive: true });
   const state = await request.storageState();
   writeFileSync("e2e/.auth/owner.json", JSON.stringify(state));
-  writeFileSync("e2e/.auth/owner-dark.json", JSON.stringify({ ...state, origins: [{ origin: baseURL!, localStorage: [{ name: "conclave.theme", value: "dark" }] }] }));
+  writeFileSync("e2e/.auth/owner-dark.json", JSON.stringify({ ...state, origins: [{ origin: baseURL!, localStorage: [{ name: "ubyss.theme", value: "dark" }] }] }));
   writeFileSync("e2e/.auth/ids.json", JSON.stringify({ workspaceId: ws.id, taskId: task.id, outsideId: outside.id, askingTaskId: asking.id }));
 });

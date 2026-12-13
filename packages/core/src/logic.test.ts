@@ -1,4 +1,4 @@
-import { workflowDefinitionSchema, type InputField, type WorkflowDefinition } from "@conclave/contract";
+import { workflowDefinitionSchema, type InputField, type WorkflowDefinition } from "@ubyss/contract";
 import { afterEach, describe, expect, it } from "vitest";
 import { harness, type Harness } from "./test-helpers";
 
@@ -17,14 +17,14 @@ const text = (key: string, template: string, extra: Record<string, unknown> = {}
 
 /** A workspace whose one task type runs these steps; the steps go through the schema, so defaults apply. */
 async function workflow(steps: unknown[]) {
-  const ws = await h.conclave.workspaces.create(h.actor, { blank: true, name: "Logic", defaultNode: { connectionId: h.connectionId, model: "mock-small" } });
+  const ws = await h.ubyss.workspaces.create(h.actor, { blank: true, name: "Logic", defaultNode: { connectionId: h.connectionId, model: "mock-small" } });
   const def = workflowDefinitionSchema.parse({ version: 1, steps }) as WorkflowDefinition;
-  const saved = await h.conclave.workspaces.saveTaskType(h.actor, ws.id, "custom", { key: "custom", name: "Logic", inputFields: request, workflow: def });
+  const saved = await h.ubyss.workspaces.saveTaskType(h.actor, ws.id, "custom", { key: "custom", name: "Logic", inputFields: request, workflow: def });
   const taskTypeId = saved.taskTypes[0]!.id;
   return async (value: string) => {
-    const started = await h.conclave.orchestrator.start(h.actor, { workspaceId: ws.id, taskTypeId, brief: { request: value } });
+    const started = await h.ubyss.orchestrator.start(h.actor, { workspaceId: ws.id, taskTypeId, brief: { request: value } });
     await h.settle();
-    const run = await h.conclave.orchestrator.get(h.actor, started.id);
+    const run = await h.ubyss.orchestrator.get(h.actor, started.id);
     const latest = new Map(run.steps.filter((s) => s.status !== "superseded").map((s) => [s.key, s]));
     return { run, status: (k: string) => latest.get(k)?.status, output: (k: string) => latest.get(k)?.output };
   };
@@ -87,7 +87,7 @@ describe("connectors", () => {
     ]);
     const r = await run("please approve the plan");
     expect([r.status("yes"), r.status("no")]).toEqual(["succeeded", "not_taken"]);
-    const polish = await h.conclave.db.query<{ input: { prompt: string } }>(`select input from run_steps where step_key = 'polish'`);
+    const polish = await h.ubyss.db.query<{ input: { prompt: string } }>(`select input from run_steps where step_key = 'polish'`);
     expect(polish[0]!.input.prompt).toContain("Notes on your inputs:\n- From Draft: Keep it under 50 words.");
 
     const other = await run("nothing to see");
@@ -188,7 +188,7 @@ describe("joins, routing, stopping and turning steps off", () => {
     const r = await run("x");
     expect(r.status("off")).toBe("skipped");
     expect(r.run.output).toBe("got: from first");
-    const calls = await h.conclave.db.query(`select 1 from usage_ledger`);
+    const calls = await h.ubyss.db.query(`select 1 from usage_ledger`);
     expect(calls).toHaveLength(0);
   });
 });
@@ -213,7 +213,7 @@ describe("loops (WF-010)", () => {
       [3, "succeeded"],
     ]);
     // From round 2 on, the start of the loop hears how the last round ended.
-    const prompts = await h.conclave.db.query<{ input: { prompt: string }; round: number }>(`select input, round from run_steps where step_key = 'draft' order by round`);
+    const prompts = await h.ubyss.db.query<{ input: { prompt: string }; round: number }>(`select input, round from run_steps where step_key = 'draft' order by round`);
     expect(prompts[0]!.input.prompt).not.toContain("The last round ended with");
     expect(prompts[1]!.input.prompt).toContain("This is round 2. The last round ended with:\n[mock-small] Draft round 1 of a plan");
   });

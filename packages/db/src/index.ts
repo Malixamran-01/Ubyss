@@ -1,4 +1,5 @@
 import { PGlite } from "@electric-sql/pglite";
+import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import pg from "pg";
 import { migrations } from "./migrations";
 
@@ -26,7 +27,9 @@ export interface Db extends Queryable {
 export async function createDb(url: string, opts: { schema?: string; dropSchemaOnClose?: boolean } = {}): Promise<Db> {
   if (url.startsWith("pglite:")) {
     const target = url.slice("pglite:".length);
-    const lite = target === "memory" || target === "" ? new PGlite() : new PGlite(target);
+    // pg_trgm gives search its typo matching; it is part of Postgres, and PGlite loads it here.
+    const extensions = { pg_trgm };
+    const lite = target === "memory" || target === "" ? new PGlite({ extensions }) : new PGlite(target, { extensions });
     await lite.waitReady;
     return new PgliteDb(lite);
   }
@@ -48,10 +51,10 @@ export async function createDb(url: string, opts: { schema?: string; dropSchemaO
 
 /**
  * A fresh database for one test: in-memory PGlite by default, or its own
- * schema on a real Postgres when CONCLAVE_TEST_DATABASE_URL is set (dropped on close).
+ * schema on a real Postgres when UBYSS_TEST_DATABASE_URL is set (dropped on close).
  */
 export async function createTestDb(): Promise<Db> {
-  const url = process.env.CONCLAVE_TEST_DATABASE_URL;
+  const url = process.env.UBYSS_TEST_DATABASE_URL ?? process.env.CONCLAVE_TEST_DATABASE_URL;
   if (!url) return createDb("pglite:memory");
   const schema = `t_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
   return createDb(url, { schema, dropSchemaOnClose: true });

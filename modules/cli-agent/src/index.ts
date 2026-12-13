@@ -2,8 +2,8 @@ import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { NodeCallError, type AgentEvent, type ReportedUsage } from "@conclave/contract";
-import { defineModule, type ConclaveModule } from "@conclave/module-sdk";
+import { NodeCallError, type AgentEvent, type ReportedUsage } from "@ubyss/contract";
+import { defineModule, type UbyssModule } from "@ubyss/module-sdk";
 
 /** Turns a Claude Code agent may take when the connection sets none: enough for real work, not for a loop. */
 const DEFAULT_TURNS = 30;
@@ -186,7 +186,7 @@ export function splitWords(line: string): string[] {
   return out;
 }
 
-/** What the tool's process may see: enough to start and find its own settings, nothing of Conclave's. */
+/** What the tool's process may see: enough to start and find its own settings, nothing of Ubyss's. */
 function toolEnv(extra: Record<string, string>): Record<string, string> {
   const env: Record<string, string> = {};
   const keep = ["PATH", "Path", "PATHEXT", "SYSTEMROOT", "SystemRoot", "WINDIR", "COMSPEC", "TEMP", "TMP", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "LANG", "TZ", "TERM", "XDG_CONFIG_HOME", "XDG_DATA_HOME"];
@@ -204,14 +204,14 @@ interface Run {
   taskDir?: string | null;
 }
 
-export function cliAgent(opts: CliAgentOptions = {}): ConclaveModule {
+export function cliAgent(opts: CliAgentOptions = {}): UbyssModule {
   const ownDevice = opts.ownDevice === true;
   const allowed = new Set((opts.allowed ?? []).map((a) => a.trim()).filter(Boolean));
   const mayRun = (preset: string) => ownDevice || allowed.has("*") || allowed.has(preset);
 
   return defineModule({
     manifest: {
-      id: "conclave/cli-agent",
+      id: "ubyss/cli-agent",
       version: "1.0.0",
       name: "Coding agent (command line)",
       description:
@@ -265,7 +265,7 @@ export function cliAgent(opts: CliAgentOptions = {}): ConclaveModule {
         if (!mayRun(presetName)) {
           throw new NodeCallError(
             "refused",
-            `This server does not run ${preset.name}. Its admin allows it with CONCLAVE_CLI_AGENTS, or you run it on your own computer through the Local Bridge.`,
+            `This server does not run ${preset.name}. Its admin allows it with UBYSS_CLI_AGENTS, or you run it on your own computer through the Local Bridge.`,
             false,
           );
         }
@@ -320,14 +320,14 @@ export function cliAgent(opts: CliAgentOptions = {}): ConclaveModule {
               if (input.skill && input.skill !== "task") throw new NodeCallError("invalid_request", `No skill "${input.skill}".`, false);
               const p = plan();
               const id = `cli-${++counter}-${Date.now().toString(36)}`;
-              const dir = p.workdir ? null : mkdtempSync(join(tmpdir(), "conclave-cli-"));
+              const dir = p.workdir ? null : mkdtempSync(join(tmpdir(), "ubyss-cli-"));
               const run: Run = { events: [], wake: new Set(), child: null, done: false, dir };
               runs.set(id, run);
               const task = input.data && Object.keys(input.data).length ? `${input.text}\n\nData:\n${JSON.stringify(input.data, null, 2)}` : input.text;
               // A tool that cannot read standard input gets the task in its own folder, removed with the run.
               let taskDir: string | null = null;
               if (p.preset.taskFile) {
-                taskDir = mkdtempSync(join(tmpdir(), "conclave-task-"));
+                taskDir = mkdtempSync(join(tmpdir(), "ubyss-task-"));
                 writeFileSync(join(taskDir, "TASK.md"), task, "utf8");
               }
               run.taskDir = taskDir;
@@ -341,8 +341,8 @@ export function cliAgent(opts: CliAgentOptions = {}): ConclaveModule {
                   p.workdir || dir!,
                   toolEnv({
                     ...(p.key && p.preset.keyEnv ? { [p.preset.keyEnv]: p.key } : {}),
-                    // The task's own tools and knowledge, for this run only; see GET $CONCLAVE_GATEWAY_URL/context.
-                    ...(gateway ? { CONCLAVE_GATEWAY_URL: gateway.url, CONCLAVE_GATEWAY_TOKEN: gateway.token } : {}),
+                    // The task's own tools and knowledge, for this run only; see GET $UBYSS_GATEWAY_URL/context.
+                    ...(gateway ? { UBYSS_GATEWAY_URL: gateway.url, UBYSS_GATEWAY_TOKEN: gateway.token, CONCLAVE_GATEWAY_URL: gateway.url, CONCLAVE_GATEWAY_TOKEN: gateway.token } : {}),
                   }),
                 );
               } catch (err) {

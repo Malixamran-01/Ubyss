@@ -1,7 +1,7 @@
 import type { InboxItemDto, RunSummaryDto, StepDto } from "./api";
 
 /** Events published through the outbox to every open client (SRS 7.3). */
-export type ConclaveEvent =
+export type UbyssEvent =
   | { type: "run.updated"; run: RunSummaryDto }
   | { type: "step.updated"; runId: string; step: StepDto }
   | { type: "step.delta"; runId: string; stepKey: string; text: string }
@@ -13,7 +13,7 @@ export interface EventEnvelope {
   /** Monotonic per instance; clients send their last seq on reconnect. */
   seq: number;
   topics: string[];
-  event: ConclaveEvent;
+  event: UbyssEvent;
   at: string;
 }
 

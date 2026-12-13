@@ -1,4 +1,4 @@
-import type { PermissionName, RoleName } from "@conclave/contract";
+import type { PermissionName, RoleName } from "@ubyss/contract";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "../../lib/api";
@@ -513,7 +513,7 @@ function TokensSection() {
     <div className="flex flex-wrap items-start gap-6">
       <div className="flex min-w-0 flex-[999_1_520px] flex-col gap-3">
         <p className="m-0 text-sm text-muted">
-          Tokens let scripts and outside agents call Conclave as you, limited to
+          Tokens let scripts and outside agents call Ubyss as you, limited to
           the scopes you pick. Send them as{" "}
           <code className="font-mono text-xs">Authorization: Bearer cnc_…</code>
           .

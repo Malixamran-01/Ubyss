@@ -1,18 +1,19 @@
-import { NodeCallError, type AgentSkill, type KnowledgeSource, type ModuleDto, type ModelInfo, type ToolInfo, type WorkflowInfo } from "@conclave/contract";
+import { NodeCallError, type AgentSkill, type KnowledgeSource, type ModuleDto, type ModelInfo, type ToolInfo, type WorkflowInfo } from "@ubyss/contract";
+import { currentModuleId } from "./legacy";
 import { CAUSE_HEADER, causeHeader } from "./cause";
-import type { ConclaveModule, ModuleInstance, ModuleManifest } from "@conclave/module-sdk";
+import type { UbyssModule, ModuleInstance, ModuleManifest } from "@ubyss/module-sdk";
 
 /** Installed modules. Core never refers to one by product name (MOD-001). */
 export class ModuleRegistry {
-  private readonly modules = new Map<string, ConclaveModule>();
+  private readonly modules = new Map<string, UbyssModule>();
   private readonly sources = new Map<string, ModuleDto["source"]>();
 
-  constructor(modules: ConclaveModule[] = []) {
+  constructor(modules: UbyssModule[] = []) {
     for (const m of modules) this.install(m);
   }
 
   /** Add a module. Ones the server admin added later are marked "installed" (MOD-002). */
-  install(mod: ConclaveModule, source: ModuleDto["source"] = "built-in"): void {
+  install(mod: UbyssModule, source: ModuleDto["source"] = "built-in"): void {
     this.modules.set(mod.manifest.id, mod);
     this.sources.set(mod.manifest.id, source);
   }
@@ -23,14 +24,14 @@ export class ModuleRegistry {
     this.sources.delete(id);
   }
 
-  get(id: string): ConclaveModule {
-    const mod = this.modules.get(id);
+  get(id: string): UbyssModule {
+    const mod = this.modules.get(currentModuleId(id));
     if (!mod) throw new NodeCallError("not_found", `Module "${id}" is not installed.`, false);
     return mod;
   }
 
   has(id: string): boolean {
-    return this.modules.has(id);
+    return this.modules.has(currentModuleId(id));
   }
 
   list(): ModuleDto[] {

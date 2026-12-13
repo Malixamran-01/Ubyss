@@ -298,3 +298,21 @@ export const WebhookIcon = ({ size = 16 }: P) => (
     <path d="m12 6 3.13 5.73C15.66 12.7 16.9 13 18 13a4 4 0 0 1 0 8" />
   </svg>
 );
+
+export const ListIcon = ({ size = 16 }: P) => (
+  <svg {...line(size)}>
+    <path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01" />
+  </svg>
+);
+export const PanelRightIcon = ({ size = 16 }: P) => (
+  <svg {...line(size)}>
+    <rect x="3" y="3.5" width="18" height="17" rx="2.5" />
+    <path d="M15 3.5v17" />
+  </svg>
+);
+export const RunningIcon = ({ size = 16 }: P) => (
+  <svg {...line(size)}>
+    <circle cx="12" cy="12" r="8.5" />
+    <path d="m10 8.5 5 3.5-5 3.5z" />
+  </svg>
+);

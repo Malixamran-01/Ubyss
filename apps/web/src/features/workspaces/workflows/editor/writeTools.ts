@@ -1,4 +1,4 @@
-import { edgesOf, type PolicyEffect, type PolicyRuleDto, type WorkspaceDetailDto } from "@conclave/contract";
+import { edgesOf, type PolicyEffect, type PolicyRuleDto, type WorkspaceDetailDto } from "@ubyss/contract";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { api } from "../../../../lib/api";
 import type { Draft } from "./graph";

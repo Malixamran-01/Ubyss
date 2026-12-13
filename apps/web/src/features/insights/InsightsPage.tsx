@@ -2,7 +2,7 @@ import type {
   AuditEntryDto,
   UsageInsightsDto,
   UsageSliceDto,
-} from "@conclave/contract";
+} from "@ubyss/contract";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
@@ -41,7 +41,7 @@ const SOURCE_LABEL: Record<
 > = {
   metered: {
     label: "Metered",
-    help: "counted by Conclave from the provider's token usage",
+    help: "counted by Ubyss from the provider's token usage",
     exact: true,
   },
   reported: {

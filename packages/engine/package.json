@@ -1,5 +1,5 @@
 {
-  "name": "@conclave/engine",
+  "name": "@ubyss/engine",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -8,7 +8,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@conclave/contract": "*",
-    "@conclave/db": "*"
+    "@ubyss/contract": "*",
+    "@ubyss/db": "*"
   }
 }

@@ -1,18 +1,18 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { NodeCallError, type IncomingEvent, type TriggerEventType } from "@conclave/contract";
-import { defineModule, httpError, requireString, statusForError } from "@conclave/module-sdk";
+import { NodeCallError, type IncomingEvent, type TriggerEventType } from "@ubyss/contract";
+import { defineModule, httpError, requireString, statusForError } from "@ubyss/module-sdk";
 
 /**
  * Events from GitHub that start tasks: an issue opened or labelled, a comment,
  * a pull request, a review, a push, a release, a finished workflow run.
  *
- * GitHub calls Conclave's address with each event, signed with the webhook
+ * GitHub calls Ubyss's address with each event, signed with the webhook
  * secret (X-Hub-Signature-256), and its delivery id (X-GitHub-Delivery) makes
- * its redeliveries harmless. With a token and a repository, Conclave can add
+ * its redeliveries harmless. With a token and a repository, Ubyss can add
  * the webhook to the repository itself; without them, people paste the address
  * into the repository's Settings, Webhooks.
  *
- * Events caused by the token's own account are marked as Conclave's, so a task
+ * Events caused by the token's own account are marked as Ubyss's, so a task
  * that comments on an issue never sets itself off again, and events from bots
  * are marked as bots.
  */
@@ -86,7 +86,7 @@ export function toEvent(name: string, delivery: string, payload: Json, selfLogin
       summary = `${type} in ${full}`;
   }
 
-  // The text people wrote, wherever it is, so a filter like "text contains @conclave" works for issues and comments alike.
+  // The text people wrote, wherever it is, so a filter like "text contains @ubyss" works for issues and comments alike.
   const text = str(comment.body) ?? str(review.body) ?? (name === "issues" || name === "pull_request" ? (str(issue.body) ?? str(pr.body)) : undefined);
   const data: Json = { ...payload, repository: repo, sender: { login: sender.login, type: sender.type } };
   delete data.organization;
@@ -126,7 +126,7 @@ const TYPES: { type: string; label: string; description: string; sample: () => I
     type: "issue_comment.created",
     label: "Comment on an issue or pull request",
     description: "Someone comments; filter on text to answer only mentions",
-    sample: () => sample("issue_comment", { action: "created", issue: issueSample, comment: { body: "@conclave can you find the cause?", html_url: "https://github.com/acme/site/issues/42#issuecomment-1", created_at: "2026-12-11T09:30:00Z", user: { login: "ada" } } }),
+    sample: () => sample("issue_comment", { action: "created", issue: issueSample, comment: { body: "@ubyss can you find the cause?", html_url: "https://github.com/acme/site/issues/42#issuecomment-1", created_at: "2026-12-11T09:30:00Z", user: { login: "ada" } } }),
   },
   { type: "pull_request.opened", label: "Pull request opened", description: "Someone opens a pull request", sample: () => sample("pull_request", { action: "opened", pull_request: { ...prSample, merged: false } }) },
   { type: "pull_request.closed", label: "Pull request closed or merged", description: "Filter on data.pull_request.merged for merges only", sample: () => sample("pull_request", { action: "closed", pull_request: prSample }) },
@@ -153,7 +153,7 @@ const TYPES: { type: string; label: string; description: string; sample: () => I
 
 export default defineModule({
   manifest: {
-    id: "conclave/github",
+    id: "ubyss/github",
     version: "1.0.0",
     name: "GitHub",
     description: "Events from a GitHub repository start tasks: issues, comments, pull requests, reviews, pushes, releases and workflow runs.",
@@ -165,14 +165,14 @@ export default defineModule({
         label: "Webhook secret",
         type: "secret",
         required: true,
-        help: "Any long random text. Put the same text in the webhook's Secret field on GitHub; Conclave refuses events not signed with it.",
+        help: "Any long random text. Put the same text in the webhook's Secret field on GitHub; Ubyss refuses events not signed with it.",
       },
-      { key: "repo", label: "Repository", type: "string", help: "owner/name, like acme/site. Needed only for Conclave to add the webhook itself." },
+      { key: "repo", label: "Repository", type: "string", help: "owner/name, like acme/site. Needed only for Ubyss to add the webhook itself." },
       {
         key: "token",
         label: "Token (optional)",
         type: "secret",
-        help: "A token that may manage the repository's webhooks (admin:repo_hook). With it, Conclave adds the webhook for you and knows its own account, so its own comments never start tasks.",
+        help: "A token that may manage the repository's webhooks (admin:repo_hook). With it, Ubyss adds the webhook for you and knows its own account, so its own comments never start tasks.",
       },
     ],
     permissions: { egress: ["api.github.com"], secrets: ["webhookSecret", "token"] },
@@ -186,7 +186,7 @@ export default defineModule({
 
     async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
       const t = token();
-      if (!t) throw new NodeCallError("invalid_request", "Add a token to let Conclave manage the repository's webhooks.", false);
+      if (!t) throw new NodeCallError("invalid_request", "Add a token to let Ubyss manage the repository's webhooks.", false);
       let res: Response;
       try {
         res = await ctx.fetch(`${API}${path}`, {
@@ -208,7 +208,7 @@ export default defineModule({
       return data;
     }
 
-    /** The token's own account, read once, so its actions are known as Conclave's. */
+    /** The token's own account, read once, so its actions are known as Ubyss's. */
     const me = () => (selfLogin ??= token() ? call<{ login: string }>("GET", "/user").then((u) => u.login).catch(() => null) : Promise.resolve(null));
 
     return {
@@ -259,7 +259,7 @@ export default defineModule({
       async health() {
         try {
           secret();
-          if (!token()) return { status: "working", detail: "Waiting for GitHub. Add Conclave's address as a webhook in the repository's settings, with the same secret." };
+          if (!token()) return { status: "working", detail: "Waiting for GitHub. Add Ubyss's address as a webhook in the repository's settings, with the same secret." };
           const login = await me();
           if (!login) return { status: "signed_out", detail: "GitHub did not accept the token." };
           if (repo()) await call("GET", `/repos/${repo()}`);

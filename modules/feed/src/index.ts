@@ -1,9 +1,9 @@
-import { NodeCallError, type IncomingEvent } from "@conclave/contract";
-import { defineModule, httpError, requireString, statusForError } from "@conclave/module-sdk";
+import { NodeCallError, type IncomingEvent } from "@ubyss/contract";
+import { defineModule, httpError, requireString, statusForError } from "@ubyss/module-sdk";
 
 /**
  * Events from a feed: each new item in an RSS, Atom or JSON feed can start a
- * task. Conclave reads the feed every minute; no account, key or public
+ * task. Ubyss reads the feed every minute; no account, key or public
  * address is needed. The first read only notes what is already there, so a
  * new trigger starts with the next new item, not with the feed's whole past.
  */
@@ -95,7 +95,7 @@ export function newItems(items: FeedItem[], cursor: string | null): { fresh: Fee
 
 export default defineModule({
   manifest: {
-    id: "conclave/feed",
+    id: "ubyss/feed",
     version: "1.0.0",
     name: "Feed (RSS, Atom, JSON)",
     description: "Each new item in a feed starts a task: a blog, release notes, a status page, news, a podcast. Read every minute; no account or key.",

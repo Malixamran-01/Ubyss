@@ -1,4 +1,4 @@
-import type { RunSummaryDto, TriggerSchedule, WorkspaceDto } from "@conclave/contract";
+import type { RunSummaryDto, TriggerSchedule, WorkspaceDto } from "@ubyss/contract";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { api } from "../../../lib/api";

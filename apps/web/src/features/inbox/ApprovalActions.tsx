@@ -1,4 +1,5 @@
-import type { RunDetailDto } from "@conclave/contract";
+import type { RunDetailDto } from "@ubyss/contract";
+import { MessageBar } from "../../ui/message-bar";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "../../lib/api";
@@ -102,34 +103,18 @@ export function ApprovalPanel({
       >
         Approve
       </Button>
-      <form
-        className={cx("flex gap-2", layout === "row" && "min-w-[240px] flex-1")}
-        onSubmit={(e) => {
-          e.preventDefault();
-          send();
-        }}
-      >
-        <label className="sr-only" htmlFor={`changes-${approvalId}`}>
-          Ask for changes
-        </label>
-        <input
-          id={`changes-${approvalId}`}
-          value={note}
-          onChange={(e) => setNote(e.target.value)}
-          placeholder="Ask for changes…"
-          className="h-[38px] min-w-0 flex-1 rounded-[9px] border border-line-strong bg-surface px-3 text-[13px] text-ink placeholder:text-muted"
-        />
-        {note.trim() ? (
-          <Button
-            type="submit"
-            variant="secondary"
-            disabled={decide.isPending}
-            className="!h-[38px]"
-          >
-            Send
-          </Button>
-        ) : null}
-      </form>
+      <MessageBar
+        id={`changes-${approvalId}`}
+        label="Ask for changes"
+        value={note}
+        onChange={setNote}
+        onSend={send}
+        canSend={!!note.trim()}
+        sending={decide.isPending}
+        sendLabel="Send changes"
+        placeholder="Ask for changes"
+        className={layout === "row" ? "min-w-[240px] flex-1" : undefined}
+      />
       <button
         type="button"
         disabled={decide.isPending}
@@ -142,7 +127,7 @@ export function ApprovalPanel({
           layout === "row" && "self-center",
         )}
       >
-        Reject
+        Reject…
       </button>
       <ErrorNote error={decide.error} />
     </div>

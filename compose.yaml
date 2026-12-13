@@ -1,22 +1,24 @@
-# Lite profile (PROF-003): the Conclave container plus Postgres with pgvector.
+# Lite profile (PROF-003): the Ubyss container plus Postgres with pgvector.
 #   docker compose up -d
 # then open http://localhost:8787 and enter the setup code from:
-#   docker compose logs conclave
+#   docker compose logs ubyss
 services:
-  conclave:
+  ubyss:
     build: .
-    image: conclave:lite
+    image: ubyss:lite
     restart: unless-stopped
     ports:
       - "8787:8787"
     environment:
-      CONCLAVE_DATABASE_URL: postgres://conclave:${POSTGRES_PASSWORD:-conclave}@postgres:5432/conclave
-      CONCLAVE_PUBLIC_URL: ${CONCLAVE_PUBLIC_URL:-http://localhost:8787}
+      # The database login, database and data volume keep the name they were made with, so an
+      # install from before the rename from Conclave keeps its data. They are internal only.
+      UBYSS_DATABASE_URL: postgres://conclave:${POSTGRES_PASSWORD:-conclave}@postgres:5432/conclave
+      UBYSS_PUBLIC_URL: ${UBYSS_PUBLIC_URL:-http://localhost:8787}
       # Optional sign-in providers; see README.
-      CONCLAVE_GOOGLE_CLIENT_ID: ${CONCLAVE_GOOGLE_CLIENT_ID:-}
-      CONCLAVE_GOOGLE_CLIENT_SECRET: ${CONCLAVE_GOOGLE_CLIENT_SECRET:-}
-      CONCLAVE_GITHUB_CLIENT_ID: ${CONCLAVE_GITHUB_CLIENT_ID:-}
-      CONCLAVE_GITHUB_CLIENT_SECRET: ${CONCLAVE_GITHUB_CLIENT_SECRET:-}
+      UBYSS_GOOGLE_CLIENT_ID: ${UBYSS_GOOGLE_CLIENT_ID:-}
+      UBYSS_GOOGLE_CLIENT_SECRET: ${UBYSS_GOOGLE_CLIENT_SECRET:-}
+      UBYSS_GITHUB_CLIENT_ID: ${UBYSS_GITHUB_CLIENT_ID:-}
+      UBYSS_GITHUB_CLIENT_SECRET: ${UBYSS_GITHUB_CLIENT_SECRET:-}
     volumes:
       # Holds master.key. Back it up: without it, saved connection secrets cannot be read.
       - conclave-data:/data

@@ -2,20 +2,18 @@ import type {
   InboxItemDto,
   RunSummaryDto,
   WorkspaceDto,
-} from "@conclave/contract";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useState, type ReactNode } from "react";
-import { api, cleanBrief } from "../../lib/api";
+} from "@ubyss/contract";
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { type ReactNode } from "react";
+import { api } from "../../lib/api";
 import { greeting, money, stepLabel } from "../../lib/format";
 import { markFor } from "../../shell/Sidebar";
 import {
   Button,
   Card,
   cx,
-  ErrorNote,
   SectionTitle,
-  Select,
   StatusGlyph,
 } from "../../ui";
 import { PlusIcon } from "../../ui/icons";
@@ -24,6 +22,8 @@ import { plainText } from "../../ui/Prose";
 import { railLabel, railOf, StepRail } from "../../ui/rail";
 import { useDecide } from "../inbox/ApprovalActions";
 import { useKept } from "../../lib/kept";
+import { useMe } from "../../lib/auth";
+import { NewTaskCard } from "../workspaces/tasks/NewTaskCard";
 
 function Onboarding({
   hasConnection,
@@ -93,127 +93,14 @@ function Onboarding({
   );
 }
 
+/** The same composer as in a workspace, with the workspace to start in picked under the box. */
 function StartTask({ workspaces }: { workspaces: WorkspaceDto[] }) {
-  const navigate = useNavigate();
-  const qc = useQueryClient();
   const [keptWs, setWsId] = useKept("home:workspace", workspaces[0]!.id);
   // A workspace that was deleted since falls back to the first one.
-  const wsId = workspaces.some((w) => w.id === keptWs)
-    ? keptWs
-    : workspaces[0]!.id;
-  const ws = useQuery({
-    queryKey: ["workspace", wsId],
-    queryFn: () => api.workspace(wsId),
-  });
-  const [ttId, setTtId] = useKept<string | null>(`home:workflow:${wsId}`, null);
-  const taskType =
-    ws.data?.taskTypes.find((t) => t.id === ttId) ?? ws.data?.taskTypes[0];
-  const field = taskType?.inputFields[0];
-  const [text, setText, clearText] = useKept(`home:brief:${wsId}`, "");
-  const [debounced, setDebounced] = useState("");
-  useEffect(() => {
-    const t = setTimeout(() => setDebounced(text), 400);
-    return () => clearTimeout(t);
-  }, [text]);
-  const brief = field ? cleanBrief({ [field.key]: debounced }) : {};
-  const estimate = useQuery({
-    queryKey: ["estimate", wsId, taskType?.id, brief],
-    queryFn: () => api.estimate(wsId, taskType!.id, brief),
-    enabled: !!taskType,
-  });
-  const start = useMutation({
-    mutationFn: () =>
-      api.startTask(wsId, taskType!.id, cleanBrief({ [field!.key]: text })),
-    onSuccess: (run) => {
-      qc.setQueryData(["task", run.id], run);
-      clearText();
-      void navigate({ to: `/workspaces/${wsId}/tasks/${run.id}` });
-    },
-  });
-
-  return (
-    <Card
-      as="section"
-      aria-label="Start a task"
-      className="flex flex-col gap-3 rounded-2xl p-[18px]"
-    >
-      <div className="flex flex-wrap items-center gap-2.5">
-        <label htmlFor="home-ws" className="text-[13px] text-muted">
-          In
-        </label>
-        <Select
-          id="home-ws"
-          value={wsId}
-          onChange={(e) => {
-            setWsId(e.target.value);
-            setTtId(null);
-          }}
-          className="text-sm"
-        >
-          {workspaces.map((w) => (
-            <option key={w.id} value={w.id}>
-              {w.name}
-            </option>
-          ))}
-        </Select>
-        <label htmlFor="home-tt" className="text-[13px] text-muted">
-          make a
-        </label>
-        <Select
-          id="home-tt"
-          value={taskType?.id ?? ""}
-          onChange={(e) => setTtId(e.target.value)}
-          className="text-sm"
-        >
-          {ws.data?.taskTypes.map((t) => (
-            <option key={t.id} value={t.id}>
-              {t.name.toLowerCase()}
-            </option>
-          ))}
-        </Select>
-      </div>
-      <label htmlFor="home-brief" className="sr-only">
-        {field?.label ?? "Brief"}
-      </label>
-      <textarea
-        id="home-brief"
-        rows={2}
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        placeholder={
-          field?.placeholder
-            ? `${field.placeholder}`
-            : "Describe what you want…"
-        }
-        className="resize-none border-0 bg-transparent px-0.5 py-1 text-base leading-normal text-ink outline-none placeholder:text-muted"
-      />
-      <ErrorNote error={start.error} />
-      <div className="flex flex-wrap items-center gap-2.5">
-        {taskType && taskType.inputFields.length > 1 ? (
-          <Link to={`/workspaces/${wsId}`} className="text-[13px] text-muted">
-            More fields in the workspace
-          </Link>
-        ) : null}
-        <span className="flex-1" />
-        <span className="text-[13px] text-muted">
-          {estimate.data
-            ? `Estimated ${money(estimate.data.medianUsd)}–${money(estimate.data.p90Usd)}`
-            : "Estimating…"}
-          {estimate.data?.medianSeconds
-            ? ` · about ${Math.max(1, Math.round(estimate.data.medianSeconds / 60))} min`
-            : ""}
-        </span>
-        <Button
-          variant="primary"
-          size="lg"
-          disabled={!text.trim() || !taskType || start.isPending}
-          onClick={() => start.mutate()}
-        >
-          {start.isPending ? "Starting…" : "Start task"}
-        </Button>
-      </div>
-    </Card>
-  );
+  const wsId = workspaces.some((w) => w.id === keptWs) ? keptWs : workspaces[0]!.id;
+  const ws = useQuery({ queryKey: ["workspace", wsId], queryFn: () => api.workspace(wsId) });
+  if (!ws.data) return <div className="h-[92px]" aria-hidden />;
+  return <NewTaskCard ws={ws.data} docked={false} workspaces={workspaces} onWorkspace={setWsId} />;
 }
 
 const NEEDS_MARK: Record<
@@ -356,6 +243,7 @@ function Figure({
 }
 
 export function HomePage() {
+  const me = useMe();
   const connections = useQuery({
     queryKey: ["connections"],
     queryFn: api.connections,
@@ -381,12 +269,14 @@ export function HomePage() {
   const budget = wsList.reduce((n, w) => n + w.budgetMonthUsd, 0);
   const hasConnection = (connections.data?.length ?? 0) > 0;
   const loaded = connections.isSuccess && workspaces.isSuccess;
+  // The first word of the name, unless the name is only an email address.
+  const firstName = me.user.name.includes("@") ? "" : (me.user.name.trim().split(/\s+/)[0] ?? "");
 
   return (
     <main className="flex flex-col gap-6 px-4 py-5 md:px-10 md:py-8">
       <header className="flex flex-col gap-1.5">
         <h1 className="m-0 text-[28px] font-medium tracking-[-0.02em]">
-          {greeting()}
+          {firstName ? `${greeting()}, ${firstName}` : greeting()}
         </h1>
       </header>
 

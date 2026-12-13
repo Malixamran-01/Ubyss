@@ -5,13 +5,13 @@ import {
   type AgentSkill,
   type CallContext,
   type ErrorCode,
-} from "@conclave/contract";
+} from "@ubyss/contract";
 import {
   defineModule,
   httpError,
   requireString,
   statusForError,
-} from "@conclave/module-sdk";
+} from "@ubyss/module-sdk";
 
 /**
  * Protocol dock for Agent2Agent (A2A): any agent that publishes an Agent Card
@@ -167,7 +167,7 @@ function rpcError(error: { code?: number; message?: string }): NodeCallError {
 
 export default defineModule({
   manifest: {
-    id: "conclave/a2a",
+    id: "ubyss/a2a",
     version: "1.0.0",
     name: "A2A agent",
     description:
@@ -559,7 +559,7 @@ export default defineModule({
               traceparent: call.call.trace.traceparent,
               // The task's own tools and knowledge, for this run only.
               ...(call.call.gateway
-                ? { conclaveGateway: call.call.gateway }
+                ? { ubyssGateway: call.call.gateway }
                 : {}),
             };
             const { task, direct } = await send(

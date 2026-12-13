@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { loadInstalledModules } from "./modules";
 
-const root = mkdtempSync(join(tmpdir(), "conclave-modules-"));
+const root = mkdtempSync(join(tmpdir(), "ubyss-modules-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 const source = (id: string) => `
@@ -42,10 +42,10 @@ describe("installed modules", () => {
     writeFileSync(join(dir, "1-bad-manifest.mjs"), source("Not An Id"));
     writeFileSync(join(dir, "2-no-create.mjs"), `export default { manifest: {} };`);
     writeFileSync(join(dir, "3-throws.mjs"), `throw new Error("boom");`);
-    writeFileSync(join(dir, "4-clash.mjs"), source("conclave/mcp"));
+    writeFileSync(join(dir, "4-clash.mjs"), source("ubyss/mcp"));
     writeFileSync(join(dir, "5-good.mjs"), source("acme/good"));
 
-    const { modules, problems } = await loadInstalledModules({ dir, taken: ["conclave/mcp"], specs: ["./missing.mjs"], cwd: dir });
+    const { modules, problems } = await loadInstalledModules({ dir, taken: ["ubyss/mcp"], specs: ["./missing.mjs"], cwd: dir });
     expect(modules.map((m) => m.module.manifest.id)).toEqual(["acme/good"]);
     expect(problems.map((p) => p.reason)).toEqual([
       "no such file, or the folder has no entry file.",

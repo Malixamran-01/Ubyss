@@ -1,4 +1,4 @@
-import type { PluginCategory, PluginDto, PluginFieldDto, PluginPageDto } from "@conclave/contract";
+import type { PluginCategory, PluginDto, PluginFieldDto, PluginPageDto } from "@ubyss/contract";
 import { githubLogo, iconLogo, siteLogo } from "./logos";
 
 /**
@@ -164,7 +164,7 @@ export function fromRegistry(server: RegistryServer): PluginDto | null {
     publisher,
     source: "directory",
     kind: "mcp",
-    moduleId: "conclave/mcp",
+    moduleId: "ubyss/mcp",
     values,
     fields,
     auth: headers.length ? "key" : "none",

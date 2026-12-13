@@ -1,5 +1,5 @@
-import { newId, PLUGIN_CATEGORIES, type CustomPluginInput, type PluginCategory, type PluginDto, type PluginPageDto } from "@conclave/contract";
-import { json, type Db } from "@conclave/db";
+import { newId, PLUGIN_CATEGORIES, type CustomPluginInput, type PluginCategory, type PluginDto, type PluginPageDto } from "@ubyss/contract";
+import { json, type Db } from "@ubyss/db";
 import { audit } from "../connections";
 import { invalid, notFound, type Actor } from "../errors";
 import { McpDirectory } from "./directory";
@@ -103,7 +103,7 @@ export class Plugins {
             publisher: host,
             source: "custom",
             kind: "mcp",
-            moduleId: "conclave/mcp",
+            moduleId: "ubyss/mcp",
             values: { url: input.url, auth: input.auth === "key" ? "token" : input.auth },
             fields: input.auth === "key" ? [{ key: "token", label: "Access token", type: "secret", required: true }] : [],
             auth: input.auth,
@@ -119,7 +119,7 @@ export class Plugins {
             publisher: host,
             source: "custom",
             kind: "api",
-            moduleId: "conclave/http-api",
+            moduleId: "ubyss/http-api",
             values: {
               baseUrl: input.url,
               authType: input.auth === "none" ? "none" : (input.authType ?? "bearer"),

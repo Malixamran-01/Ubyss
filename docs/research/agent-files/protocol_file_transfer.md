@@ -1,6 +1,6 @@
 # Protocol-level file transfer for AI agents and tools
 
-Scope: how A2A, MCP, OpenAI, and Anthropic represent and move files, plus generic large-transfer patterns (chunking, resumable uploads, hashing, backpressure) relevant to Conclave's WebSocket Local Bridge and step-to-step workflow data. Researched 2026-12-11.
+Scope: how A2A, MCP, OpenAI, and Anthropic represent and move files, plus generic large-transfer patterns (chunking, resumable uploads, hashing, backpressure) relevant to Ubyss's WebSocket Local Bridge and step-to-step workflow data. Researched 2026-12-11.
 
 Source note: claims marked "(fetched)" were read from the page during this research; RFC-level facts marked "(standard, not re-fetched)" are well-established spec facts cited to the RFC but not re-read in this session.
 
@@ -23,9 +23,9 @@ A2A v1.0.0 (current) collapses v0.3's TextPart/FilePart/DataPart into one flat `
 - v0.3.0 `TaskArtifactUpdateEvent`: `append` = "If true, the content of this artifact should be appended to a previously sent artifact with the same ID"; `lastChunk` = "If true, this is the final chunk of the artifact"; spec example sends `lastChunk:false` for intermediate chunks — [A2A spec v0.3.0](https://a2a-protocol.org/v0.3.0/specification/) (fetched)
 
 ### Inferences
-- A2A v1.0's flat Part (`raw | url`, `filename`, `mediaType`) is a clean model for Conclave's step-to-step file references: a step output is an Artifact; small files inline, anything sizeable by `url` (Conclave-internal blob URL).
-- `append`/`lastChunk` is an existing precedent for chunked artifact streaming, but A2A defines no chunk ordering index, offset, hash or total size; Conclave would have to add those (e.g. in `metadata`) to get integrity and resumability.
-- A2A has no integrity field (no hash) and no size field on Part; Conclave should add `size` and `sha256` itself.
+- A2A v1.0's flat Part (`raw | url`, `filename`, `mediaType`) is a clean model for Ubyss's step-to-step file references: a step output is an Artifact; small files inline, anything sizeable by `url` (Ubyss-internal blob URL).
+- `append`/`lastChunk` is an existing precedent for chunked artifact streaming, but A2A defines no chunk ordering index, offset, hash or total size; Ubyss would have to add those (e.g. in `metadata`) to get integrity and resumability.
+- A2A has no integrity field (no hash) and no size field on Part; Ubyss should add `size` and `sha256` itself.
 
 ### Gaps
 - No official numeric guidance on "small" vs "large" for inline bytes in either version.
@@ -52,7 +52,7 @@ MCP represents files as Resources (URI + optional `mimeType`, `size`), read via 
 ### Inferences
 - MCP's practical file pattern for large data is "return a `resource_link`, let the client fetch/read it", not inline blobs; an inline blob must fit in one JSON-RPC message.
 - Because 2026-07-28 removed stream resumability, MCP gives no help with resuming a large transfer; any resumable byte transfer must live outside the JSON-RPC envelope.
-- MCP's `size` + `mimeType` + `uri` triple, plus `text|blob`, is a good minimal descriptor for Conclave; it lacks a hash.
+- MCP's `size` + `mimeType` + `uri` triple, plus `text|blob`, is a good minimal descriptor for Ubyss; it lacks a hash.
 
 ### Gaps
 - No MCP size limit or chunking proposal (SEP) was found; a search for one returned nothing relevant. Treat as "none exists in the spec as of 2026-07-28", unverified for open SEPs.
@@ -76,8 +76,8 @@ OpenAI separates durable Files (512 MB each, multipart Uploads up to 8 GB in 64 
 - Upload Parts: each Part at most 64 MB; Parts may be added in parallel; order chosen at completion — [OpenAI Upload parts](https://developers.openai.com/api/reference/resources/uploads/subresources/parts/methods/create) (fetched)
 
 ### Inferences
-- OpenAI's Uploads API is a direct precedent for Conclave chunking: declare total `bytes` up front, upload parts (<=64 MB) in parallel, then "complete" with an ordered part list.
-- The container-expiry rule means a Conclave adapter for OpenAI must eagerly copy generated files into Conclave storage as soon as citations arrive.
+- OpenAI's Uploads API is a direct precedent for Ubyss chunking: declare total `bytes` up front, upload parts (<=64 MB) in parallel, then "complete" with an ordered part list.
+- The container-expiry rule means a Ubyss adapter for OpenAI must eagerly copy generated files into Ubyss storage as soon as citations arrive.
 
 ### Gaps
 - Did not confirm whether Complete Upload accepts an MD5 checksum (commonly reported; not verified this session).
@@ -105,8 +105,8 @@ Anthropic's Files API is now stable (no beta header needed; `files-api-2025-04-1
 - Container: Python 3.11, Linux x86_64, 5 GiB RAM, 5 GiB workspace disk, 1 CPU; response has top-level `container {id, expires_at}`; reuse by passing `container` id; containers expire 30 days after creation, checkpointed after ~5 min idle and restorable within the window — [Anthropic code execution tool](https://platform.claude.com/docs/en/agents-and-tools/tool-use/code-execution-tool) (fetched)
 
 ### Inferences
-- Anthropic's `$OUTPUT_DIR` convention (a per-call output directory whose top-level files are auto-captured and returned as IDs) is a strong pattern for Conclave's local agents: the bridge watches a designated output folder per step and uploads those files, returning references.
-- The "never accept file IDs from untrusted sources" warning applies to Conclave too: file references flowing from a user's machine should be server-minted and tenant-scoped.
+- Anthropic's `$OUTPUT_DIR` convention (a per-call output directory whose top-level files are auto-captured and returned as IDs) is a strong pattern for Ubyss's local agents: the bridge watches a designated output folder per step and uploads those files, returning references.
+- The "never accept file IDs from untrusted sources" warning applies to Ubyss too: file references flowing from a user's machine should be server-minted and tenant-scoped.
 
 ### Gaps
 - Claude Agent SDK file handling (local filesystem tools) not researched in this pass.
@@ -125,10 +125,10 @@ Base64 inside JSON costs ~33% plus JSON escaping and forces whole-message buffer
 - tus extensions: creation (`POST` with `Upload-Length` or `Upload-Defer-Length`, `413` if too large, `Upload-Metadata`), creation-with-upload, expiration (`Upload-Expires`), checksum (`Upload-Checksum: <algo> <base64 digest>`, SHA-1 required, `460 Checksum Mismatch`), termination (`DELETE`), concatenation (`Upload-Concat` for parallel partial uploads); discovery via `OPTIONS` (`Tus-Extension`, `Tus-Max-Size`) — [tus protocol](https://tus.io/protocols/resumable-upload) (fetched)
 - OpenAI's Uploads API is a production instance of create -> parallel parts (<=64 MB) -> complete — [OpenAI Upload parts](https://developers.openai.com/api/reference/resources/uploads/subresources/parts/methods/create) (fetched)
 - MCP 2026-07-28 removed stream resumability; broken streams lose in-flight requests — [MCP 2026-07-28 changelog](https://modelcontextprotocol.io/specification/2026-07-28/changelog) (fetched)
-- Conclave codebase observation: the bridge verifies an Ed25519 signature over `bridgeCallMessage(id, deviceId, target, method, ts, params)` for each call (`apps/bridge/src/index.ts` line ~241), and uses `new WebSocket(url)` without a configured `maxPayload` (line ~230) — local file `D:\Projects\Linc\apps\bridge\src\index.ts` (read via grep)
+- Ubyss codebase observation: the bridge verifies an Ed25519 signature over `bridgeCallMessage(id, deviceId, target, method, ts, params)` for each call (`apps/bridge/src/index.ts` line ~241), and uses `new WebSocket(url)` without a configured `maxPayload` (line ~230) — local file `D:\Projects\Linc\apps\bridge\src\index.ts` (read via grep)
 
 ### Inferences
-- Because Conclave signs every bridge call over its full `params`, inlining base64 file content into params means hashing/signing megabytes per call; signing a small descriptor containing a `sha256` of the bytes, then moving bytes separately, keeps the signature cheap and still binds the content.
+- Because Ubyss signs every bridge call over its full `params`, inlining base64 file content into params means hashing/signing megabytes per call; signing a small descriptor containing a `sha256` of the bytes, then moving bytes separately, keeps the signature cheap and still binds the content.
 - Suggested shape (synthesis, not from any one source): `{uri, filename, mediaType, size, sha256}` descriptor (borrowing A2A v1.0 `filename`/`mediaType`, MCP `uri`/`size`); inline only below a small threshold (e.g. tens to hundreds of KB); above it, chunked binary WebSocket frames tagged with `{transferId, offset}` or an HTTP tus-like endpoint on the server, with resume by querying the committed offset, and a final whole-file sha256 check.
 - Backpressure on `ws`: check `bufferedAmount` against a high-water mark and wait for `send` callbacks before sending more chunks; chunk sizes well under `maxPayload`.
 - Practical size ceilings to design against: Anthropic 500 MB/file, OpenAI 512 MB/file (8 GB via Uploads), Anthropic container disk 5 GiB, `ws` 100 MiB per message by default.

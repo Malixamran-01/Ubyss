@@ -295,7 +295,7 @@ export interface KnowledgeSearchResult {
 /**
  * Knowledge port (SRS 4.11): find the passages that answer a query, in a
  * store that already exists. How the store was filled (chunking, embeddings,
- * indexing) is the module's business and never Conclave's.
+ * indexing) is the module's business and never Ubyss's.
  */
 export interface KnowledgePortV1 {
   listSources(): Promise<KnowledgeSource[]>;
@@ -311,13 +311,13 @@ export interface ChannelButton {
   style?: "primary" | "danger";
 }
 
-/** A message Conclave sends into a chat or an inbox. */
+/** A message Ubyss sends into a chat or an inbox. */
 export interface OutgoingMessage {
   /** The first line, bold where the channel can. */
   title: string;
   /** The body, plain text. Channels may shorten it to fit. */
   text: string;
-  /** Where to read the whole thing, usually the task in Conclave. */
+  /** Where to read the whole thing, usually the task in Ubyss. */
   link?: { label: string; url: string };
   files?: { name: string; url: string; mimeType: string }[];
   buttons?: ChannelButton[];
@@ -356,7 +356,7 @@ export type ChannelEvent =
       messageId?: string;
       /** The thread it is in, so an answer can go there too. */
       thread?: string;
-      /** The id of the message it answers (a reply, or a message in a thread Conclave started). */
+      /** The id of the message it answers (a reply, or a message in a thread Ubyss started). */
       replyTo?: string;
       /** The reply key of the message it answers, when the channel carries one (email). */
       replyKey?: string;
@@ -395,14 +395,14 @@ export interface ChannelAddress {
 }
 
 /**
- * Channel port (SRS 4.11): chat apps and email. Conclave sends results and
+ * Channel port (SRS 4.11): chat apps and email. Ubyss sends results and
  * approvals out, and reads messages and button presses back in, through a
  * webhook address or by asking the channel for what is new.
  */
 export interface ChannelPortV1 {
-  /** How messages arrive: the channel calls Conclave's address, or Conclave asks it every few seconds. */
+  /** How messages arrive: the channel calls Ubyss's address, or Ubyss asks it every few seconds. */
   receiveMode: "webhook" | "poll";
-  /** Senders are email addresses: Conclave matches them to its members by email instead of a linking code. */
+  /** Senders are email addresses: Ubyss matches them to its members by email instead of a linking code. */
   identifiesByEmail?: boolean;
   send(address: string, message: OutgoingMessage, ctx?: { signal?: AbortSignal }): Promise<SentMessage>;
   /** Check and read a webhook request. Throws an auth error when its signature is wrong. */
@@ -448,7 +448,7 @@ export interface IncomingEvent {
   time?: string;
   /** Where to see it in the other system. */
   link?: string;
-  /** Who caused it. `self` marks Conclave's own actions (its token or bot), which never start tasks, so a task cannot set itself off. */
+  /** Who caused it. `self` marks Ubyss's own actions (its token or bot), which never start tasks, so a task cannot set itself off. */
   actor?: { id: string; name?: string; bot?: boolean; self?: boolean };
   /** The event's own fields, read by filters and by {{event.data.field}} in the brief. */
   data: unknown;
@@ -461,7 +461,7 @@ export interface TriggerReceipt {
 }
 
 export interface TriggerPortV1 {
-  /** The other system calls Conclave's address, or Conclave asks it every minute. */
+  /** The other system calls Ubyss's address, or Ubyss asks it every minute. */
   receiveMode: "webhook" | "poll";
   /** The kinds of event it can send, each with a sample. */
   eventTypes(): TriggerEventType[];
@@ -473,7 +473,7 @@ export interface TriggerPortV1 {
    * everything the other system ever had.
    */
   poll?(cursor: string | null, ctx?: { signal?: AbortSignal }): Promise<{ events: IncomingEvent[]; cursor: string | null }>;
-  /** Point the other system at Conclave's address. Must be safe to call again. Returns what it did, for people to read. */
+  /** Point the other system at Ubyss's address. Must be safe to call again. Returns what it did, for people to read. */
   register?(hookUrl: string): Promise<string>;
   /** Stop the other system calling, when the last trigger on this connection is deleted. */
   unregister?(hookUrl: string): Promise<void>;

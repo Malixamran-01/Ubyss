@@ -8,7 +8,7 @@ import {
   type Step,
   type StepKind,
   type ToolInfo,
-} from "@conclave/contract";
+} from "@ubyss/contract";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -601,6 +601,7 @@ export function WorkflowEditor() {
 
   return (
     <main
+      data-scroll-lock-allow={full ? "" : undefined}
       className={
         full
           ? "fixed inset-0 z-40 flex flex-col overflow-y-auto overscroll-contain bg-bg lg:overflow-hidden"

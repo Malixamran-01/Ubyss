@@ -1,5 +1,5 @@
-import type { Queryable } from "@conclave/db";
-import { ConclaveError, notFound, type Actor } from "./errors";
+import type { Queryable } from "@ubyss/db";
+import { UbyssError, notFound, type Actor } from "./errors";
 
 /**
  * Roles and permissions (ACC-004, ACC-005). Every API call is checked against
@@ -100,7 +100,7 @@ export class Access {
   }
 }
 
-export function forbidden(perm: Permission): ConclaveError {
+export function forbidden(perm: Permission): UbyssError {
   const what: Record<Permission, string> = {
     "workspace:read": "see this workspace",
     "task:run": "run or cancel tasks here",
@@ -111,5 +111,5 @@ export function forbidden(perm: Permission): ConclaveError {
     "member:manage": "manage members",
     "org:manage": "change this organisation",
   };
-  return new ConclaveError(403, "Not allowed", `Your role cannot ${what[perm]}.`);
+  return new UbyssError(403, "Not allowed", `Your role cannot ${what[perm]}.`);
 }

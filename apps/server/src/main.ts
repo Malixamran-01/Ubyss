@@ -1,28 +1,29 @@
-import { createConclave, remoteSigningKey, smtpMailer } from "@conclave/core";
-import { createDb } from "@conclave/db";
-import a2a from "@conclave/module-a2a";
-import anthropic from "@conclave/module-anthropic";
-import { cliAgent } from "@conclave/module-cli-agent";
-import ollama from "@conclave/module-ollama";
-import chatgptPlan from "@conclave/module-chatgpt-plan";
-import { LocalModels, localModels } from "@conclave/module-local-models";
-import mcp from "@conclave/module-mcp";
-import httpApi from "@conclave/module-http-api";
-import mockModel from "@conclave/module-mock-model";
-import n8n from "@conclave/module-n8n";
-import { notesModule } from "@conclave/module-notes";
-import searchEndpoint from "@conclave/module-search-endpoint";
-import slack from "@conclave/module-slack";
-import telegram from "@conclave/module-telegram";
-import github from "@conclave/module-github";
-import feed from "@conclave/module-feed";
-import signedWebhook from "@conclave/module-signed-webhook";
-import email from "@conclave/module-email";
-import openaiCompatible from "@conclave/module-openai-compatible";
-import { remoteDock } from "@conclave/module-remote-dock";
-import { ed25519Signer } from "@conclave/module-sdk";
-import { sidecarDock } from "@conclave/module-sidecar-dock";
-import webhookWorkflow from "@conclave/module-webhook-workflow";
+import "./legacy-env";
+import { createUbyss, remoteSigningKey, smtpMailer } from "@ubyss/core";
+import { createDb } from "@ubyss/db";
+import a2a from "@ubyss/module-a2a";
+import anthropic from "@ubyss/module-anthropic";
+import { cliAgent } from "@ubyss/module-cli-agent";
+import ollama from "@ubyss/module-ollama";
+import chatgptPlan from "@ubyss/module-chatgpt-plan";
+import { LocalModels, localModels } from "@ubyss/module-local-models";
+import mcp from "@ubyss/module-mcp";
+import httpApi from "@ubyss/module-http-api";
+import mockModel from "@ubyss/module-mock-model";
+import n8n from "@ubyss/module-n8n";
+import { notesModule } from "@ubyss/module-notes";
+import searchEndpoint from "@ubyss/module-search-endpoint";
+import slack from "@ubyss/module-slack";
+import telegram from "@ubyss/module-telegram";
+import github from "@ubyss/module-github";
+import feed from "@ubyss/module-feed";
+import signedWebhook from "@ubyss/module-signed-webhook";
+import email from "@ubyss/module-email";
+import openaiCompatible from "@ubyss/module-openai-compatible";
+import { remoteDock } from "@ubyss/module-remote-dock";
+import { ed25519Signer } from "@ubyss/module-sdk";
+import { sidecarDock } from "@ubyss/module-sidecar-dock";
+import webhookWorkflow from "@ubyss/module-webhook-workflow";
 import { buildApp } from "./app";
 import { BridgeHub, bridgeDock } from "./bridge";
 import { IdentityProviders } from "./auth/oidc";
@@ -56,7 +57,7 @@ const bridge = new BridgeHub();
 const remoteSigner = ed25519Signer(remoteSigningKey(config.masterKey));
 // One engine for every Local models connection; the native library loads on first use.
 const local = new LocalModels({ modelsDir: config.modelsDir, enabled: config.localModels, quotaBytes: config.modelsQuotaBytes, concurrency: config.localConcurrency });
-const conclave = await createConclave({
+const ubyss = await createUbyss({
   db,
   modules: [anthropic, openaiCompatible, chatgptPlan, ollama, localModels(local), mcp, httpApi, mockModel, cliAgent({ allowed: config.cliAgents }), a2a, n8n, notesModule({ baseDir: config.knowledgeDir }), searchEndpoint, webhookWorkflow, slack, telegram, email, github, feed, signedWebhook, remoteDock({ signer: remoteSigner }), sidecarDock({ allowed: config.sidecars }), bridgeDock(bridge)],
   orchestrator: { publicUrl: config.publicUrl },
@@ -64,7 +65,7 @@ const conclave = await createConclave({
   masterKey: config.masterKey,
   signupDomains: config.signupDomains,
   ...(config.otlp ? { otel: config.otlp } : {}),
-  webauthn: { rpId: new URL(config.publicUrl).hostname, rpName: "Conclave", origins: config.webauthnOrigins },
+  webauthn: { rpId: new URL(config.publicUrl).hostname, rpName: "Ubyss", origins: config.webauthnOrigins },
   notifications: {
     publicUrl: config.publicUrl,
     ...(config.smtp ? { mailer: smtpMailer(config.smtp.url, config.smtp.from) } : {}),
@@ -72,21 +73,21 @@ const conclave = await createConclave({
     ...(config.pushHosts ? { pushHosts: config.pushHosts } : {}),
   },
 });
-// Modules the server admin added (MOD-002): no change to Conclave, and a broken one is skipped, not fatal.
-const installed = await loadInstalledModules({ dir: config.modulesDir, specs: config.moduleSpecs, taken: conclave.registry.list().map((m) => m.id) });
-for (const { module } of installed.modules) conclave.registry.install(module, "installed");
+// Modules the server admin added (MOD-002): no change to Ubyss, and a broken one is skipped, not fatal.
+const installed = await loadInstalledModules({ dir: config.modulesDir, specs: config.moduleSpecs, taken: ubyss.registry.list().map((m) => m.id) });
+for (const { module } of installed.modules) ubyss.registry.install(module, "installed");
 // Modules owners installed from the app run in their own processes, never inside the server.
-const uploads = new ModuleUploads(conclave, resolve(config.modulesDir, "uploaded"), config.moduleUploads);
+const uploads = new ModuleUploads(ubyss, resolve(config.modulesDir, "uploaded"), config.moduleUploads);
 const restored = await uploads.loadAll();
-await conclave.bootstrapOwner();
-conclave.startBackground();
+await ubyss.bootstrapOwner();
+ubyss.startBackground();
 
 // SAML (ACC-001): a broken setup stops the server with the reason, rather than a sign-in button that fails.
 const samlSettings = await samlFromEnv(process.env, config.publicUrl);
 const saml = samlSettings ? new SamlSignIn(samlSettings) : null;
 
 const app = await buildApp({
-  conclave,
+  ubyss,
   providers: new IdentityProviders(config.providers, config.publicUrl),
   saml,
   publicUrl: config.publicUrl,
@@ -99,8 +100,8 @@ const app = await buildApp({
 });
 await app.listen({ host: config.host, port: config.port });
 
-console.log(`Conclave is running on ${config.publicUrl} (listening on ${config.host}:${config.port}, database: ${db.kind})`);
-if (await conclave.accounts.setupRequired()) {
+console.log(`Ubyss is running on ${config.publicUrl} (listening on ${config.host}:${config.port}, database: ${db.kind})`);
+if (await ubyss.accounts.setupRequired()) {
   console.log(`First run: open ${config.publicUrl} to create the owner account.`);
   if (config.setupCode) console.log(`Setup code: ${config.setupCode}  (needed because this server listens beyond localhost)`);
 }
@@ -110,7 +111,7 @@ if (saml) {
   for (const c of saml.summary().certificates) if (c.daysLeft < 30) console.warn(`SAML: the identity provider's certificate expires in ${c.daysLeft} days (${c.expiresAt}).`);
 }
 for (const { module, from } of installed.modules) console.log(`Installed module ${module.manifest.id}@${module.manifest.version} (${module.manifest.ports.join(", ")}) from ${from}`);
-if (config.moduleUploads) console.log(`Owners may install modules from the app (CONCLAVE_MODULE_UPLOADS). ${restored.loaded.length} restored.`);
+if (config.moduleUploads) console.log(`Owners may install modules from the app (UBYSS_MODULE_UPLOADS). ${restored.loaded.length} restored.`);
 for (const p of restored.problems) console.warn(`Uploaded module not loaded: ${p.file}: ${p.reason}`);
 for (const p of installed.problems) console.warn(`Module not installed: ${p.from}: ${p.reason}`);
 if (config.otlp) console.log(`Finished traces are sent to ${config.otlp.endpoint} (OpenTelemetry).`);
@@ -125,7 +126,7 @@ const shutdown = async () => {
   setTimeout(() => process.exit(0), 5_000).unref();
   await app.close();
   await local.close();
-  await conclave.stop();
+  await ubyss.stop();
   await db.close();
   process.exit(0);
 };

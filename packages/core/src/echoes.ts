@@ -1,12 +1,12 @@
 import { createHash } from "node:crypto";
-import { newId } from "@conclave/contract";
-import { json, type Queryable } from "@conclave/db";
+import { newId } from "@ubyss/contract";
+import { json, type Queryable } from "@ubyss/db";
 import { hamming, NEAR_BITS, normalizeText, simhash } from "./repeats";
 
 /**
- * The write journal. Most outside apps strip Conclave's cause header: a task
+ * The write journal. Most outside apps strip Ubyss's cause header: a task
  * comments on a GitHub issue through a tool, GitHub sends the comment back as
- * an event, and nothing in that event says Conclave wrote it. So before a
+ * an event, and nothing in that event says Ubyss wrote it. So before a
  * task writes anywhere (a tool marked as a write, an outside workflow, a chat
  * message), the text it sends is noted here for a day. When an event arrives
  * without a cause, its text is compared with what tasks wrote in the last

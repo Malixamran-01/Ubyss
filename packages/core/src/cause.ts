@@ -3,14 +3,14 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 
 /**
  * Which task caused a call. While a task moves forward, every request a
- * module sends to this Conclave's own address (a workflow step that posts to
+ * module sends to this Ubyss's own address (a workflow step that posts to
  * one of its own webhook triggers, say) carries a signed header naming the
  * task. When that request arrives as an event, the trigger knows the chain
  * it would extend: it refuses to start a task the same trigger already
  * started further up, and stops chains past a few hops. Requests to other
  * hosts never carry it, so task ids do not leave the server.
  */
-export const CAUSE_HEADER = "x-conclave-cause";
+export const CAUSE_HEADER = "x-ubyss-cause";
 /** Triggers in a row that tasks may set off before the next is stopped. */
 export const MAX_CHAIN = 3;
 

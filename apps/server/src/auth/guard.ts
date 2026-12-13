@@ -1,4 +1,4 @@
-import { ConclaveError, type Conclave, type Permission, type Principal } from "@conclave/core";
+import { UbyssError, type Ubyss, type Permission, type Principal } from "@ubyss/core";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 
 /**
@@ -12,7 +12,7 @@ export type Guard =
       /** Permission the caller needs. Omit for routes about the caller's own account. */
       perm?: Permission;
       /** For workspace-scoped permissions: which workspace the request is about. */
-      workspace?: (req: FastifyRequest, conclave: Conclave, p: Principal) => Promise<string | undefined> | string | undefined;
+      workspace?: (req: FastifyRequest, ubyss: Ubyss, p: Principal) => Promise<string | undefined> | string | undefined;
     };
 
 declare module "fastify" {
@@ -25,13 +25,15 @@ declare module "fastify" {
   }
 }
 
-export const SESSION_COOKIE = "conclave_session";
+export const SESSION_COOKIE = "ubyss_session";
+/** The cookie set before the rename from Conclave; still read so sign-ins carry over. */
+export const LEGACY_SESSION_COOKIE = "conclave_session";
 /** State-changing browser requests must carry this header; cross-site forms cannot set it (SEC-001). */
 export const CSRF_HEADER = "x-requested-with";
 
 export const param = (name: string) => (req: FastifyRequest) => (req.params as Record<string, string>)[name];
 
-export function registerGuard(app: FastifyInstance, conclave: Conclave) {
+export function registerGuard(app: FastifyInstance, ubyss: Ubyss) {
   app.decorateRequest("principal", null);
   app.decorateRequest("sessionToken", null);
 
@@ -39,31 +41,31 @@ export function registerGuard(app: FastifyInstance, conclave: Conclave) {
     if (!req.url.startsWith("/v1/")) return;
     const header = req.headers.authorization;
     if (header?.startsWith("Bearer ")) {
-      req.principal = await conclave.accounts.fromToken(header.slice(7).trim());
+      req.principal = await ubyss.accounts.fromToken(header.slice(7).trim());
       return;
     }
-    const cookie = req.cookies?.[SESSION_COOKIE];
+    const cookie = req.cookies?.[SESSION_COOKIE] ?? req.cookies?.[LEGACY_SESSION_COOKIE];
     if (cookie) {
       req.sessionToken = cookie;
-      req.principal = await conclave.accounts.fromSession(cookie);
+      req.principal = await ubyss.accounts.fromSession(cookie);
     }
   });
 
   app.addHook("preHandler", async (req: FastifyRequest, reply: FastifyReply) => {
     if (!req.url.startsWith("/v1/") || req.is404) return;
     const guard = req.routeOptions.config.guard;
-    if (!guard) throw new ConclaveError(500, "This route has no access rule", "Every API route must declare who may call it.");
+    if (!guard) throw new UbyssError(500, "This route has no access rule", "Every API route must declare who may call it.");
     if (guard.auth === "public") return;
 
     const p = req.principal;
-    if (!p) throw new ConclaveError(401, "Sign in required", "Sign in, or send an access token.");
+    if (!p) throw new UbyssError(401, "Sign in required", "Sign in, or send an access token.");
     const unsafe = !["GET", "HEAD", "OPTIONS"].includes(req.method);
-    if (unsafe && p.via === "session" && req.headers[CSRF_HEADER] !== "conclave") {
-      throw new ConclaveError(403, "Missing request header", `Browser requests that change data must send ${CSRF_HEADER}: conclave.`);
+    if (unsafe && p.via === "session" && !["ubyss", "conclave"].includes(String(req.headers[CSRF_HEADER]))) {
+      throw new UbyssError(403, "Missing request header", `Browser requests that change data must send ${CSRF_HEADER}: ubyss.`);
     }
     if (guard.perm) {
-      const workspaceId = guard.workspace ? await guard.workspace(req, conclave, p) : undefined;
-      await conclave.access.ensure(conclave.db, p, guard.perm, workspaceId);
+      const workspaceId = guard.workspace ? await guard.workspace(req, ubyss, p) : undefined;
+      await ubyss.access.ensure(ubyss.db, p, guard.perm, workspaceId);
     }
     void reply;
   });
@@ -71,13 +73,13 @@ export function registerGuard(app: FastifyInstance, conclave: Conclave) {
 
 /** The caller, for handlers behind a user guard. */
 export function principal(req: FastifyRequest): Principal {
-  if (!req.principal) throw new ConclaveError(401, "Sign in required");
+  if (!req.principal) throw new UbyssError(401, "Sign in required");
   return req.principal;
 }
 
 /** Workspace of a task or approval in the URL, for workspace-scoped guards. */
-export const workspaceOfTask = (name = "id") => (req: FastifyRequest, c: Conclave, p: Principal) => c.access.workspaceOfRun(c.db, p, param(name)(req)!);
-export const workspaceOfApproval = (name = "id") => (req: FastifyRequest, c: Conclave, p: Principal) => c.access.workspaceOfApproval(c.db, p, param(name)(req)!);
+export const workspaceOfTask = (name = "id") => (req: FastifyRequest, c: Ubyss, p: Principal) => c.access.workspaceOfRun(c.db, p, param(name)(req)!);
+export const workspaceOfApproval = (name = "id") => (req: FastifyRequest, c: Ubyss, p: Principal) => c.access.workspaceOfApproval(c.db, p, param(name)(req)!);
 
 /** Small in-memory limiter for sign-in style endpoints. One instance per Lite install. */
 export class RateLimiter {
@@ -91,7 +93,7 @@ export class RateLimiter {
     const now = Date.now();
     const recent = (this.hits.get(key) ?? []).filter((t) => now - t < this.windowMs);
     if (recent.length >= this.max) {
-      throw new ConclaveError(429, "Too many attempts", `Wait ${Math.ceil((this.windowMs - (now - recent[0]!)) / 1000)} seconds and try again.`);
+      throw new UbyssError(429, "Too many attempts", `Wait ${Math.ceil((this.windowMs - (now - recent[0]!)) / 1000)} seconds and try again.`);
     }
     recent.push(now);
     this.hits.set(key, recent);

@@ -44,9 +44,9 @@ export const initials = (name: string, max = 2): string => {
  * this table covers the reference modules until the manifest colour is wired through.
  */
 const MODULE_LOOK: Record<string, { short: string; palette: TilePalette }> = {
-  "conclave/anthropic": { short: "Cl", palette: "peach" },
-  "conclave/openai-compatible": { short: "AI", palette: "mint" },
-  "conclave/mock-model": { short: "Mk", palette: "grey" },
+  "ubyss/anthropic": { short: "Cl", palette: "peach" },
+  "ubyss/openai-compatible": { short: "AI", palette: "mint" },
+  "ubyss/mock-model": { short: "Mk", palette: "grey" },
 };
 
 export function moduleLook(

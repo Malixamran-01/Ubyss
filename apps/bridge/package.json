@@ -1,11 +1,11 @@
 {
-  "name": "@conclave/bridge",
+  "name": "@ubyss/bridge",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Conclave Local Bridge: lets a Conclave server use modules and apps on this computer, through one outbound connection, only for targets added here.",
+  "description": "Ubyss Local Bridge: lets a Ubyss server use modules and apps on this computer, through one outbound connection, only for targets added here.",
   "bin": {
-    "conclave-bridge": "./bin/conclave-bridge.mjs"
+    "ubyss-bridge": "./bin/ubyss-bridge.mjs"
   },
   "exports": {
     ".": "./src/index.ts"
@@ -14,9 +14,9 @@
     "start": "tsx src/cli.ts run"
   },
   "dependencies": {
-    "@conclave/contract": "*",
-    "@conclave/module-sdk": "*",
-    "@conclave/module-cli-agent": "*",
+    "@ubyss/contract": "*",
+    "@ubyss/module-sdk": "*",
+    "@ubyss/module-cli-agent": "*",
     "tsx": "^4.23.0"
   }
 }

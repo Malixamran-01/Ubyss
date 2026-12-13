@@ -1,8 +1,8 @@
-import { NodeCallError, type GenerateRequest } from "@conclave/contract";
-import { defineModule } from "@conclave/module-sdk";
+import { NodeCallError, type GenerateRequest } from "@ubyss/contract";
+import { defineModule } from "@ubyss/module-sdk";
 
 /**
- * A deterministic model for tests and for trying Conclave without keys.
+ * A deterministic model for tests and for trying Ubyss without keys.
  *
  * Control markers in the prompt, for tests:
  *   [[fail:N]]   the first N attempts of a step fail with a retryable error
@@ -23,7 +23,7 @@ export const estimateTokens = (text: string): number => Math.max(1, Math.ceil(te
 
 export default defineModule({
   manifest: {
-    id: "conclave/mock-model",
+    id: "ubyss/mock-model",
     version: "0.1.0",
     name: "Mock model",
     description: "Deterministic model that echoes a summary of its prompt. Free, offline, for tests and demos.",

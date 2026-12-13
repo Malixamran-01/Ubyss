@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { NodeCallError, type ChannelEvent, type OutgoingMessage } from "@conclave/contract";
-import { defineModule, httpError, requireString, statusForError } from "@conclave/module-sdk";
+import { NodeCallError, type ChannelEvent, type OutgoingMessage } from "@ubyss/contract";
+import { defineModule, httpError, requireString, statusForError } from "@ubyss/module-sdk";
 
 /**
  * Channel for Telegram. A bot made with @BotFather sends results and
@@ -8,10 +8,10 @@ import { defineModule, httpError, requireString, statusForError } from "@conclav
  * and button presses back.
  *
  * Messages arrive one of two ways:
- * - "poll" (the default): Conclave asks Telegram every few seconds. Works on a
+ * - "poll" (the default): Ubyss asks Telegram every few seconds. Works on a
  *   laptop with no public address.
- * - "webhook": Telegram calls Conclave's address. Needs a public HTTPS address;
- *   Conclave registers it with setWebhook, with a secret header it checks.
+ * - "webhook": Telegram calls Ubyss's address. Needs a public HTTPS address;
+ *   Ubyss registers it with setWebhook, with a secret header it checks.
  */
 
 const API = "https://api.telegram.org";
@@ -91,7 +91,7 @@ export function toEvents(updates: TgUpdate[]): ChannelEvent[] {
 
 export default defineModule({
   manifest: {
-    id: "conclave/telegram",
+    id: "ubyss/telegram",
     version: "1.0.0",
     name: "Telegram",
     description: "A Telegram bot that sends results and approvals to chats. Messages to it start tasks; its buttons answer approvals.",
@@ -104,7 +104,7 @@ export default defineModule({
         label: "How messages arrive",
         type: "string",
         default: "poll",
-        help: '"poll": Conclave asks Telegram every few seconds, and works without a public address. "webhook": Telegram calls Conclave, which needs a public HTTPS address.',
+        help: '"poll": Ubyss asks Telegram every few seconds, and works without a public address. "webhook": Telegram calls Ubyss, which needs a public HTTPS address.',
       },
     ],
     permissions: { egress: ["api.telegram.org"], secrets: ["botToken"] },
@@ -114,7 +114,7 @@ export default defineModule({
     const token = () => requireString(ctx.secrets.botToken, "Bot token");
     const mode = String(ctx.config.receive ?? "poll").trim().toLowerCase() === "webhook" ? "webhook" : "poll";
     // The header Telegram sends with each webhook call, made from the token so nothing else has to be stored.
-    const hookSecret = () => createHash("sha256").update(`conclave-telegram:${token()}`).digest("hex").slice(0, 48);
+    const hookSecret = () => createHash("sha256").update(`ubyss-telegram:${token()}`).digest("hex").slice(0, 48);
 
     async function call<T>(method: string, body: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
       let res: Response;
@@ -197,9 +197,9 @@ export default defineModule({
 
           async register(hookUrl) {
             if (mode !== "webhook") throw new NodeCallError("invalid_request", 'This connection polls. Set "How messages arrive" to webhook first.', false);
-            if (!hookUrl.startsWith("https://")) throw new NodeCallError("invalid_request", "Telegram only calls HTTPS addresses. Give Conclave a public HTTPS address first.", false);
+            if (!hookUrl.startsWith("https://")) throw new NodeCallError("invalid_request", "Telegram only calls HTTPS addresses. Give Ubyss a public HTTPS address first.", false);
             await call("setWebhook", { url: hookUrl, secret_token: hookSecret(), allowed_updates: ["message", "callback_query"] });
-            return "Telegram will send this bot's messages to Conclave.";
+            return "Telegram will send this bot's messages to Ubyss.";
           },
 
           async acknowledge(event, text) {
@@ -223,7 +223,7 @@ export default defineModule({
       async health() {
         try {
           const me = await call<{ username: string }>("getMe", {});
-          return { status: "working", detail: `Signed in as @${me.username}. ${mode === "poll" ? "Reads new messages every few seconds." : "Messages arrive at Conclave's webhook address."}` };
+          return { status: "working", detail: `Signed in as @${me.username}. ${mode === "poll" ? "Reads new messages every few seconds." : "Messages arrive at Ubyss's webhook address."}` };
         } catch (err) {
           return statusForError(err);
         }

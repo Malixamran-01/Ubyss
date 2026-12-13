@@ -15,7 +15,7 @@ import {
   type LocalModelSettings,
   type LocalModelsDto,
   type LocalRunningDto,
-} from "@conclave/contract";
+} from "@ubyss/contract";
 import { execFile, fork } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream, existsSync } from "node:fs";
@@ -70,18 +70,18 @@ type LlamaContextSequence = ReturnType<LlamaContext["getSequence"]>;
 export interface LocalModelsOptions {
   /** Where downloads go: `<data dir>/models`. */
   modelsDir: string;
-  /** More folders to search (CONCLAVE_MODEL_DIRS). */
+  /** More folders to search (UBYSS_MODEL_DIRS). */
   extraDirs?: string[];
-  /** CONCLAVE_LOCAL_MODELS=off turns the engine off: no scanning, loading or downloading. */
+  /** UBYSS_LOCAL_MODELS=off turns the engine off: no scanning, loading or downloading. */
   enabled?: boolean;
   /** For Hugging Face; tests pass their own. */
   fetch?: typeof fetch;
   log?: (msg: string) => void;
   /** Also search other apps' folders (Ollama, LM Studio and the rest). On by default. */
   otherApps?: boolean;
-  /** Most disk Conclave's own models may take (CONCLAVE_MODELS_QUOTA_GB). */
+  /** Most disk Ubyss's own models may take (UBYSS_MODELS_QUOTA_GB). */
   quotaBytes?: number;
-  /** Calls answered at once across all models (CONCLAVE_LOCAL_CONCURRENCY); default 1 on the CPU, 2 with a GPU. */
+  /** Calls answered at once across all models (UBYSS_LOCAL_CONCURRENCY); default 1 on the CPU, 2 with a GPU. */
   concurrency?: number;
   /** Read model headers in a worker thread. On by default; tests may turn it off. */
   isolateHeaders?: boolean;
@@ -165,7 +165,7 @@ export const isBackend = (v: unknown): v is Backend =>
 
 /**
  * Runs GGUF models on this machine with llama.cpp. One per server process, and one per machine:
- * a lock file keeps a second Conclave process from loading models into the same memory.
+ * a lock file keeps a second Ubyss process from loading models into the same memory.
  *
  * Inside, the parts are kept apart: the engine adapter (llama.cpp, its backend), discovery and headers,
  * the memory coordinator (what fits next to what is loaded), the lifecycle (load, drain, unload) and the
@@ -233,7 +233,7 @@ export class LocalModels {
     this.isolateHeaders = opts.isolateHeaders ?? true;
     this.lockPath = join(
       opts.lockDir ?? tmpdir(),
-      "conclave-local-engine.lock",
+      "ubyss-local-engine.lock",
     );
     this.stallMs = (opts.stallSeconds ?? 120) * 1000;
     this.autoStart = opts.autoStart ?? true;
@@ -241,7 +241,7 @@ export class LocalModels {
       this.engine = {
         state: "off",
         detail:
-          "Local models are turned off on this server (CONCLAVE_LOCAL_MODELS=off).",
+          "Local models are turned off on this server (UBYSS_LOCAL_MODELS=off).",
       };
   }
 
@@ -277,7 +277,7 @@ export class LocalModels {
       (t) => JSON.parse(t) as { backend?: unknown },
       () => null,
     );
-    const env = process.env.CONCLAVE_LLAMA_GPU;
+    const env = process.env.UBYSS_LLAMA_GPU;
     const pick =
       saved?.backend ?? (env === "false" || env === "off" ? "cpu" : env);
     if (isBackend(pick)) this.backend = pick;
@@ -316,7 +316,7 @@ export class LocalModels {
         })();
         if (alive) {
           throw new Error(
-            `another Conclave process on this machine (process ${other.pid}) already runs local models, and two would compete for the same memory. Use that one, or stop it`,
+            `another Ubyss process on this machine (process ${other.pid}) already runs local models, and two would compete for the same memory. Use that one, or stop it`,
           );
         }
         await rm(this.lockPath, { force: true });
@@ -381,7 +381,7 @@ export class LocalModels {
           /Application Control|blocked|0x800711C7|not signed|policy/i.test(
             message,
           ) || (await smartAppControlOn());
-        this.engine = /another Conclave process/.test(message)
+        this.engine = /another Ubyss process/.test(message)
           ? {
               state: "unavailable",
               detail: `The model engine did not start: ${message}.`,
@@ -390,7 +390,7 @@ export class LocalModels {
             ? {
                 state: "blocked",
                 detail:
-                  "Windows did not allow the model engine's llama.cpp library to load on this computer; app control settings such as Smart App Control can block libraries without an established signature. Run local models through Ollama here, or run Conclave in Docker, where the engine works.",
+                  "Windows did not allow the model engine's llama.cpp library to load on this computer; app control settings such as Smart App Control can block libraries without an established signature. Run local models through Ollama here, or run Ubyss in Docker, where the engine works.",
               }
             : this.backend !== "auto" && this.backend !== "cpu"
               ? {
@@ -618,7 +618,7 @@ export class LocalModels {
     });
     return this.otherApps
       ? all
-      : all.filter((f) => f.source === "conclave" || f.source === "folder");
+      : all.filter((f) => f.source === "ubyss" || f.source === "folder");
   }
 
   private async ensureScan(force = false): Promise<void> {
@@ -651,7 +651,7 @@ export class LocalModels {
     if (!this.ownsFile(m.path)) return null;
     const cached = this.origins.get(m.path);
     if (cached && cached.mtimeMs === m.mtimeMs) return cached.origin;
-    const origin = await readFile(`${m.path}.conclave.json`, "utf8").then(
+    const origin = await readFile(`${m.path}.ubyss.json`, "utf8").then(
       (t) => JSON.parse(t) as Origin,
       () => null,
     );
@@ -1364,7 +1364,7 @@ export class LocalModels {
         l.lastError = `Stopped after ${Math.round(this.stallMs / 1000)} s without a new token.`;
         throw new NodeCallError(
           "timeout",
-          `${l.modelId} stopped producing text for ${Math.round(this.stallMs / 1000)} s, so Conclave stopped the call.`,
+          `${l.modelId} stopped producing text for ${Math.round(this.stallMs / 1000)} s, so Ubyss stopped the call.`,
           true,
         );
       }
@@ -1542,7 +1542,7 @@ export class LocalModels {
     return path;
   }
 
-  /** Is this file inside Conclave's own folder, so Conclave may delete it? */
+  /** Is this file inside Ubyss's own folder, so Ubyss may delete it? */
   ownsFile(path: string): boolean {
     const rel = relative(this.modelsDir, resolve(path));
     return (
@@ -1554,7 +1554,7 @@ export class LocalModels {
   }
 
   /**
-   * Starts a download from Hugging Face into Conclave's folder, pinned to the repository's current
+   * Starts a download from Hugging Face into Ubyss's folder, pinned to the repository's current
    * commit, checked against its checksums, within the disk quota. Resumes a part already there.
    */
   async startDownload(repo: string, file: string): Promise<LocalDownloadDto> {
@@ -1606,7 +1606,7 @@ export class LocalModels {
     if (disk.usedBytes + entry.sizeBytes > this.quotaBytes) {
       throw new NodeCallError(
         "invalid_request",
-        `Over the models quota: Conclave's models take ${(disk.usedBytes / GIB).toFixed(1)} GB of ${(this.quotaBytes / GIB).toFixed(0)} GB, and ${file} needs ${(entry.sizeBytes / GIB).toFixed(1)} GB. Delete a model, or raise CONCLAVE_MODELS_QUOTA_GB.`,
+        `Over the models quota: Ubyss's models take ${(disk.usedBytes / GIB).toFixed(1)} GB of ${(this.quotaBytes / GIB).toFixed(0)} GB, and ${file} needs ${(entry.sizeBytes / GIB).toFixed(1)} GB. Delete a model, or raise UBYSS_MODELS_QUOTA_GB.`,
         false,
       );
     }
@@ -1751,7 +1751,7 @@ export class LocalModels {
         verified,
         downloadedAt: new Date().toISOString(),
       };
-      await writeFile(`${dest}.conclave.json`, JSON.stringify(origin, null, 2));
+      await writeFile(`${dest}.ubyss.json`, JSON.stringify(origin, null, 2));
       await this.ensureScan(true);
       d.modelId =
         this.scan!.models.find((m) => resolve(m.path) === dest)?.name ?? null;
@@ -1784,18 +1784,18 @@ export class LocalModels {
     return true;
   }
 
-  /** Deletes a model Conclave downloaded. Other apps' files are never touched. */
+  /** Deletes a model Ubyss downloaded. Other apps' files are never touched. */
   async remove(modelId: string): Promise<void> {
     const m = await this.find(modelId);
     if (!this.ownsFile(m.path))
       throw new NodeCallError(
         "invalid_request",
-        `${modelId} belongs to ${m.source}. Delete it there; Conclave only deletes models it downloaded.`,
+        `${modelId} belongs to ${m.source}. Delete it there; Ubyss only deletes models it downloaded.`,
         false,
       );
     await this.unload(modelId);
     for (const p of m.parts) await rm(p, { force: true });
-    await rm(`${m.path}.conclave.json`, { force: true });
+    await rm(`${m.path}.ubyss.json`, { force: true });
     await this.ensureScan(true);
   }
 
@@ -1926,20 +1926,20 @@ function check(
   arch: string | null,
 ): string | null {
   if (!layers)
-    return "This file has no layer count, so it is not a model Conclave can run.";
+    return "This file has no layer count, so it is not a model Ubyss can run.";
   if (arch !== null && !/^[a-z0-9_.-]{1,40}$/i.test(arch))
-    return "Its header names an architecture Conclave cannot accept.";
+    return "Its header names an architecture Ubyss cannot accept.";
   if (layers > 512)
-    return `Its header claims ${layers} layers, more than any real model, so Conclave will not load it.`;
+    return `Its header claims ${layers} layers, more than any real model, so Ubyss will not load it.`;
   if (train < 128 || train > 16_777_216)
     return `Its header claims a context of ${train} tokens, outside what a real model has.`;
   if (embd > 65_536 || heads > 1024 || kvHeads > heads || keyLen > 4096)
-    return "Its header has sizes outside what a real model has, so Conclave will not load it.";
+    return "Its header has sizes outside what a real model has, so Ubyss will not load it.";
   if (sizeBytes < 16 * 2 ** 20) return "The file is too small to hold a model.";
   return null;
 }
 
-/** The parts of the header Conclave uses, checked. */
+/** The parts of the header Ubyss uses, checked. */
 export function headerFromMetadata(
   md: Record<string, unknown>,
   m: Pick<FoundModel, "mtimeMs" | "sizeBytes" | "path">,

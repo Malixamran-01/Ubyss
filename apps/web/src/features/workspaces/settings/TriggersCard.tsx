@@ -7,7 +7,7 @@ import type {
   TriggerSourceDto,
   TriggerTestDto,
   WorkspaceDetailDto,
-} from "@conclave/contract";
+} from "@ubyss/contract";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useId, useState, type ReactElement } from "react";
@@ -150,7 +150,7 @@ function SourceNote({ source }: { source: TriggerSourceDto }) {
         <>
           <span className="text-muted">
             {source.canRegister
-              ? `${source.moduleName} sends its events to this address. Conclave can add it there for you`
+              ? `${source.moduleName} sends its events to this address. Ubyss can add it there for you`
               : `Give ${source.moduleName} this address for its webhook, with the connection's secret`}
           </span>
           <span className="flex items-center gap-2">
@@ -176,7 +176,7 @@ function SourceNote({ source }: { source: TriggerSourceDto }) {
       {source.hookUnreachable ? (
         <span className="flex items-start gap-1.5 text-warn-ink">
           <WarnIcon />
-          <span>This server's address is local, so {source.moduleName} cannot reach it. Set CONCLAVE_PUBLIC_URL to a public HTTPS address.</span>
+          <span>This server's address is local, so {source.moduleName} cannot reach it. Set UBYSS_PUBLIC_URL to a public HTTPS address.</span>
         </span>
       ) : null}
       {source.canRegister ? (
@@ -546,7 +546,7 @@ function TriggerForm({
                 <input type="checkbox" className="mt-0.5 h-4 w-4" checked={allowBots} onChange={(e) => setAllowBots(e.target.checked)} />
                 <span className="flex flex-col gap-0.5">
                   <span>Bots can start tasks</span>
-                  <span className="text-xs text-muted">Off by default: bots answering bots is how loops start. Conclave's own actions never start tasks.</span>
+                  <span className="text-xs text-muted">Off by default: bots answering bots is how loops start. Ubyss's own actions never start tasks.</span>
                 </span>
               </label>
             </>
@@ -628,7 +628,7 @@ function TriggerForm({
 
       {kind !== "schedule" ? (
         <p className="m-0 text-xs text-muted">
-          Loop guards always on: Conclave’s own actions never start tasks; a task that calls this trigger’s address{kind === "event" ? " or sets off another trigger" : ""} cannot start it again, and a chain of triggers stops at 3; a workspace holds new starts after 30 in 10 minutes, or when an hour’s spend passes a quarter of its monthly budget. Held events wait in the log.
+          Loop guards always on: Ubyss’s own actions never start tasks; a task that calls this trigger’s address{kind === "event" ? " or sets off another trigger" : ""} cannot start it again, and a chain of triggers stops at 3; a workspace holds new starts after 30 in 10 minutes, or when an hour’s spend passes a quarter of its monthly budget. Held events wait in the log.
         </p>
       ) : null}
       <ErrorNote error={save.error} />

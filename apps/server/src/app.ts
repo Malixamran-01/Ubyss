@@ -2,8 +2,8 @@ import cookie from "@fastify/cookie";
 import cors from "@fastify/cors";
 import fastifyStatic from "@fastify/static";
 import websocket from "@fastify/websocket";
-import { NodeCallError, type ApiErrorDto } from "@conclave/contract";
-import { ConclaveError, type Conclave } from "@conclave/core";
+import { NodeCallError, type ApiErrorDto } from "@ubyss/contract";
+import { UbyssError, type Ubyss } from "@ubyss/core";
 import Fastify, { type FastifyInstance, type FastifyReply } from "fastify";
 import { ZodError } from "zod";
 import { registerGuard } from "./auth/guard";
@@ -20,11 +20,11 @@ import { notificationRoutes } from "./routes/notifications";
 import { moduleRoutes } from "./routes/modules";
 import { workRoutes } from "./routes/work";
 import { localRoutes, runnerRoutes } from "./routes/local";
-import type { LocalModels } from "@conclave/module-local-models";
+import type { LocalModels } from "@ubyss/module-local-models";
 import { ModuleUploads } from "./uploads";
 
 export interface AppOptions {
-  conclave: Conclave;
+  ubyss: Ubyss;
   /** Outside sign-in providers; none by default. */
   providers?: IdentityProviders;
   /** SAML sign-in, when set up (ACC-001). */
@@ -43,7 +43,7 @@ export interface AppOptions {
   uploads?: ModuleUploads;
   /** Local Bridge hub; pass the one the bridge dock module was made with. */
   bridge?: BridgeHub;
-  /** Local models run by Conclave. Without it the /v1/local routes are not there. */
+  /** Local models run by Ubyss. Without it the /v1/local routes are not there. */
   localModels?: LocalModels;
 }
 
@@ -58,7 +58,7 @@ function problem(reply: FastifyReply, body: ApiErrorDto) {
 }
 
 export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
-  const { conclave } = opts;
+  const { ubyss } = opts;
   const publicUrl = (opts.publicUrl ?? "http://localhost:8787").replace(/\/+$/, "");
   const providers = opts.providers ?? new IdentityProviders([], publicUrl);
   const app = Fastify({
@@ -78,7 +78,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   await app.register(websocket);
 
   app.setErrorHandler((err, _req, reply) => {
-    if (err instanceof ConclaveError) {
+    if (err instanceof UbyssError) {
       return problem(reply, {
         type: "about:blank",
         title: err.title,
@@ -107,22 +107,22 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   });
   app.decorate("routeTable", routeTable);
 
-  registerGuard(app, conclave);
+  registerGuard(app, ubyss);
 
-  app.get("/v1/health", { config: { guard: { auth: "public" } } }, async () => ({ ok: true, db: conclave.db.kind, seq: conclave.bus.lastSeq }));
-  authRoutes(app, { conclave, providers, saml: opts.saml ?? null, secureCookies: opts.secureCookies ?? publicUrl.startsWith("https://"), setupCode: opts.setupCode ?? null });
-  orgRoutes(app, conclave, publicUrl);
+  app.get("/v1/health", { config: { guard: { auth: "public" } } }, async () => ({ ok: true, db: ubyss.db.kind, seq: ubyss.bus.lastSeq }));
+  authRoutes(app, { ubyss, providers, saml: opts.saml ?? null, secureCookies: opts.secureCookies ?? publicUrl.startsWith("https://"), setupCode: opts.setupCode ?? null });
+  orgRoutes(app, ubyss, publicUrl);
   // Before the catalogue routes, so /v1/modules/uploads is not read as a module id.
-  moduleRoutes(app, opts.uploads ?? new ModuleUploads(conclave, "", false));
-  workRoutes(app, conclave);
+  moduleRoutes(app, opts.uploads ?? new ModuleUploads(ubyss, "", false));
+  workRoutes(app, ubyss);
   if (opts.localModels) localRoutes(app, opts.localModels);
   runnerRoutes(app);
-  notificationRoutes(app, conclave);
-  hookRoutes(app, conclave);
-  channelRoutes(app, conclave);
-  gatewayRoutes(app, conclave);
-  (opts.bridge ?? new BridgeHub()).routes(app, conclave);
-  registerRealtime(app, conclave);
+  notificationRoutes(app, ubyss);
+  hookRoutes(app, ubyss);
+  channelRoutes(app, ubyss);
+  gatewayRoutes(app, ubyss);
+  (opts.bridge ?? new BridgeHub()).routes(app, ubyss);
+  registerRealtime(app, ubyss);
 
   if (opts.webDist) {
     // Wildcard mode looks files up per request, so a rebuilt web app is served without a restart.

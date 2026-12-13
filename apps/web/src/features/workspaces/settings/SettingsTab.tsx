@@ -16,7 +16,7 @@ export function SettingsTab() {
       const url = URL.createObjectURL(new Blob([JSON.stringify(pkg, null, 2)], { type: "application/json" }));
       const a = document.createElement("a");
       a.href = url;
-      a.download = `${ws.data?.name.replace(/\W+/g, "-").toLowerCase() ?? "workspace"}.conclave.json`;
+      a.download = `${ws.data?.name.replace(/\W+/g, "-").toLowerCase() ?? "workspace"}.ubyss.json`;
       a.click();
       URL.revokeObjectURL(url);
     },

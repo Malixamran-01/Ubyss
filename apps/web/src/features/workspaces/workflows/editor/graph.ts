@@ -19,7 +19,7 @@ import {
   type StepKind,
   type TaskTypeDto,
   type WorkflowDefinition,
-} from "@conclave/contract";
+} from "@ubyss/contract";
 import type { TilePalette } from "../../../../lib/palette";
 
 /** What the editor holds while you work: a task type with every dependency written out and every node placed. */

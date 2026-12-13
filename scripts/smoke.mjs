@@ -11,7 +11,7 @@ let cookie = "";
 async function call(method, path, body) {
   const res = await fetch(base + path, {
     method,
-    headers: { ...(body ? { "content-type": "application/json" } : {}), "x-requested-with": "conclave", ...(cookie ? { cookie } : {}) },
+    headers: { ...(body ? { "content-type": "application/json" } : {}), "x-requested-with": "ubyss", ...(cookie ? { cookie } : {}) },
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
   const set = res.headers.get("set-cookie");
@@ -34,7 +34,7 @@ if (state.setupRequired) {
   step("signed in");
 }
 
-const conn = await call("POST", "/v1/connections", { moduleId: "conclave/mock-model", name: "Smoke mock", values: {} });
+const conn = await call("POST", "/v1/connections", { moduleId: "ubyss/mock-model", name: "Smoke mock", values: {} });
 const test = await call("POST", `/v1/connections/${conn.id}/test`);
 if (!test.ok) throw new Error(`connection test failed: ${test.detail}`);
 step("mock model connected");

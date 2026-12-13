@@ -1,4 +1,4 @@
-import { NodeCallError, type CallContext, type MediaFile, type MediaKind, type MediaRequest, type MediaResult, type ModelInfo } from "@conclave/contract";
+import { NodeCallError, type CallContext, type MediaFile, type MediaKind, type MediaRequest, type MediaResult, type ModelInfo } from "@ubyss/contract";
 
 /**
  * Images, video and speech on endpoints that follow OpenAI's media APIs:

@@ -2,7 +2,7 @@ import type {
   PolicyEffect,
   PolicyRuleDto,
   WorkspaceDetailDto,
-} from "@conclave/contract";
+} from "@ubyss/contract";
 import {
   useMutation,
   useQueries,
@@ -194,8 +194,8 @@ export function PoliciesCard({ ws }: { ws: WorkspaceDetailDto }) {
                       <span className="text-xs text-muted">
                         {writes
                           ? rule?.effect === "allow"
-                            ? "Can change things outside Conclave. Reviewed: it runs without asking."
-                            : "Can change things outside Conclave, so the task asks a person before it runs."
+                            ? "Can change things outside Ubyss. Reviewed: it runs without asking."
+                            : "Can change things outside Ubyss, so the task asks a person before it runs."
                           : "Read-only, as far as its server says."}
                       </span>
                     </span>

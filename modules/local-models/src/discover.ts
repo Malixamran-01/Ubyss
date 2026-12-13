@@ -1,4 +1,4 @@
-import type { LocalModelSettings, LocalModelSource } from "@conclave/contract";
+import type { LocalModelSettings, LocalModelSource } from "@ubyss/contract";
 import { readdir, readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, delimiter, join, resolve } from "node:path";
@@ -30,7 +30,7 @@ const MAX_ENTRIES = 20_000;
 const SPLIT = /-(\d{5})-of-(\d{5})\.gguf$/i;
 
 /**
- * Where other apps keep models on this machine, plus Conclave's own folder and
+ * Where other apps keep models on this machine, plus Ubyss's own folder and
  * any the admin adds. Only folders that exist are searched.
  */
 export function modelFolders(opts: { modelsDir: string; extraDirs?: string[]; env?: NodeJS.ProcessEnv; home?: string; platform?: NodeJS.Platform }): ModelFolder[] {
@@ -43,7 +43,7 @@ export function modelFolders(opts: { modelsDir: string; extraDirs?: string[]; en
   const xdgData = env.XDG_DATA_HOME ?? join(home, ".local", "share");
   const hfHome = env.HF_HOME ?? join(home, ".cache", "huggingface");
 
-  const list: ModelFolder[] = [{ path: opts.modelsDir, source: "conclave", layout: "files" }];
+  const list: ModelFolder[] = [{ path: opts.modelsDir, source: "ubyss", layout: "files" }];
   const add = (path: string | undefined, source: LocalModelSource, layout: ModelFolder["layout"] = "files") => {
     if (path) list.push({ path: resolve(path), source, layout });
   };
@@ -64,7 +64,7 @@ export function modelFolders(opts: { modelsDir: string; extraDirs?: string[]; en
     add(join(xdgData, "nomic.ai", "GPT4All"), "gpt4all");
   }
   add(join(home, ".node-llama-cpp", "models"), "node-llama-cpp");
-  const extra = [...(opts.extraDirs ?? []), ...(env.CONCLAVE_MODEL_DIRS ?? "").split(new RegExp(`[,${delimiter === ";" ? ";" : ":"}]`))]
+  const extra = [...(opts.extraDirs ?? []), ...(env.UBYSS_MODEL_DIRS ?? "").split(new RegExp(`[,${delimiter === ";" ? ";" : ":"}]`))]
     .map((d) => d.trim())
     .filter(Boolean);
   for (const dir of extra) add(dir, "folder");
@@ -80,7 +80,7 @@ export function modelFolders(opts: { modelsDir: string; extraDirs?: string[]; en
 
 const exists = (p: string) => stat(p).then((s) => s.isDirectory(), () => false);
 
-/** Is this a model file Conclave can load? Vision projectors and later parts of split files are not. */
+/** Is this a model file Ubyss can load? Vision projectors and later parts of split files are not. */
 export function isModelFile(name: string): boolean {
   const lower = name.toLowerCase();
   if (!lower.endsWith(".gguf")) return false;
@@ -113,8 +113,8 @@ export async function findModels(folders: ModelFolder[]): Promise<{ models: Foun
   const taken = new Set<string>();
   for (const m of models) {
     let name = m.name;
-    // Conclave's own copy keeps the plain name; others say where they are from.
-    if ((count.get(name.toLowerCase()) ?? 0) > 1 && m.source !== "conclave") name = `${m.name}@${m.source}`;
+    // Ubyss's own copy keeps the plain name; others say where they are from.
+    if ((count.get(name.toLowerCase()) ?? 0) > 1 && m.source !== "ubyss") name = `${m.name}@${m.source}`;
     let n = 2;
     const base = name;
     while (taken.has(name.toLowerCase())) name = `${base}-${n++}`;
@@ -229,7 +229,7 @@ async function readOllamaModel(root: string, manifestPath: string, name: string,
   return { name, source, path, parts: [path], sizeBytes: s.size, mtimeMs: s.mtimeMs, defaults };
 }
 
-/** Ollama's params layer, as Conclave's settings. */
+/** Ollama's params layer, as Ubyss's settings. */
 export function ollamaParams(text: string): LocalModelSettings {
   let p: Record<string, unknown>;
   try {

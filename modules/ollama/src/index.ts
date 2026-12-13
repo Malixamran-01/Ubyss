@@ -1,6 +1,6 @@
-import { NodeCallError } from "@conclave/contract";
-import openaiCompatible from "@conclave/module-openai-compatible";
-import { defineModule, statusForError } from "@conclave/module-sdk";
+import { NodeCallError } from "@ubyss/contract";
+import openaiCompatible from "@ubyss/module-openai-compatible";
+import { defineModule, statusForError } from "@ubyss/module-sdk";
 import { findOllamaBinary, isLocalHost, ollamaHost } from "./control";
 
 export { ollamaStatus, startOllama, ollamaHost, defaultHost, findOllamaBinary, isLocalHost, DEFAULT_HOST } from "./control";
@@ -15,14 +15,14 @@ export { ollamaStatus, startOllama, ollamaHost, defaultHost, findOllamaBinary, i
 
 export default defineModule({
   manifest: {
-    id: "conclave/ollama",
+    id: "ubyss/ollama",
     version: "1.0.0",
     name: "Ollama",
     description: "Models served by the Ollama app, on this machine or another. No key and no cost per call.",
     ports: ["model@1"],
     docks: ["protocol"],
     config: [
-      { key: "host", label: "Ollama address", type: "url", required: false, placeholder: "http://localhost:11434", help: "Where Ollama listens. Empty means this machine, or the host computer when Conclave runs in a container." },
+      { key: "host", label: "Ollama address", type: "url", required: false, placeholder: "http://localhost:11434", help: "Where Ollama listens. Empty means this machine, or the host computer when Ubyss runs in a container." },
       { key: "models", label: "Models", type: "string", required: false, help: "The Ollama models this connection offers, separated by commas. Empty offers all of them." },
     ],
     // Empty address: this machine, or the host computer from a container.

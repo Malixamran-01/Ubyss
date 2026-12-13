@@ -1,4 +1,4 @@
-import { ConclaveError, type Conclave } from "@conclave/core";
+import { UbyssError, type Ubyss } from "@ubyss/core";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { RateLimiter } from "../auth/guard";
@@ -12,7 +12,7 @@ const callBody = z.object({
 
 const keyOf = (req: FastifyRequest): string => {
   const header = req.headers.authorization ?? "";
-  if (!header.startsWith("Bearer ")) throw new ConclaveError(401, "Gateway key needed", "Send the key this step was given, as Authorization: Bearer cgw_….");
+  if (!header.startsWith("Bearer ")) throw new UbyssError(401, "Gateway key needed", "Send the key this step was given, as Authorization: Bearer cgw_….");
   return header.slice(7).trim();
 };
 
@@ -22,13 +22,13 @@ const keyOf = (req: FastifyRequest): string => {
  * and dead once that step ends. Everything it does is checked, charged and
  * traced like any step of the task.
  */
-export function gatewayRoutes(app: FastifyInstance, conclave: Conclave): void {
+export function gatewayRoutes(app: FastifyInstance, ubyss: Ubyss): void {
   const limiter = new RateLimiter(240, 60_000);
   const limited = (req: FastifyRequest) => {
     const key = keyOf(req);
     limiter.check(`gateway:${key.slice(0, 24)}`);
     return key;
   };
-  app.get("/v1/gateway/context", { config: { guard: { auth: "public" } } }, async (req) => conclave.orchestrator.gatewayContext(limited(req)));
-  app.post("/v1/gateway/call", { config: { guard: { auth: "public" } }, bodyLimit: 128 * 1024 }, async (req) => conclave.orchestrator.gatewayCall(limited(req), callBody.parse(req.body)));
+  app.get("/v1/gateway/context", { config: { guard: { auth: "public" } } }, async (req) => ubyss.orchestrator.gatewayContext(limited(req)));
+  app.post("/v1/gateway/call", { config: { guard: { auth: "public" } }, bodyLimit: 128 * 1024 }, async (req) => ubyss.orchestrator.gatewayCall(limited(req), callBody.parse(req.body)));
 }

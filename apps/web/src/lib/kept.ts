@@ -9,7 +9,7 @@ import { useMe } from "./auth";
  * browser only, per signed-in person, and are dropped after 30 days or on sign
  * out. Never keep secrets or passwords here: use plain state for those.
  */
-const PREFIX = "conclave:kept:";
+const PREFIX = "ubyss:kept:";
 const MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 const ABSENT = Symbol("absent");
 

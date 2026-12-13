@@ -1,5 +1,5 @@
 {
-  "name": "conclave",
+  "name": "ubyss",
   "private": true,
   "version": "0.1.0",
   "description": "Open-source control plane where models, agents, workflow engines and knowledge work together as one team.",
@@ -16,11 +16,11 @@
     "nodeLlamaCppPostinstall": "skip"
   },
   "scripts": {
-    "dev": "npm run dev --workspace @conclave/server & npm run dev --workspace @conclave/web",
-    "dev:server": "npm run dev --workspace @conclave/server",
-    "dev:web": "npm run dev --workspace @conclave/web",
-    "start": "npm run start --workspace @conclave/server",
-    "build:web": "npm run build --workspace @conclave/web",
+    "dev": "npm run dev --workspace @ubyss/server & npm run dev --workspace @ubyss/web",
+    "dev:server": "npm run dev --workspace @ubyss/server",
+    "dev:web": "npm run dev --workspace @ubyss/web",
+    "start": "npm run start --workspace @ubyss/server",
+    "build:web": "npm run build --workspace @ubyss/web",
     "build:bridge": "node scripts/build-bridge.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -28,7 +28,7 @@
     "lint:core-names": "node scripts/lint-core-names.mjs",
     "test:pg": "node scripts/test-pg.mjs",
     "test:a11y": "playwright test",
-    "bridge": "node apps/bridge/bin/conclave-bridge.mjs",
+    "bridge": "node apps/bridge/bin/ubyss-bridge.mjs",
     "skill:update": "node scripts/skill-update.mjs"
   },
   "devDependencies": {

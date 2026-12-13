@@ -7,8 +7,8 @@ import {
   type GenerateResult,
   type ModelInfo,
   type Pricing,
-} from "@conclave/contract";
-import { defineModule, requireString, statusForError, type ModuleContext } from "@conclave/module-sdk";
+} from "@ubyss/contract";
+import { defineModule, requireString, statusForError, type ModuleContext } from "@ubyss/module-sdk";
 
 /**
  * First-party per-token prices, USD per 1M tokens (cached 2026-10-06).
@@ -32,7 +32,7 @@ export const DEFAULT_MODEL = "claude-opus-5-5";
 
 export default defineModule({
   manifest: {
-    id: "conclave/anthropic",
+    id: "ubyss/anthropic",
     version: "0.1.0",
     name: "Anthropic (Claude)",
     description: "Claude models through the official Anthropic SDK, with streaming, effort control and server-side refusal fallback.",

@@ -3,7 +3,7 @@ import type {
   ChannelSends,
   ConnectionDto,
   WorkspaceDetailDto,
-} from "@conclave/contract";
+} from "@ubyss/contract";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
@@ -36,24 +36,24 @@ import {
 } from "../../../ui/icons";
 
 const APP: Record<string, string> = {
-  "conclave/slack": "Slack",
-  "conclave/telegram": "Telegram",
-  "conclave/email": "Email",
+  "ubyss/slack": "Slack",
+  "ubyss/telegram": "Telegram",
+  "ubyss/email": "Email",
 };
 const appOf = (moduleId: string, fallback = "Chat") => APP[moduleId] ?? fallback;
 
 const ADDRESS: Record<string, { label: string; placeholder: string; help: string }> = {
-  "conclave/slack": {
+  "ubyss/slack": {
     label: "Slack channel",
     placeholder: "C0123ABCDEF",
     help: "The channel's id, from its details in Slack. Invite the app to the channel first.",
   },
-  "conclave/telegram": {
+  "ubyss/telegram": {
     label: "Telegram chat",
     placeholder: "-1001234567890",
     help: "The chat's id. Add the bot to the chat and send it a message; it answers with the id.",
   },
-  "conclave/email": {
+  "ubyss/email": {
     label: "Email addresses",
     placeholder: "ops@example.com, ada@example.com",
     help: "Separated by commas. Members on this list can also start tasks by writing to the inbound address.",
@@ -172,7 +172,7 @@ function ChannelForm({
             id="channel-name"
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder={moduleId === "conclave/email" ? "Ops desk" : "#content-desk"}
+            placeholder={moduleId === "ubyss/email" ? "Ops desk" : "#content-desk"}
             required
           />
         </Field>
@@ -397,7 +397,7 @@ function AccountRow({ connectionId, name, moduleId }: { connectionId: string; na
             link {code.code}
           </kbd>
           <span className="text-ink-2">
-            {moduleId === "conclave/telegram"
+            {moduleId === "ubyss/telegram"
               ? "to the bot, or in the chat,"
               : "to the app, or in the channel,"}{" "}
             before {new Date(code.expiresAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
@@ -417,9 +417,9 @@ function AccountRow({ connectionId, name, moduleId }: { connectionId: string; na
       {s && s.receiveMode === "webhook" && canManage ? (
         <div className="flex flex-col gap-1.5 text-xs">
           <span className="text-muted">
-            {moduleId === "conclave/slack"
+            {moduleId === "ubyss/slack"
               ? "Give this address to the Slack app, under Event Subscriptions and under Interactivity"
-              : moduleId === "conclave/email"
+              : moduleId === "ubyss/email"
                 ? "Have your inbound-mail service forward mail to this address"
                 : "Messages arrive at this address"}
           </span>
@@ -448,15 +448,15 @@ function AccountRow({ connectionId, name, moduleId }: { connectionId: string; na
               <WarnIcon />
               <span>
                 This server's address is local, so {app} cannot reach it. Set
-                CONCLAVE_PUBLIC_URL to a public HTTPS address
-                {moduleId === "conclave/telegram"
+                UBYSS_PUBLIC_URL to a public HTTPS address
+                {moduleId === "ubyss/telegram"
                   ? `, or set the connection to poll`
                   : ""}
                 .
               </span>
             </span>
           ) : null}
-          {moduleId === "conclave/telegram" ? (
+          {moduleId === "ubyss/telegram" ? (
             <span className="flex items-center gap-3">
               <Button
                 onClick={() => register.mutate()}
@@ -524,7 +524,7 @@ function MessagesDrawer({
                 key={m.id}
                 className="flex gap-3 border-t border-line py-3 text-[13px] first:border-t-0"
               >
-                <span className="mt-0.5 text-muted" title={m.direction === "out" ? "Sent from Conclave" : "Came in from the chat"}>
+                <span className="mt-0.5 text-muted" title={m.direction === "out" ? "Sent from Ubyss" : "Came in from the chat"}>
                   {m.direction === "out" ? <SentIcon /> : <ReceivedIcon />}
                 </span>
                 <span className="flex min-w-0 flex-1 flex-col gap-0.5">

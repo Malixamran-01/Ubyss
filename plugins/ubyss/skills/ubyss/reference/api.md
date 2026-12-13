@@ -1,4 +1,4 @@
-# Conclave API reference
+# Ubyss API reference
 
 Generated from the server by `npm run skill:update`; do not edit by hand. Every route, who may call it, and the
 comment written above it in the source. Send `Authorization: Bearer <token>` (an access token from
@@ -42,12 +42,12 @@ role in that workspace. Errors are RFC 9457 problem JSON: `{ title, detail, stat
 | Method | Path | Who may call | What it does |
 |---|---|---|---|
 | POST | `/v1/bridge/claim` | signed in | Entering a device's code: any signed-in member may pair their own computer. |
-| GET | `/v1/bridge/conclave-bridge.tgz` | anyone |  |
 | GET | `/v1/bridge/connect` | anyone |  |
 | GET | `/v1/bridge/package` | signed in |  |
 | POST | `/v1/bridge/pairings` | anyone |  |
 | GET | `/v1/bridge/pairings/:id` | anyone |  |
 | POST | `/v1/bridge/pairings/:id/confirm` | anyone |  |
+| GET | `/v1/bridge/ubyss-bridge.tgz` | anyone |  |
 
 ## /v1/call-targets
 
@@ -221,6 +221,12 @@ role in that workspace. Errors are RFC 9457 problem JSON: `{ title, detail, stat
 |---|---|---|---|
 | GET | `/v1/realtime` | signed in |  |
 
+## /v1/search
+
+| Method | Path | Who may call | What it does |
+|---|---|---|---|
+| GET | `/v1/search` | signed in, `workspace:read` | Search tasks (title, brief and result) and workflows across every workspace you can see, best match first. |
+
 ## /v1/tasks
 
 | Method | Path | Who may call | What it does |
@@ -248,7 +254,7 @@ role in that workspace. Errors are RFC 9457 problem JSON: `{ title, detail, stat
 
 | Method | Path | Who may call | What it does |
 |---|---|---|---|
-| GET | `/v1/trigger-sources` | signed in | Connections that send events, and pointing one at Conclave. |
+| GET | `/v1/trigger-sources` | signed in | Connections that send events, and pointing one at Ubyss. |
 | POST | `/v1/trigger-sources/:connectionId/register` | signed in, `connection:manage` |  |
 
 ## /v1/workspaces

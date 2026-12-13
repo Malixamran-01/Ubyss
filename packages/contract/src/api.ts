@@ -20,7 +20,7 @@ export interface ModuleDto {
   reference: boolean;
   /** What the module may do: hosts it may reach (config placeholders as written in the manifest) and the secrets it reads. */
   permissions: { egress: string[]; secrets: string[] };
-  /** "installed" modules were added to this server by its admin; "built-in" ones ship with Conclave. */
+  /** "installed" modules were added to this server by its admin; "built-in" ones ship with Ubyss. */
   source: "built-in" | "installed";
 }
 
@@ -156,7 +156,7 @@ export interface PluginDto {
   website?: string;
   /** The app's logo, served by this server ("/v1/logos/…"). Absent when there is none. */
   logo?: string;
-  /** The publisher's identity was checked: the registry verified the domain, or it is in Conclave's list. */
+  /** The publisher's identity was checked: the registry verified the domain, or it is in Ubyss's list. */
   verified: boolean;
 }
 
@@ -353,6 +353,8 @@ export interface StepDto {
   question?: { approvalId: string; prompt: string };
   /** A rule says "Ask first" for this step's connection or tool: it waits for a person to allow it. */
   permission?: { approvalId: string };
+  /** An approval step waiting on a person: the approval to decide. */
+  approval?: { approvalId: string };
   /** The run or execution id in the outside system. */
   externalId?: string;
   /** Files the step made. */
@@ -406,6 +408,34 @@ export interface RunDetailDto extends RunSummaryDto {
   depth: number;
   /** The schedule or webhook that started this task, when a person did not. */
   startedBy?: { kind: "schedule" | "webhook" | "channel" | "event"; name: string };
+}
+
+/** One task found by search. `snippet` marks matched words with \u0002 … \u0003. */
+export interface SearchTaskHitDto {
+  id: string;
+  workspaceId: string;
+  workspaceName: string;
+  title: string;
+  status: RunStatus;
+  taskTypeName: string;
+  /** Started by another task's step. */
+  subTask: boolean;
+  createdAt: string;
+  snippet: string | null;
+}
+
+export interface SearchWorkflowHitDto {
+  id: string;
+  workspaceId: string;
+  workspaceName: string;
+  name: string;
+  description: string;
+}
+
+/** Search across every workspace the caller can see, best match first. */
+export interface SearchResultsDto {
+  tasks: SearchTaskHitDto[];
+  workflows: SearchWorkflowHitDto[];
 }
 
 export type InboxKind =
@@ -909,7 +939,7 @@ export interface TriggerEventDto {
   reason: string | null;
   runId: string | null;
   /**
-   * The task this event came from: it called Conclave's own address, or the
+   * The task this event came from: it called Ubyss's own address, or the
    * event repeats what it wrote (`echoOf` names where it wrote).
    */
   cause: { runId: string; workspaceId: string; echoOf: string | null } | null;
@@ -924,7 +954,7 @@ export interface TriggerSourceDto {
   eventTypes: { type: string; label: string; description?: string; sample: unknown }[];
   /** Where the other system sends events (webhook sources), for people who manage connections. */
   hookUrl: string | null;
-  /** Conclave's address is localhost, so outside systems cannot reach it. */
+  /** Ubyss's address is localhost, so outside systems cannot reach it. */
   hookUnreachable: boolean;
   canRegister: boolean;
 }
@@ -950,7 +980,7 @@ export interface ChannelDto {
   workspaceId: string;
   connectionId: string;
   connectionName: string;
-  /** The module behind it, such as conclave/slack, so the screen can say "Slack". */
+  /** The module behind it, such as ubyss/slack, so the screen can say "Slack". */
   moduleId: string;
   name: string;
   /** The chat or channel id, or email addresses (comma-separated). */
@@ -1185,7 +1215,7 @@ export interface LocalSetupDto {
   };
 }
 
-/** Which folder a model was found in: "conclave" for its own, or the app that keeps it there. */
+/** Which folder a model was found in: "ubyss" for its own, or the app that keeps it there. */
 export type LocalModelSource = string;
 
 export interface LocalModelDto {
@@ -1207,7 +1237,7 @@ export interface LocalModelDto {
   kind: LocalModelKind;
   /** Where it would go on this machine with its usual settings. */
   fits: LocalFitDto["placement"] | null;
-  /** Downloaded by Conclave, so Conclave may delete it. */
+  /** Downloaded by Ubyss, so Ubyss may delete it. */
   deletable: boolean;
   /** Defaults the publisher shipped with the file, such as a temperature. */
   defaults: LocalModelSettings;
@@ -1215,7 +1245,7 @@ export interface LocalModelDto {
   problem: string | null;
   /** Runs, with a catch: too large to load, slow here, not for chat, an architecture this engine may not know. */
   warning: string | null;
-  /** Where Conclave downloaded it from; null for other apps' models. */
+  /** Where Ubyss downloaded it from; null for other apps' models. */
   origin: {
     repo: string;
     revision: string | null;
@@ -1294,10 +1324,10 @@ export interface LocalHardwareDto {
   ramFree: number;
   cpuThreads: number;
   platform: string;
-  /** Conclave runs in a container, so it sees only mounted folders and cannot start programs on the host. */
+  /** Ubyss runs in a container, so it sees only mounted folders and cannot start programs on the host. */
   container: boolean;
   modelsDir: string;
-  /** Disk Conclave's own models take, the most they may take, and what is free. */
+  /** Disk Ubyss's own models take, the most they may take, and what is free. */
   disk: { usedBytes: number; quotaBytes: number; freeBytes: number };
   /** Calls answered at once across all models; the rest wait. */
   concurrency: number;
@@ -1471,9 +1501,9 @@ export interface RunnerStatusDto {
   host: string;
   running: boolean;
   version: string | null;
-  /** Found on this machine. null when Conclave cannot tell (another machine, or a container). */
+  /** Found on this machine. null when Ubyss cannot tell (another machine, or a container). */
   installed: boolean | null;
-  /** Conclave can start it: installed here, and the address is this machine. */
+  /** Ubyss can start it: installed here, and the address is this machine. */
   canStart: boolean;
   container: boolean;
   models: {

@@ -1,4 +1,4 @@
-import type { RunnerStatusDto } from "@conclave/contract";
+import type { RunnerStatusDto } from "@ubyss/contract";
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
@@ -9,7 +9,7 @@ const LOCAL = new Set(["localhost", "127.0.0.1", "[::1]", "::1", "0.0.0.0"]);
 
 const inContainer = () => existsSync("/.dockerenv") || existsSync("/run/.containerenv");
 
-/** Where Ollama is when no address is given: this machine, or the host when Conclave runs in a container. */
+/** Where Ollama is when no address is given: this machine, or the host when Ubyss runs in a container. */
 export const defaultHost = (container = inContainer()) => (container ? "http://host.docker.internal:11434" : DEFAULT_HOST);
 
 /** Ollama's address, normalised; empty means the default, and anything that is not http(s) too. */
@@ -25,7 +25,7 @@ export function ollamaHost(raw: unknown): string {
   }
 }
 
-/** Is this address this machine? Only then can Conclave start Ollama. */
+/** Is this address this machine? Only then can Ubyss start Ollama. */
 export const isLocalHost = (host: string) => LOCAL.has(new URL(host).hostname);
 
 /** Where Ollama's program is on this machine, from its installers' usual places and PATH. */
@@ -46,7 +46,7 @@ interface Tags {
   models?: { name?: string; size?: number; details?: { family?: string; parameter_size?: string; quantization_level?: string } }[];
 }
 
-/** Is Ollama running, is it installed, can Conclave start it, and what models does it have. */
+/** Is Ollama running, is it installed, can Ubyss start it, and what models does it have. */
 export async function ollamaStatus(rawHost: unknown, fetcher: typeof fetch = fetch): Promise<RunnerStatusDto> {
   const host = ollamaHost(rawHost);
   const container = inContainer();
@@ -85,7 +85,7 @@ export async function ollamaStatus(rawHost: unknown, fetcher: typeof fetch = fet
       ? `Ollama ${version} is running with ${models.length} model${models.length === 1 ? "" : "s"}.`
       : `Ollama ${version} is running but has no models yet. Pull one with: ollama pull llama3.2`
     : container && local
-      ? `Conclave runs in a container, where ${host} is the container itself. Use http://host.docker.internal:11434 to reach Ollama on your computer.`
+      ? `Ubyss runs in a container, where ${host} is the container itself. Use http://host.docker.internal:11434 to reach Ollama on your computer.`
       : container || !local
         ? `Could not reach Ollama at ${host}. Open Ollama on that computer, then try again.`
         : installed

@@ -1,7 +1,7 @@
-import { NodeCallError } from "@conclave/contract";
-import type { LocalModels } from "@conclave/module-local-models";
-import { cleanSettings, isBackend } from "@conclave/module-local-models";
-import { ollamaStatus, startOllama } from "@conclave/module-ollama";
+import { NodeCallError } from "@ubyss/contract";
+import type { LocalModels } from "@ubyss/module-local-models";
+import { cleanSettings, isBackend } from "@ubyss/module-local-models";
+import { ollamaStatus, startOllama } from "@ubyss/module-ollama";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 
@@ -40,9 +40,9 @@ const host = z.string().max(300).optional();
 const byModel = z.object({ modelId, settings: settings.default({}) });
 
 /**
- * Local models run by Conclave: the engine, downloads, what is loaded. Reading needs connection:read;
+ * Local models run by Ubyss: the engine, downloads, what is loaded. Reading needs connection:read;
  * anything that changes the machine, downloads or loads needs connection:manage. With
- * CONCLAVE_LOCAL_MODELS=off only the status route exists, and it says the engine is off.
+ * UBYSS_LOCAL_MODELS=off only the status route exists, and it says the engine is off.
  */
 export function localRoutes(app: FastifyInstance, local: LocalModels) {
   app.get("/v1/local/models", read, async (req) => answer(() => local.list((req.query as { rescan?: string }).rescan === "1")));
@@ -97,7 +97,7 @@ export function localRoutes(app: FastifyInstance, local: LocalModels) {
   });
 }
 
-/** Ollama: whether it runs, whether it is installed here, and its models. Separate from Conclave's own engine. */
+/** Ollama: whether it runs, whether it is installed here, and its models. Separate from Ubyss's own engine. */
 export function runnerRoutes(app: FastifyInstance) {
   app.get("/v1/local/ollama", manage, async (req) => ollamaStatus(host.parse((req.query as { host?: string }).host)));
   app.post("/v1/local/ollama/start", manage, async (req) => {

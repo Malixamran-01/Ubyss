@@ -48,37 +48,37 @@ describe("triggers", () => {
   const schedule = { mode: "interval" as const, everyMinutes: 60 };
 
   it("a schedule starts its task when due, once per slot, as the person who made it", async () => {
-    const { trigger, hookPath } = await h.conclave.triggers.create(h.actor, h.workspaceId, { name: "Morning brief", kind: "schedule", taskTypeId: h.taskTypeId, schedule, brief: { topic: "News for {{date}}" } });
+    const { trigger, hookPath } = await h.ubyss.triggers.create(h.actor, h.workspaceId, { name: "Morning brief", kind: "schedule", taskTypeId: h.taskTypeId, schedule, brief: { topic: "News for {{date}}" } });
     expect(hookPath).toBeNull();
     expect(trigger).toMatchObject({ kind: "schedule", enabled: true, taskTypeName: "Research brief", createdByName: "Owner", lastFiredAt: null });
     expect(new Date(trigger.nextFireAt!).getTime()).toBeGreaterThan(Date.now() + 59 * 60_000);
 
     // Nothing is due yet.
-    expect(await h.conclave.triggers.fireDue()).toBe(0);
+    expect(await h.ubyss.triggers.fireDue()).toBe(0);
     const later = new Date(Date.now() + 61 * 60_000);
-    expect(await h.conclave.triggers.fireDue(later)).toBe(1);
+    expect(await h.ubyss.triggers.fireDue(later)).toBe(1);
     // The same moment again starts nothing: the clock moved before the task started.
-    expect(await h.conclave.triggers.fireDue(later)).toBe(0);
+    expect(await h.ubyss.triggers.fireDue(later)).toBe(0);
     await h.settle();
 
-    const [after] = await h.conclave.triggers.list(h.actor, h.workspaceId);
+    const [after] = await h.ubyss.triggers.list(h.actor, h.workspaceId);
     expect(after!.lastRunId).toBeTruthy();
     expect(after!.lastError).toBeNull();
-    const run = await h.conclave.orchestrator.get(h.actor, after!.lastRunId!);
+    const run = await h.ubyss.orchestrator.get(h.actor, after!.lastRunId!);
     expect(run.title).toMatch(/^News for \d{4}-\d{2}-\d{2}$/);
     expect(run.startedBy).toEqual({ kind: "schedule", name: "Morning brief" });
     expect(run.status).toBe("waiting");
-    const audit = await h.conclave.insights.audit(h.actor, { area: "task" });
+    const audit = await h.ubyss.insights.audit(h.actor, { area: "task" });
     expect(audit.entries[0]!.detail).toMatchObject({ trigger: "Morning brief" });
   });
 
   it("a webhook keeps each call, answers at once, and starts a task from the body; its address is shown once", async () => {
-    const t = h.conclave.triggers;
+    const t = h.ubyss.triggers;
     const { trigger, hookPath } = await t.create(h.actor, h.workspaceId, { name: "New ticket", kind: "webhook", taskTypeId: h.taskTypeId, brief: { topic: "{{payload.subject}}", audience: "{{payload.team}}" } });
     expect(hookPath).toMatch(/^\/v1\/hooks\/triggers\/[A-Za-z0-9_-]{40,}$/);
     const token = hookPath!.split("/").at(-1)!;
     // Only a hash of the token is kept.
-    const [row] = await h.conclave.db.query<{ token_hash: string }>(`select token_hash from triggers where id = $1`, [trigger.id]);
+    const [row] = await h.ubyss.db.query<{ token_hash: string }>(`select token_hash from triggers where id = $1`, [trigger.id]);
     expect(row!.token_hash).not.toContain(token);
 
     const kept = await t.receiveWebhook(token, { subject: "Refund for order 12", team: "Billing" }, { "webhook-id": "msg_1" });
@@ -87,13 +87,13 @@ describe("triggers", () => {
     await h.settle();
     const [log] = await t.events(h.actor, h.workspaceId, trigger.id);
     expect(log).toMatchObject({ outcome: "started", type: "webhook" });
-    const run = await h.conclave.orchestrator.get(h.actor, log!.runId!);
+    const run = await h.ubyss.orchestrator.get(h.actor, log!.runId!);
     expect(run).toMatchObject({ title: "Refund for order 12", brief: { topic: "Refund for order 12", audience: "Billing" }, startedBy: { kind: "webhook", name: "New ticket" } });
 
     // The sender retries the same delivery: it is counted, and starts nothing.
     expect((await t.receiveWebhook(token, { subject: "Refund for order 12" }, { "webhook-id": "msg_1" })).duplicate).toBe(true);
     await t.processEvents();
-    expect(await h.conclave.db.query(`select 1 from runs`)).toHaveLength(1);
+    expect(await h.ubyss.db.query(`select 1 from runs`)).toHaveLength(1);
     expect((await t.events(h.actor, h.workspaceId, trigger.id))[0]!.duplicates).toBe(1);
 
     await expect(t.receiveWebhook("not-the-token", {})).rejects.toMatchObject({ status: 404 });
@@ -112,7 +112,7 @@ describe("triggers", () => {
   });
 
   it("holds events past the hourly limit instead of losing them, and starts one from the log", async () => {
-    const t = h.conclave.triggers;
+    const t = h.ubyss.triggers;
     const { trigger, hookPath } = await t.create(h.actor, h.workspaceId, { name: "Loop", kind: "webhook", taskTypeId: h.taskTypeId, brief: { topic: "{{payload.n}}" }, options: { maxPerHour: 2 } });
     const token = hookPath!.split("/").at(-1)!;
     for (const n of ["one", "two", "three"]) {
@@ -123,12 +123,12 @@ describe("triggers", () => {
     expect(log.map((e) => e.outcome)).toEqual(["held", "started", "started"]);
     expect(log[0]!.reason).toMatch(/already started 2 tasks/);
     const { runId } = await t.replay(h.actor, h.workspaceId, trigger.id, log[0]!.id);
-    expect((await h.conclave.orchestrator.get(h.actor, runId)).title).toBe("three");
+    expect((await h.ubyss.orchestrator.get(h.actor, runId)).title).toBe("three");
     expect((await t.events(h.actor, h.workspaceId, trigger.id))[0]).toMatchObject({ outcome: "started", runId });
   });
 
   it("checks what it is given, and runs only while its maker may still run tasks here", async () => {
-    const t = h.conclave.triggers;
+    const t = h.ubyss.triggers;
     await expect(t.create(h.actor, h.workspaceId, { name: "", kind: "schedule", taskTypeId: h.taskTypeId, schedule })).rejects.toThrow(/name/);
     await expect(t.create(h.actor, h.workspaceId, { name: "x", kind: "schedule", taskTypeId: h.taskTypeId, brief: { topic: "t" } })).rejects.toThrow(/when it should run/);
     await expect(t.create(h.actor, h.workspaceId, { name: "x", kind: "schedule", taskTypeId: h.taskTypeId, schedule: { mode: "daily", at: "25:00", timeZone: "UTC" }, brief: { topic: "t" } })).rejects.toThrow(/HH:MM/);
@@ -138,28 +138,28 @@ describe("triggers", () => {
 
     const { trigger } = await t.create(h.actor, h.workspaceId, { name: "Hourly", kind: "schedule", taskTypeId: h.taskTypeId, schedule, brief: { topic: "t" } });
     // Its maker becomes a viewer: the schedule keeps its slot but starts nothing, and says why.
-    await h.conclave.db.query(`update memberships set role = 'viewer' where user_id = $1`, [h.actor.userId]);
+    await h.ubyss.db.query(`update memberships set role = 'viewer' where user_id = $1`, [h.actor.userId]);
     expect(await t.fireDue(new Date(Date.now() + 61 * 60_000))).toBe(0);
     const [after] = await t.list(h.actor, h.workspaceId);
     expect(after!.lastError).toMatch(/can no longer run tasks in this workspace/);
-    expect(await h.conclave.db.query(`select 1 from runs`)).toHaveLength(0);
+    expect(await h.ubyss.db.query(`select 1 from runs`)).toHaveLength(0);
     expect(trigger.id).toBe(after!.id);
   });
 });
 
 describe("the map of what really ran", () => {
   it("shows which workspace called which connection, and which handed work to which", async () => {
-    const caller = await h.conclave.workspaces.create(h.actor, { blank: true, name: "Caller", defaultNode: { connectionId: h.connectionId, model: "mock-small" } });
-    const saved = await h.conclave.workspaces.saveTaskType(h.actor, caller.id, "custom", {
+    const caller = await h.ubyss.workspaces.create(h.actor, { blank: true, name: "Caller", defaultNode: { connectionId: h.connectionId, model: "mock-small" } });
+    const saved = await h.ubyss.workspaces.saveTaskType(h.actor, caller.id, "custom", {
       key: "custom",
       name: "Custom",
       inputFields: [{ key: "request", label: "Request", type: "text", required: true }],
       workflow: { version: 1, steps: [{ kind: "workspace", key: "delegate", workspace: h.workspaceId, taskType: "research-brief", inputs: { topic: "{{input.request}}" }, until: "draft", optional: false, timeoutMs: 3_600_000 }] } as never,
     });
-    await h.conclave.orchestrator.start(h.actor, { workspaceId: caller.id, taskTypeId: saved.taskTypes.find((t) => t.key === "custom")!.id, brief: { request: "Tide pools" } });
+    await h.ubyss.orchestrator.start(h.actor, { workspaceId: caller.id, taskTypeId: saved.taskTypes.find((t) => t.key === "custom")!.id, brief: { request: "Tide pools" } });
     await h.settle();
 
-    const map = await h.conclave.insights.map(h.actor, 7);
+    const map = await h.ubyss.insights.map(h.actor, 7);
     expect(map.workspaces.map((w) => [w.name, w.tasks]).sort()).toEqual([
       ["Caller", 1],
       ["Research Brief", 0],
@@ -171,19 +171,19 @@ describe("the map of what really ran", () => {
     expect(map.calls[0]!.costUsd).toBeCloseTo(map.workspaces.find((w) => w.name === "Research Brief")!.costUsd, 6);
 
     // Each line opens the tasks behind it: the sub-task made the calls, and it says who started it.
-    const behind = await h.conclave.insights.mapTasks(h.actor, { kind: "call", workspaceId: h.workspaceId, connectionId: h.connectionId }, 7);
+    const behind = await h.ubyss.insights.mapTasks(h.actor, { kind: "call", workspaceId: h.workspaceId, connectionId: h.connectionId }, 7);
     expect(behind.total).toBe(1);
     expect(behind.tasks[0]).toMatchObject({ workspaceId: h.workspaceId, calls: 2, failures: 0, startedBy: { workspaceId: caller.id, title: "Tide pools" } });
     expect(behind.tasks[0]!.costUsd).toBeCloseTo(map.calls[0]!.costUsd, 6);
-    const handed = await h.conclave.insights.mapTasks(h.actor, { kind: "handoff", fromWorkspaceId: caller.id, toWorkspaceId: h.workspaceId }, 7);
+    const handed = await h.ubyss.insights.mapTasks(h.actor, { kind: "handoff", fromWorkspaceId: caller.id, toWorkspaceId: h.workspaceId }, 7);
     expect(handed.tasks.map((t) => [t.id, t.calls])).toEqual([[behind.tasks[0]!.id, null]]);
-    expect((await h.conclave.insights.mapTasks(h.actor, { kind: "handoff", fromWorkspaceId: h.workspaceId, toWorkspaceId: caller.id }, 7)).tasks).toEqual([]);
-    await expect(h.conclave.insights.map(h.actor, 5)).rejects.toThrow();
+    expect((await h.ubyss.insights.mapTasks(h.actor, { kind: "handoff", fromWorkspaceId: h.workspaceId, toWorkspaceId: caller.id }, 7)).tasks).toEqual([]);
+    await expect(h.ubyss.insights.map(h.actor, 5)).rejects.toThrow();
     // Someone who cannot see a personal workspace does not see it on the map either.
-    await h.conclave.db.query(`update workspaces set private = true, created_by = $2 where id = $1`, [h.workspaceId, h.actor.userId]);
-    const theirs = await h.conclave.insights.map({ orgId: h.actor.orgId, userId: "00000000-0000-7000-8000-000000000001" }, 7);
+    await h.ubyss.db.query(`update workspaces set private = true, created_by = $2 where id = $1`, [h.workspaceId, h.actor.userId]);
+    const theirs = await h.ubyss.insights.map({ orgId: h.actor.orgId, userId: "00000000-0000-7000-8000-000000000001" }, 7);
     expect(theirs.calls).toEqual([]);
     expect(theirs.handoffs).toEqual([]);
-    expect((await h.conclave.insights.mapTasks({ orgId: h.actor.orgId, userId: "00000000-0000-7000-8000-000000000001" }, { kind: "call", workspaceId: h.workspaceId, connectionId: h.connectionId }, 7)).tasks).toEqual([]);
+    expect((await h.ubyss.insights.mapTasks({ orgId: h.actor.orgId, userId: "00000000-0000-7000-8000-000000000001" }, { kind: "call", workspaceId: h.workspaceId, connectionId: h.connectionId }, 7)).tasks).toEqual([]);
   });
 });

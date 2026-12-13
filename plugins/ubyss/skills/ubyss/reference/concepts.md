@@ -25,7 +25,7 @@ switch, and egress limited to the hosts the module declares.
 | `knowledge@1` | a notes folder, a search endpoint |
 
 - **Docks** run modules outside the server: remote (HTTP), sidecar, and the **Local Bridge**, a program on a
-  person's computer that connects out to Conclave, so tools signed in there (Claude Code on their plan) can
+  person's computer that connects out to Ubyss, so tools signed in there (Claude Code on their plan) can
   be used without the sign-in leaving the computer. Each connection on a bridge gets its own worker.
 - Some connections have **choices** options, such as Claude Code's "Tool permissions" (search the web, read
   pages, change files, run commands). Anything not ticked is refused.
@@ -77,7 +77,7 @@ an approval before each call. Rules are checked before money is held.
 
 Inside a task: sub-tasks nest at most 5 deep and 100 in all; at most 200 calls (10 per node); a node asked the
 same thing 3 times is stopped; a loop whose round ends where the last did stops early. Between tasks: requests
-a task sends to Conclave carry a signed header naming it, so a trigger never restarts the task that reached it
+a task sends to Ubyss carry a signed header naming it, so a trigger never restarts the task that reached it
 and trigger chains stop at 3; near-duplicate events are held; a workspace holds automatic starts after 30 in 10
 minutes or once an hour's spend passes a quarter of its monthly budget; a webhook that starts 60 tasks in an hour is stopped.
 

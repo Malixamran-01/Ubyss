@@ -1,3 +1,4 @@
+import "./lib/legacy-storage";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createRootRoute,

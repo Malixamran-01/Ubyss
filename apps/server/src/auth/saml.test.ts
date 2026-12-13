@@ -1,6 +1,6 @@
-import { createConclave, SecretVault, type Conclave } from "@conclave/core";
-import { createTestDb } from "@conclave/db";
-import mockModel from "@conclave/module-mock-model";
+import { createUbyss, SecretVault, type Ubyss } from "@ubyss/core";
+import { createTestDb } from "@ubyss/db";
+import mockModel from "@ubyss/module-mock-model";
 import type { FastifyInstance } from "fastify";
 import { randomUUID } from "node:crypto";
 import { inflateRawSync } from "node:zlib";
@@ -21,7 +21,7 @@ const PASSWORD = "correct horse battery";
 
 let idp: { key: string; cert: string };
 let other: { key: string; cert: string };
-let conclave: Conclave;
+let ubyss: Ubyss;
 let app: FastifyInstance;
 let ownerCookie = "";
 
@@ -66,9 +66,9 @@ function settings(extra: Partial<SamlSettings> = {}): SamlSettings {
 }
 
 async function boot(saml: SamlSettings | null = settings()) {
-  conclave = await createConclave({ db: await createTestDb(), modules: [mockModel], masterKey: SecretVault.generateMasterKey() });
-  await conclave.bootstrapOwner();
-  app = await buildApp({ conclave, publicUrl: PUBLIC, saml: saml ? new SamlSignIn(saml) : null });
+  ubyss = await createUbyss({ db: await createTestDb(), modules: [mockModel], masterKey: SecretVault.generateMasterKey() });
+  await ubyss.bootstrapOwner();
+  app = await buildApp({ ubyss, publicUrl: PUBLIC, saml: saml ? new SamlSignIn(saml) : null });
   const res = await app.inject({ method: "POST", url: "/v1/auth/setup", payload: { name: "Ada", email: "ada@example.com", password: PASSWORD, orgName: "Ada Co" } });
   ownerCookie = String([res.headers["set-cookie"] ?? []].flat()[0] ?? "").split(";")[0]!;
 }
@@ -76,8 +76,8 @@ async function boot(saml: SamlSettings | null = settings()) {
 beforeEach(() => boot());
 afterEach(async () => {
   await app.close();
-  await conclave.stop();
-  await conclave.db.close();
+  await ubyss.stop();
+  await ubyss.db.close();
 });
 
 /** Start a sign-in and read the request ID the IdP would answer. */
@@ -174,7 +174,7 @@ describe("SAML sign-in (ACC-001)", () => {
     expect(r).toMatchObject({ status: 303, location: "/" });
     const me = await app.inject({ method: "GET", url: "/v1/me", headers: { cookie: r.cookie } });
     expect(JSON.parse(me.body).user).toMatchObject({ email: "ada@example.com" });
-    const [identity] = await conclave.db.query<{ provider: string; subject: string }>(`select provider, subject from identities`);
+    const [identity] = await ubyss.db.query<{ provider: string; subject: string }>(`select provider, subject from identities`);
     expect(identity).toEqual({ provider: `saml:${IDP}`, subject: "user-ada@example.com" });
   });
 
@@ -229,9 +229,9 @@ describe("SAML sign-in (ACC-001)", () => {
 describe("SAML settings from the environment", () => {
   it("reads metadata XML, applies the switches, and refuses a setup with no certificate", async () => {
     const { samlFromEnv } = await import("./saml");
-    const s = await samlFromEnv({ CONCLAVE_SAML_METADATA: metadataXml(), CONCLAVE_SAML_NAME: "Okta", CONCLAVE_SAML_IDP_INITIATED: "true" }, PUBLIC);
+    const s = await samlFromEnv({ UBYSS_SAML_METADATA: metadataXml(), UBYSS_SAML_NAME: "Okta", UBYSS_SAML_IDP_INITIATED: "true" }, PUBLIC);
     expect(s).toMatchObject({ name: "Okta", idpEntityId: IDP, idpSsoUrl: SSO, acsUrl: ACS, allowIdpInitiated: true, trustEmail: true });
     expect(await samlFromEnv({}, PUBLIC)).toBeNull();
-    await expect(samlFromEnv({ CONCLAVE_SAML_SSO_URL: SSO }, PUBLIC)).rejects.toThrow(/signing certificate/);
+    await expect(samlFromEnv({ UBYSS_SAML_SSO_URL: SSO }, PUBLIC)).rejects.toThrow(/signing certificate/);
   });
 });

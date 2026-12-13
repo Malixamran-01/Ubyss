@@ -5,7 +5,7 @@ import {
   type PluginCategory,
   type PluginDto,
   type PluginFieldDto,
-} from "@conclave/contract";
+} from "@ubyss/contract";
 import {
   useInfiniteQuery,
   useMutation,
@@ -65,9 +65,9 @@ const ADDS: Record<PluginDto["kind"], string> = {
 
 /** Modules whose models cost nothing per call. */
 const FREE = new Set([
-  "conclave/ollama",
-  "conclave/mock-model",
-  "conclave/local-models",
+  "ubyss/ollama",
+  "ubyss/mock-model",
+  "ubyss/local-models",
 ]);
 
 const lookOf = (p: PluginDto) => moduleLook(`plugin:${p.id}`, p.name);
@@ -116,7 +116,7 @@ export function signInWithOAuth(
       new Promise((resolve) => {
         const popup = window.open(
           authorizeUrl,
-          "conclave-oauth",
+          "ubyss-oauth",
           "popup,width=520,height=720",
         );
         if (!popup) {
@@ -140,7 +140,7 @@ export function signInWithOAuth(
             message?: string;
           } | null;
           if (
-            d?.type === "conclave-oauth" &&
+            d?.type === "ubyss-oauth" &&
             (d.id === connectionId || d.id === null)
           )
             finish({ ok: !!d.ok, message: d.message ?? "" });
@@ -362,16 +362,16 @@ function Connect({
   const first = useRef<HTMLInputElement>(null);
   useEffect(() => first.current?.focus(), []);
   const oauthApi = p.kind === "api" && p.auth === "oauth";
-  const local = p.moduleId === "conclave/local-models";
+  const local = p.moduleId === "ubyss/local-models";
   // A coding tool on the person's own plan: the setup steps pick the device, so there is no field to type it in.
   const planBridge =
-    p.moduleId === "conclave/bridge" && p.values.plan === "yes";
+    p.moduleId === "ubyss/bridge" && p.values.plan === "yes";
   const setDevice = useCallback(
     (name: string) =>
       setEntered((v) => (v.device === name ? v : { ...v, device: name })),
     [],
   );
-  const ollama = p.moduleId === "conclave/ollama";
+  const ollama = p.moduleId === "ubyss/ollama";
   const [picked, setPicked] = useState<Set<string>>(new Set());
 
   const finishWith = async (conn: ConnectionDto) => {
@@ -634,7 +634,7 @@ function Connect({
             {p.id === "chatgpt-plan"
               ? "A window opens at chatgpt.com. Requests count against your plan's own limits, so nothing is charged here"
               : p.auth === "oauth"
-                ? `A window opens at ${p.publisher} to sign in. Conclave keeps the access it grants encrypted, renews it, and never shares it when you publish`
+                ? `A window opens at ${p.publisher} to sign in. Ubyss keeps the access it grants encrypted, renews it, and never shares it when you publish`
                 : "Keys are encrypted at rest, never shown again, and never shared when you publish"}
           </p>
         )}
@@ -724,8 +724,8 @@ function Connect({
 /** How to connect each "your plan" entry, in the order a person does it. */
 const PLAN_STEPS: Record<string, string[]> = {
   "chatgpt-plan": [
-    "Sign in with your ChatGPT account in the window that opens, and allow Conclave to use your plan",
-    "Works when Conclave runs on this computer. On a shared server, use an OpenAI API key instead",
+    "Sign in with your ChatGPT account in the window that opens, and allow Ubyss to use your plan",
+    "Works when Ubyss runs on this computer. On a shared server, use an OpenAI API key instead",
   ],
 };
 

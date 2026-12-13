@@ -86,19 +86,19 @@ class SoftAuthenticator {
 }
 
 async function owner(h: Harness): Promise<Session> {
-  return h.conclave.accounts.setup({ name: "Ada", email: "ada@example.com", password: PASSWORD });
+  return h.ubyss.accounts.setup({ name: "Ada", email: "ada@example.com", password: PASSWORD });
 }
 
 async function addPasskey(h: Harness, userId: string, auth = new SoftAuthenticator()) {
-  const me = await h.conclave.accounts.me((await h.conclave.accounts.fromSession((await h.conclave.accounts.sessionFor(userId, {}, "test")).token))!);
-  const { challengeId, options } = await h.conclave.mfa.passkeyRegistrationOptions(me.user);
-  const passkey = await h.conclave.mfa.passkeyRegister(userId, { challengeId, response: auth.create(options as never) as never, name: "Laptop" });
+  const me = await h.ubyss.accounts.me((await h.ubyss.accounts.fromSession((await h.ubyss.accounts.sessionFor(userId, {}, "test")).token))!);
+  const { challengeId, options } = await h.ubyss.mfa.passkeyRegistrationOptions(me.user);
+  const passkey = await h.ubyss.mfa.passkeyRegister(userId, { challengeId, response: auth.create(options as never) as never, name: "Laptop" });
   return { auth, passkey };
 }
 
 const secretOf = async (h: Harness, userId: string) => {
-  const [row] = await h.conclave.db.query<{ secret_sealed: string }>(`select secret_sealed from user_totp where user_id = $1`, [userId]);
-  return base32Decode((h.conclave as unknown as { mfa: { vault: { openPersonal(s: string): string } } }).mfa.vault.openPersonal(row!.secret_sealed));
+  const [row] = await h.ubyss.db.query<{ secret_sealed: string }>(`select secret_sealed from user_totp where user_id = $1`, [userId]);
+  return base32Decode((h.ubyss as unknown as { mfa: { vault: { openPersonal(s: string): string } } }).mfa.vault.openPersonal(row!.secret_sealed));
 };
 
 describe("TOTP (ACC-002)", () => {
@@ -115,29 +115,29 @@ describe("TOTP (ACC-002)", () => {
     h = await harness();
     const s = await owner(h);
     const userId = s.principal.userId;
-    const setup = await h.conclave.mfa.totpSetup(userId, "ada@example.com");
-    expect(setup.uri).toMatch(/^otpauth:\/\/totp\/Conclave%3Aada%40example\.com\?secret=[A-Z2-7]+&issuer=Conclave/);
+    const setup = await h.ubyss.mfa.totpSetup(userId, "ada@example.com");
+    expect(setup.uri).toMatch(/^otpauth:\/\/totp\/Ubyss%3Aada%40example\.com\?secret=[A-Z2-7]+&issuer=Ubyss/);
     expect(setup.qr).toMatch(/^data:image\/svg\+xml;base64,/);
     // The seed is sealed, not stored in plain text.
-    expect(JSON.stringify(await h.conclave.db.query(`select * from user_totp`))).not.toContain(setup.secret);
+    expect(JSON.stringify(await h.ubyss.db.query(`select * from user_totp`))).not.toContain(setup.secret);
 
-    await expect(h.conclave.mfa.totpEnable(userId, "000000")).rejects.toThrow(/not right/);
+    await expect(h.ubyss.mfa.totpEnable(userId, "000000")).rejects.toThrow(/not right/);
     const seed = base32Decode(setup.secret);
-    const { recoveryCodes } = await h.conclave.mfa.totpEnable(userId, totp(seed, new Date()));
+    const { recoveryCodes } = await h.ubyss.mfa.totpEnable(userId, totp(seed, new Date()));
     expect(recoveryCodes).toHaveLength(10);
-    expect((await h.conclave.mfa.security(userId)).totp).toEqual({ enabled: true, recoveryCodesLeft: 10 });
+    expect((await h.ubyss.mfa.security(userId)).totp).toEqual({ enabled: true, recoveryCodesLeft: 10 });
 
-    const first = await h.conclave.accounts.signIn({ email: "ada@example.com", password: PASSWORD });
+    const first = await h.ubyss.accounts.signIn({ email: "ada@example.com", password: PASSWORD });
     expect("mfaRequired" in first && first.mfaRequired.methods).toEqual(["totp", "recovery"]);
     const ticket = "mfaRequired" in first ? first.mfaRequired.ticket : "";
 
     // The code used to enable is spent; the same step cannot be used again.
-    await expect(h.conclave.accounts.completeSignIn({ ticket, code: totp(seed, new Date()) })).rejects.toThrow(/not right/);
+    await expect(h.ubyss.accounts.completeSignIn({ ticket, code: totp(seed, new Date()) })).rejects.toThrow(/not right/);
     const next = totp(seed, new Date(Date.now() + 30_000));
-    const session = await h.conclave.accounts.completeSignIn({ ticket, code: next });
+    const session = await h.ubyss.accounts.completeSignIn({ ticket, code: next });
     expect(session.principal.userId).toBe(userId);
     // The ticket is single-use.
-    await expect(h.conclave.accounts.completeSignIn({ ticket, code: next })).rejects.toThrow(/expired/);
+    await expect(h.ubyss.accounts.completeSignIn({ ticket, code: next })).rejects.toThrow(/expired/);
     expect(await secretOf(h, userId)).toEqual(seed);
   });
 
@@ -145,27 +145,27 @@ describe("TOTP (ACC-002)", () => {
     h = await harness();
     const s = await owner(h);
     const userId = s.principal.userId;
-    const setup = await h.conclave.mfa.totpSetup(userId, "ada");
-    const { recoveryCodes } = await h.conclave.mfa.totpEnable(userId, totp(base32Decode(setup.secret), new Date()));
+    const setup = await h.ubyss.mfa.totpSetup(userId, "ada");
+    const { recoveryCodes } = await h.ubyss.mfa.totpEnable(userId, totp(base32Decode(setup.secret), new Date()));
 
     const ticketOf = async () => {
-      const r = await h.conclave.accounts.signIn({ email: "ada@example.com", password: PASSWORD });
+      const r = await h.ubyss.accounts.signIn({ email: "ada@example.com", password: PASSWORD });
       return "mfaRequired" in r ? r.mfaRequired.ticket : "";
     };
     const t1 = await ticketOf();
-    await h.conclave.accounts.completeSignIn({ ticket: t1, recoveryCode: recoveryCodes[0]!.toUpperCase() });
+    await h.ubyss.accounts.completeSignIn({ ticket: t1, recoveryCode: recoveryCodes[0]!.toUpperCase() });
     const t2 = await ticketOf();
-    await expect(h.conclave.accounts.completeSignIn({ ticket: t2, recoveryCode: recoveryCodes[0]! })).rejects.toThrow(/not right/);
-    expect((await h.conclave.mfa.security(userId)).totp.recoveryCodesLeft).toBe(9);
+    await expect(h.ubyss.accounts.completeSignIn({ ticket: t2, recoveryCode: recoveryCodes[0]! })).rejects.toThrow(/not right/);
+    expect((await h.ubyss.mfa.security(userId)).totp.recoveryCodesLeft).toBe(9);
 
-    for (let i = 0; i < 3; i++) await expect(h.conclave.accounts.completeSignIn({ ticket: t2, code: "123456" })).rejects.toThrow(/not right/);
-    await expect(h.conclave.accounts.completeSignIn({ ticket: t2, code: "123456" })).rejects.toThrow(/Too many/);
-    await expect(h.conclave.accounts.completeSignIn({ ticket: t2, recoveryCode: recoveryCodes[1]! })).rejects.toThrow(/expired/);
+    for (let i = 0; i < 3; i++) await expect(h.ubyss.accounts.completeSignIn({ ticket: t2, code: "123456" })).rejects.toThrow(/not right/);
+    await expect(h.ubyss.accounts.completeSignIn({ ticket: t2, code: "123456" })).rejects.toThrow(/Too many/);
+    await expect(h.ubyss.accounts.completeSignIn({ ticket: t2, recoveryCode: recoveryCodes[1]! })).rejects.toThrow(/expired/);
 
     // Turning it off needs a code too.
-    await expect(h.conclave.mfa.totpDisable(userId, { code: "000000" })).rejects.toThrow(/not right/);
-    await h.conclave.mfa.totpDisable(userId, { recoveryCode: recoveryCodes[2]! });
-    expect("token" in (await h.conclave.accounts.signIn({ email: "ada@example.com", password: PASSWORD }))).toBe(true);
+    await expect(h.ubyss.mfa.totpDisable(userId, { code: "000000" })).rejects.toThrow(/not right/);
+    await h.ubyss.mfa.totpDisable(userId, { recoveryCode: recoveryCodes[2]! });
+    expect("token" in (await h.ubyss.accounts.signIn({ email: "ada@example.com", password: PASSWORD }))).toBe(true);
   });
 });
 
@@ -176,13 +176,13 @@ describe("Passkeys (ACC-002)", () => {
     const { auth, passkey } = await addPasskey(h, s.principal.userId);
     expect(passkey).toMatchObject({ name: "Laptop", synced: false, lastUsedAt: null });
 
-    const { challengeId, options } = await h.conclave.mfa.passkeySignInOptions();
-    const session = await h.conclave.accounts.signInWithPasskey({ challengeId, response: auth.get(options as never) });
+    const { challengeId, options } = await h.ubyss.mfa.passkeySignInOptions();
+    const session = await h.ubyss.accounts.signInWithPasskey({ challengeId, response: auth.get(options as never) });
     expect(session.principal.userId).toBe(s.principal.userId);
-    expect((await h.conclave.mfa.security(s.principal.userId)).passkeys[0]!.lastUsedAt).not.toBeNull();
+    expect((await h.ubyss.mfa.security(s.principal.userId)).passkeys[0]!.lastUsedAt).not.toBeNull();
 
     // Challenges are single-use.
-    await expect(h.conclave.accounts.signInWithPasskey({ challengeId, response: auth.get(options as never) })).rejects.toThrow(/expired/);
+    await expect(h.ubyss.accounts.signInWithPasskey({ challengeId, response: auth.get(options as never) })).rejects.toThrow(/expired/);
   });
 
   it("refuses a passkey from another origin, without user verification, or with a counter that went back", async () => {
@@ -191,29 +191,29 @@ describe("Passkeys (ACC-002)", () => {
     const { auth } = await addPasskey(h, s.principal.userId);
 
     const elsewhere = Object.assign(Object.create(Object.getPrototypeOf(auth)), auth, { opts: { origin: "https://evil.example" } }) as SoftAuthenticator;
-    let o = await h.conclave.mfa.passkeySignInOptions();
-    await expect(h.conclave.accounts.signInWithPasskey({ challengeId: o.challengeId, response: elsewhere.get(o.options as never) })).rejects.toThrow(/did not check out/);
+    let o = await h.ubyss.mfa.passkeySignInOptions();
+    await expect(h.ubyss.accounts.signInWithPasskey({ challengeId: o.challengeId, response: elsewhere.get(o.options as never) })).rejects.toThrow(/did not check out/);
 
     const noUv = Object.assign(Object.create(Object.getPrototypeOf(auth)), auth, { opts: { uv: false } }) as SoftAuthenticator;
-    o = await h.conclave.mfa.passkeySignInOptions();
-    await expect(h.conclave.accounts.signInWithPasskey({ challengeId: o.challengeId, response: noUv.get(o.options as never) })).rejects.toThrow(/did not check out/);
+    o = await h.ubyss.mfa.passkeySignInOptions();
+    await expect(h.ubyss.accounts.signInWithPasskey({ challengeId: o.challengeId, response: noUv.get(o.options as never) })).rejects.toThrow(/did not check out/);
 
     // A good sign-in moves the stored counter forward; replaying an older counter is refused.
-    o = await h.conclave.mfa.passkeySignInOptions();
-    await h.conclave.accounts.signInWithPasskey({ challengeId: o.challengeId, response: auth.get(o.options as never) });
-    await h.conclave.db.query(`update passkeys set counter = 1000`);
-    o = await h.conclave.mfa.passkeySignInOptions();
-    await expect(h.conclave.accounts.signInWithPasskey({ challengeId: o.challengeId, response: auth.get(o.options as never) })).rejects.toThrow(/cloned/);
+    o = await h.ubyss.mfa.passkeySignInOptions();
+    await h.ubyss.accounts.signInWithPasskey({ challengeId: o.challengeId, response: auth.get(o.options as never) });
+    await h.ubyss.db.query(`update passkeys set counter = 1000`);
+    o = await h.ubyss.mfa.passkeySignInOptions();
+    await expect(h.ubyss.accounts.signInWithPasskey({ challengeId: o.challengeId, response: auth.get(o.options as never) })).rejects.toThrow(/cloned/);
   });
 
   it("works as the second factor after a password", async () => {
     h = await harness();
     const s = await owner(h);
     const { auth } = await addPasskey(h, s.principal.userId);
-    const r = await h.conclave.accounts.signIn({ email: "ada@example.com", password: PASSWORD });
+    const r = await h.ubyss.accounts.signIn({ email: "ada@example.com", password: PASSWORD });
     if (!("mfaRequired" in r)) throw new Error("expected a second step");
     expect(r.mfaRequired.methods).toEqual(["passkey"]);
-    const session = await h.conclave.accounts.completeSignIn({ ticket: r.mfaRequired.ticket, passkey: auth.get(r.mfaRequired.passkeyOptions as never) });
+    const session = await h.ubyss.accounts.completeSignIn({ ticket: r.mfaRequired.ticket, passkey: auth.get(r.mfaRequired.passkeyOptions as never) });
     expect(session.principal.userId).toBe(s.principal.userId);
   });
 
@@ -221,10 +221,10 @@ describe("Passkeys (ACC-002)", () => {
     h = await harness();
     const s = await owner(h);
     const { passkey } = await addPasskey(h, s.principal.userId);
-    await h.conclave.db.query(`update users set password_hash = null where id = $1`, [s.principal.userId]);
-    await expect(h.conclave.mfa.removePasskey(s.principal.userId, passkey.id)).rejects.toThrow(/only way/);
-    await h.conclave.db.query(`update users set password_hash = 'x' where id = $1`, [s.principal.userId]);
-    await h.conclave.mfa.removePasskey(s.principal.userId, passkey.id);
-    expect((await h.conclave.mfa.security(s.principal.userId)).passkeys).toEqual([]);
+    await h.ubyss.db.query(`update users set password_hash = null where id = $1`, [s.principal.userId]);
+    await expect(h.ubyss.mfa.removePasskey(s.principal.userId, passkey.id)).rejects.toThrow(/only way/);
+    await h.ubyss.db.query(`update users set password_hash = 'x' where id = $1`, [s.principal.userId]);
+    await h.ubyss.mfa.removePasskey(s.principal.userId, passkey.id);
+    expect((await h.ubyss.mfa.security(s.principal.userId)).passkeys).toEqual([]);
   });
 });

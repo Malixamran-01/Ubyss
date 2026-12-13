@@ -1,5 +1,5 @@
 {
-  "name": "@conclave/module-ollama",
+  "name": "@ubyss/module-ollama",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -8,8 +8,8 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@conclave/contract": "*",
-    "@conclave/module-sdk": "*",
-    "@conclave/module-openai-compatible": "*"
+    "@ubyss/contract": "*",
+    "@ubyss/module-sdk": "*",
+    "@ubyss/module-openai-compatible": "*"
   }
 }

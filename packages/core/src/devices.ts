@@ -1,6 +1,7 @@
 import { createHash, createPrivateKey, createPublicKey, hkdfSync, randomInt, sign, verify, type KeyObject } from "node:crypto";
-import { newId } from "@conclave/contract";
-import { iso, type Db } from "@conclave/db";
+import { KEY_SALT } from "./legacy";
+import { newId } from "@ubyss/contract";
+import { iso, type Db } from "@ubyss/db";
 import { audit } from "./connections";
 import { invalid, notFound, type Actor } from "./errors";
 
@@ -50,7 +51,7 @@ const normaliseCode = (code: string) => code.toUpperCase().replace(/[^A-Z0-9]/g,
 
 /** The server's signing key, derived from the master key so it survives restarts and needs no extra file. */
 export function bridgeSigningKey(masterKey: Buffer): KeyObject {
-  const seed = Buffer.from(hkdfSync("sha256", masterKey, "conclave", "local-bridge-signing-key", 32));
+  const seed = Buffer.from(hkdfSync("sha256", masterKey, KEY_SALT, "local-bridge-signing-key", 32));
   // PKCS#8 wrapper for a raw Ed25519 seed.
   const der = Buffer.concat([Buffer.from("302e020100300506032b657004220420", "hex"), seed]);
   return createPrivateKey({ key: der, format: "der", type: "pkcs8" });
@@ -61,7 +62,7 @@ export function bridgeSigningKey(masterKey: Buffer): KeyObject {
  * the bridge's, so a signature made for one can never be used for the other.
  */
 export function remoteSigningKey(masterKey: Buffer): KeyObject {
-  const seed = Buffer.from(hkdfSync("sha256", masterKey, "conclave", "remote-module-signing-key", 32));
+  const seed = Buffer.from(hkdfSync("sha256", masterKey, KEY_SALT, "remote-module-signing-key", 32));
   const der = Buffer.concat([Buffer.from("302e020100300506032b657004220420", "hex"), seed]);
   return createPrivateKey({ key: der, format: "der", type: "pkcs8" });
 }

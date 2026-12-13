@@ -16,8 +16,8 @@ import {
   type TraceSystemDto,
   type UsageInsightsDto,
   type UsageSliceDto,
-} from "@conclave/contract";
-import { iso, num, type Db } from "@conclave/db";
+} from "@ubyss/contract";
+import { iso, num, type Db } from "@ubyss/db";
 import { invalid, notFound, type Actor } from "./errors";
 import type { RunRow, StepRow } from "./dto";
 

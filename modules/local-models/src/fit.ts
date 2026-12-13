@@ -1,4 +1,4 @@
-import { GENERATION_SETTINGS, type LocalFitDto, type LocalFitMode, type LocalGenerationSettings, type LocalModelSettings } from "@conclave/contract";
+import { GENERATION_SETTINGS, type LocalFitDto, type LocalFitMode, type LocalGenerationSettings, type LocalModelSettings } from "@ubyss/contract";
 
 /** What a model's header says about its shape. */
 export interface ModelShape {
@@ -14,7 +14,7 @@ export interface ModelShape {
 
 /**
  * What this machine has to give. Free VRAM already leaves out what other programs use; held
- * memory is what Conclave's other loaded models take, which a new model has to share with.
+ * memory is what Ubyss's other loaded models take, which a new model has to share with.
  */
 export interface Machine {
   gpu: boolean;

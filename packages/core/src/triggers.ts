@@ -1,4 +1,5 @@
 import { createHash, createHmac, hkdfSync, randomBytes, timingSafeEqual } from "node:crypto";
+import { KEY_SALT, LEGACY_CAUSE_HEADER } from "./legacy";
 import {
   NodeCallError,
   newId,
@@ -16,11 +17,11 @@ import {
   type TriggerSchedule,
   type TriggerSourceDto,
   type TriggerTestDto,
-} from "@conclave/contract";
-import { iso, json, num, type Db, type Queryable } from "@conclave/db";
+} from "@ubyss/contract";
+import { iso, json, num, type Db, type Queryable } from "@ubyss/db";
 import { Access, isRole, type Principal } from "./access";
 import { audit, type Connections } from "./connections";
-import { ConclaveError, invalid, notFound, type Actor } from "./errors";
+import { UbyssError, invalid, notFound, type Actor } from "./errors";
 import type { ModuleRegistry } from "./modules";
 import { localClock } from "./notifications";
 import { CAUSE_HEADER, MAX_CHAIN, readCause } from "./cause";
@@ -315,7 +316,7 @@ export class Triggers {
     this.connections = connections;
     this.registry = registry;
     this.publicUrl = opts.publicUrl.replace(/\/+$/, "");
-    this.hookKey = Buffer.from(hkdfSync("sha256", opts.masterKey, "conclave", "trigger-hook-key", 32));
+    this.hookKey = Buffer.from(hkdfSync("sha256", opts.masterKey, KEY_SALT, "trigger-hook-key", 32));
   }
 
   private dto(r: TriggerRow): TriggerDto {
@@ -437,10 +438,10 @@ export class Triggers {
     return out;
   }
 
-  /** Point the other system at Conclave's address, when the module can. */
+  /** Point the other system at Ubyss's address, when the module can. */
   async register(actor: Actor, connectionId: string): Promise<{ message: string }> {
     const { port, name } = await this.port(actor.orgId, connectionId, actor.userId);
-    if (!port.register) throw invalid([`${name} has to be pointed at Conclave by hand: copy the address into its webhook settings.`]);
+    if (!port.register) throw invalid([`${name} has to be pointed at Ubyss by hand: copy the address into its webhook settings.`]);
     const message = await port.register(`${this.publicUrl}${this.hookPath(connectionId)}`);
     await audit(this.db, actor, "trigger.registered", connectionId, { name });
     return { message };
@@ -538,10 +539,10 @@ export class Triggers {
    */
   async receiveWebhook(token: string, payload: unknown, headers: Record<string, string> = {}): Promise<{ eventId: string; duplicate: boolean }> {
     const [row] = await this.db.query<TriggerRow>(`${SELECT} where t.token_hash = $1 and t.kind = 'webhook'`, [hash(token)]);
-    if (!row) throw new ConclaveError(404, "Unknown trigger", "This address does not start anything. It may have been deleted.");
-    if (!row.enabled) throw new ConclaveError(409, "This trigger is turned off");
+    if (!row) throw new UbyssError(404, "Unknown trigger", "This address does not start anything. It may have been deleted.");
+    if (!row.enabled) throw new UbyssError(409, "This trigger is turned off");
     const external = deliveryId(headers) ?? newId();
-    const [stored] = await this.store(this.db, row.org_id, `webhook:${row.id}`, [{ id: external, type: "webhook", data: payload ?? null }], readCause(headers[CAUSE_HEADER]));
+    const [stored] = await this.store(this.db, row.org_id, `webhook:${row.id}`, [{ id: external, type: "webhook", data: payload ?? null }], readCause(headers[CAUSE_HEADER] ?? headers[LEGACY_CAUSE_HEADER]));
     this.processSoon();
     return stored!;
   }
@@ -550,23 +551,23 @@ export class Triggers {
   async receive(connectionId: string, token: string, req: ChannelRequest): Promise<{ status: number; body?: string; contentType?: string }> {
     const expected = Buffer.from(this.hookToken(connectionId));
     const given = Buffer.from(token);
-    const unknown = () => new ConclaveError(404, "Unknown address", "This address does not belong to a connection that sends events.");
+    const unknown = () => new UbyssError(404, "Unknown address", "This address does not belong to a connection that sends events.");
     if (given.length !== expected.length || !timingSafeEqual(given, expected)) throw unknown();
     const [conn] = await this.db.query<{ org_id: string; module_id: string; disabled_at: Date | null }>(`select org_id, module_id, disabled_at from connections where id = $1`, [connectionId]);
     if (!conn || !this.isTriggerModule(conn.module_id)) throw unknown();
-    if (conn.disabled_at) throw new ConclaveError(409, "This connection is turned off");
+    if (conn.disabled_at) throw new UbyssError(409, "This connection is turned off");
     const { port } = await this.port(conn.org_id, connectionId);
     if (!port.receive) throw unknown();
     let receipt: Awaited<ReturnType<NonNullable<TriggerPortV1["receive"]>>>;
     try {
       receipt = await port.receive(req);
     } catch (err) {
-      if (err instanceof NodeCallError && err.code === "auth") throw new ConclaveError(401, "Not signed", err.message);
-      if (err instanceof NodeCallError && err.code === "invalid_request") throw new ConclaveError(400, "Not an event", err.message);
+      if (err instanceof NodeCallError && err.code === "auth") throw new UbyssError(401, "Not signed", err.message);
+      if (err instanceof NodeCallError && err.code === "invalid_request") throw new UbyssError(400, "Not an event", err.message);
       throw err;
     }
     if (receipt.events.length) {
-      await this.store(this.db, conn.org_id, connectionId, receipt.events, readCause(req.headers[CAUSE_HEADER]));
+      await this.store(this.db, conn.org_id, connectionId, receipt.events, readCause(req.headers[CAUSE_HEADER] ?? req.headers[LEGACY_CAUSE_HEADER]));
       this.processSoon();
     }
     return receipt.response ?? { status: 200, body: "", contentType: "text/plain" };
@@ -678,7 +679,7 @@ export class Triggers {
           runId = await this.fire(row, { payload: ev.data, event: view, subject: ev.subject, chain: decision.chain }, new Date(), decision.brief);
         } catch (err) {
           outcome = "failed";
-          reason = err instanceof ConclaveError ? (err.detail ?? err.title) : err instanceof Error ? err.message : String(err);
+          reason = err instanceof UbyssError ? (err.detail ?? err.title) : err instanceof Error ? err.message : String(err);
         }
       }
       await this.db.query(`update trigger_matches set outcome = $3, reason = $4, run_id = $5 where event_id = $1 and trigger_id = $2`, [ev.id, row.id, outcome, reason?.slice(0, 500) ?? null, runId]);
@@ -690,7 +691,7 @@ export class Triggers {
 
   /**
    * What an event should do to a trigger, checked in this order:
-   * 1. Conclave's own actions never start tasks, so a task cannot set itself off.
+   * 1. Ubyss's own actions never start tasks, so a task cannot set itself off.
    * 2. Bots only when the trigger allows them.
    * 3. The filter.
    * 4. The hourly limit: past it, events are held, never lost.
@@ -707,7 +708,7 @@ export class Triggers {
     const brief = this.briefOf(row, { payload: ev.data, event: view }, at);
     let chain: Hop[] | undefined;
     const done = (outcome: TriggerOutcome, reason: string | null, guard = false): Decision => ({ outcome, reason, brief, ...(chain ? { chain } : {}), ...(guard ? { guard } : {}) });
-    if (ev.actor?.self) return done("skipped", "Caused by Conclave itself, so it cannot start a loop");
+    if (ev.actor?.self) return done("skipped", "Caused by Ubyss itself, so it cannot start a loop");
     // A task's own call to this server: follow the chain of triggers that led to it.
     if (ev.cause_run_id) {
       const [cause] = await this.db.query<{ root: string; chain: Hop[] | null }>(
@@ -729,7 +730,7 @@ export class Triggers {
         if (automatic.length >= MAX_CHAIN) {
           return done(
             "skipped",
-            `Stopped a chain: tasks had already set off ${automatic.length} triggers in a row (${automatic.map((h) => h.name ?? "a trigger").reverse().join(" → ")}). Conclave stops at ${MAX_CHAIN} so a chain of triggers cannot run on forever`,
+            `Stopped a chain: tasks had already set off ${automatic.length} triggers in a row (${automatic.map((h) => h.name ?? "a trigger").reverse().join(" → ")}). Ubyss stops at ${MAX_CHAIN} so a chain of triggers cannot run on forever`,
             true,
           );
         }
@@ -774,7 +775,7 @@ export class Triggers {
       [row.workspace_id, monthStart()],
     );
     if (num(ws?.burst) >= BURST_PER_10_MIN) {
-      return done("held", `Held: triggers and chats in this workspace started ${num(ws?.burst)} tasks in the last 10 minutes. Conclave holds the rest so a loop cannot run away; start them from the log once it looks right`, true);
+      return done("held", `Held: triggers and chats in this workspace started ${num(ws?.burst)} tasks in the last 10 minutes. Ubyss holds the rest so a loop cannot run away; start them from the log once it looks right`, true);
     }
     const budget = num(ws?.budget);
     if (budget > 0 && num(ws?.hour) >= budget * HOURLY_SPEND_SHARE) {
@@ -842,7 +843,7 @@ export class Triggers {
         const [member] = await this.db.query<{ role: string }>(`select role from memberships where org_id = $1 and user_id = $2`, [row.org_id, row.created_by]);
         const maker: Principal | null = member && isRole(member.role) ? { orgId: row.org_id, userId: row.created_by, role: member.role, scopes: null, via: "session" } : null;
         if (!maker || !(await this.access.can(this.db, maker, "task:run", row.workspace_id))) {
-          throw new ConclaveError(403, "Not allowed", `${row.created_by_name ?? "The person who made this trigger"} can no longer run tasks in this workspace. Someone who can should make the trigger again.`);
+          throw new UbyssError(403, "Not allowed", `${row.created_by_name ?? "The person who made this trigger"} can no longer run tasks in this workspace. Someone who can should make the trigger again.`);
         }
         who = maker;
       }
@@ -855,7 +856,7 @@ export class Triggers {
       await this.db.query(`update triggers set last_fired_at = $2, last_run_id = $3, last_error = null where id = $1`, [row.id, at, run.id]);
       return run.id;
     } catch (err) {
-      const reason = err instanceof ConclaveError ? (err.detail ?? err.title) : err instanceof Error ? err.message : String(err);
+      const reason = err instanceof UbyssError ? (err.detail ?? err.title) : err instanceof Error ? err.message : String(err);
       await this.db.query(`update triggers set last_error = $2 where id = $1`, [row.id, reason.slice(0, 500)]);
       throw err;
     }
@@ -937,7 +938,7 @@ export class Triggers {
       try {
         await this.briefFor(workspaceId, row.task_type_id, decision.brief);
       } catch (err) {
-        return { outcome: "failed", reason: err instanceof ConclaveError ? (err.errors?.join(" ") ?? err.detail ?? err.title) : String(err), brief: decision.brief, usedSample, event: { type: event.type, summary: event.summary ?? null } };
+        return { outcome: "failed", reason: err instanceof UbyssError ? (err.errors?.join(" ") ?? err.detail ?? err.title) : String(err), brief: decision.brief, usedSample, event: { type: event.type, summary: event.summary ?? null } };
       }
       reason = null;
     }

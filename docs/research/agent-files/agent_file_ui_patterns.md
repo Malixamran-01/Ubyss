@@ -1,4 +1,4 @@
-# UI patterns for files an AI agent produced or changed (catalogue for Conclave)
+# UI patterns for files an AI agent produced or changed (catalogue for Ubyss)
 
 Research date: 2026-12-11. Sources are product docs and help centers unless marked otherwise. Some findings come from search-result summaries of official pages rather than full page reads; these are marked "(search snippet)". Third-party sources are marked "(third-party)".
 
@@ -64,8 +64,8 @@ There are two families. Coding agents (Codex, Cursor, VS Code agents, Copilot co
 - Replit Agent: automatic **checkpoints** listed in the Agent tab with descriptions; **Rollback to here** + confirm; checkpoints capture files, conversation context and databases and also appear as commits in the Git pane; production DB not restored automatically. — (search snippet) [Replit docs: checkpoints](https://docs.replit.com/core-concepts/agent/checkpoints-and-rollbacks)
 
 ### Inferences
-- Common anatomy across the coding agents: (1) a compact summary line ("N files, +X −Y") near the chat/step; (2) an inline mini diff inside the activity log at the step that made the change (Jules); (3) a dedicated pane or tab with a file list plus diffs; (4) a final task summary (Jules, Copilot PR overview). This maps directly onto Conclave's step rail: a step row can carry a mono "3 files · +120 −14" meta, the trace can show the mini diff inline at the step, and a drawer holds the full file list.
-- Claude Science's "View in context" and "Provenance" are the closest model to Conclave's trace: each file links back to the step, messages and commands that produced it.
+- Common anatomy across the coding agents: (1) a compact summary line ("N files, +X −Y") near the chat/step; (2) an inline mini diff inside the activity log at the step that made the change (Jules); (3) a dedicated pane or tab with a file list plus diffs; (4) a final task summary (Jules, Copilot PR overview). This maps directly onto Ubyss's step rail: a step row can carry a mono "3 files · +120 −14" meta, the trace can show the mini diff inline at the step, and a drawer holds the full file list.
+- Claude Science's "View in context" and "Provenance" are the closest model to Ubyss's trace: each file links back to the step, messages and commands that produced it.
 - Separating agent output from user uploads (Claude Science "Your uploads"; ChatGPT "Generated" filter) is a recurring pattern worth copying.
 
 ### Gaps
@@ -94,8 +94,8 @@ File lists are usually flat or tree-grouped with line-delta counts; previews are
 - ChatGPT canvas: green/red highlighting of additions/deletions via Show changes. — (search snippet) [OpenAI help: canvas](https://help.openai.com/en/articles/9930697)
 
 ### Inferences
-- For Conclave's "no pills" rule: products commonly render "+X −Y" in green/red; in Conclave this fits as mono figures with the positive/negative colours used for text only, no chip background.
-- Type icons: none of the sources documented specific icon sets; a lucide-style line icon per type (file-text, sheet, image, presentation, code) is consistent with the norm and Conclave's rules.
+- For Ubyss's "no pills" rule: products commonly render "+X −Y" in green/red; in Ubyss this fits as mono figures with the positive/negative colours used for text only, no chip background.
+- Type icons: none of the sources documented specific icon sets; a lucide-style line icon per type (file-text, sheet, image, presentation, code) is consistent with the norm and Ubyss's rules.
 - A "changed vs. created vs. deleted" distinction (Jules: "modified or added") should be a quiet marker per row (e.g. A/M/D letter in mono, as in git UIs) rather than a badge.
 
 ### Gaps
@@ -123,9 +123,9 @@ The mature pattern is three-level decisions (whole change set / file / hunk) wit
 - Restores consistently state their scope/consequence: Lovable and Bolt say databases are not restored; Replit says production DB isn't; VS Code says terminal commands and external effects aren't reversed. — sources as above
 
 ### Inferences
-- For Conclave's approval box, the strongest pattern is: summary line (files, +/−), a file list with per-file decision and a "viewed" mark that resets on change, a batch of inline comments that become "Request changes" feedback to the agent, and approve/reject-all at the box level. Wording should follow Conclave copy rules: "Keep" / "Undo" or "Approve" / "Send back" rather than git verbs for non-developers.
-- Cursor's complaints show that bulk actions ("Undo all", "Approve all files") need a stated consequence and confirm, matching Conclave's "state the consequence before anything destructive" rule.
-- Distinguishing "dismiss from review" from "revert on disk" (VS Code Keep vs. Undo semantics) is important; Conclave should label which one each control does.
+- For Ubyss's approval box, the strongest pattern is: summary line (files, +/−), a file list with per-file decision and a "viewed" mark that resets on change, a batch of inline comments that become "Request changes" feedback to the agent, and approve/reject-all at the box level. Wording should follow Ubyss copy rules: "Keep" / "Undo" or "Approve" / "Send back" rather than git verbs for non-developers.
+- Cursor's complaints show that bulk actions ("Undo all", "Approve all files") need a stated consequence and confirm, matching Ubyss's "state the consequence before anything destructive" rule.
+- Distinguishing "dismiss from review" from "revert on disk" (VS Code Keep vs. Undo semantics) is important; Ubyss should label which one each control does.
 
 ### Gaps
 - Hunk-level accept for non-code documents (e.g. a paragraph in a docx) was not found in any product.
@@ -146,7 +146,7 @@ Documented techniques: collapse by default, expand-context on demand, exclude ge
 - Size caps: Claude files 30 MB each (search snippet) [Claude help](https://support.claude.com/en/articles/12111783-create-and-edit-files-with-claude); ChatGPT images 20 MB, storage 500 MB for Free (search snippet) [OpenAI help](https://help.openai.com/en/articles/20001052-using-library-to-manage-files-in-chatgpt).
 
 ### Inferences
-- For Conclave: collapse all file diffs by default in the drawer when more than a handful of files; show counts that separate "relevant" from generated; let the file list filter by type and by step; and never let a large diff be silently truncated — say "Diff too large to show, open file" with the size.
+- For Ubyss: collapse all file diffs by default in the drawer when more than a handful of files; show counts that separate "relevant" from generated; let the file list filter by type and by step; and never let a large diff be silently truncated — say "Diff too large to show, open file" with the size.
 
 ### Gaps
 - No product doc found specifying a numeric threshold for truncating a diff or paginating a file list (GitHub's own PR limits were not researched here).
@@ -164,7 +164,7 @@ Documentation is thin. VS Code offers an Accessible Diff Viewer (unified patch f
 - Devin's mobile review opens on **Changes** with Bugs, Description, Discussion, Commits as separate views. — [Devin Review docs](https://docs.devin.ai/work-with-devin/devin-review)
 
 ### Inferences
-- Conclave can adopt j/k between files, a key to mark viewed, and keycaps shown in menus (per its "shortcuts are keycaps" rule); a unified-patch text alternative for diffs is the documented accessibility baseline. Devin's `m` merging without confirmation is a counter-example for Conclave's consequence-first rule.
+- Ubyss can adopt j/k between files, a key to mark viewed, and keycaps shown in menus (per its "shortcuts are keycaps" rule); a unified-patch text alternative for diffs is the documented accessibility baseline. Devin's `m` merging without confirmation is a counter-example for Ubyss's consequence-first rule.
 
 ### Gaps
 - No product documented ARIA roles, screen-reader announcements for accept/reject, or focus management in file previews beyond VS Code's Accessible Diff Viewer.

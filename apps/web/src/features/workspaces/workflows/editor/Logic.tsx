@@ -20,7 +20,7 @@ import {
   type StopStep,
   type TextStep,
   type WorkspaceDetailDto,
-} from "@conclave/contract";
+} from "@ubyss/contract";
 import { useId, useState } from "react";
 import { Button, cx, Field, Input, Segmented, Select, Textarea } from "../../../../ui";
 import { CONNECTOR_LOOK, titleOf, type Draft } from "./graph";

@@ -36,7 +36,7 @@ const RULES: Rule[] = [
     plain: (_m, raw) => ({
       summary: "Ollama isn't running",
       hint: inDocker(raw)
-        ? "Open the Ollama app on this computer, then test again. Conclave runs in Docker, so it looks for Ollama on the computer around it"
+        ? "Open the Ollama app on this computer, then test again. Ubyss runs in Docker, so it looks for Ollama on the computer around it"
         : "Open the Ollama app on that computer, then test again",
     }),
   },
@@ -87,7 +87,7 @@ const RULES: Rule[] = [
     plain: (m, raw) => ({
       summary: `Can't reach ${nameOf(m[2] ?? "the service")}`,
       hint: inDocker(raw)
-        ? "Make sure it is running on this computer. Conclave runs in Docker, so it looks for it on the computer around it"
+        ? "Make sure it is running on this computer. Ubyss runs in Docker, so it looks for it on the computer around it"
         : "Make sure it is running and the address is right, then try again",
     }),
   },
@@ -134,7 +134,7 @@ const RULES: Rule[] = [
 
 /** Something a person wrote already reads well: short, a sentence, and no codes or stack lines. */
 const readable = (s: string) =>
-  s.length <= 160 &&
+  s.length <= 280 &&
   !/\b[A-Z]{2,}_[A-Z_]+\b|\bE[A-Z]{3,}\b|\n\s+at |\{|\}|\[object|https?:\/\/\S{30,}/.test(
     s,
   );
@@ -157,7 +157,7 @@ export function plainError(raw: unknown): PlainError {
   }
   return {
     summary: "Something went wrong",
-    hint: "Try again. If it keeps happening, the details below help whoever looks after Conclave",
+    hint: "Try again. If it keeps happening, the details below help whoever looks after Ubyss",
     detail,
   };
 }

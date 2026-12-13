@@ -1,4 +1,5 @@
 import type {
+  SearchResultsDto,
   AuthStateDto,
   InviteDto,
   MeDto,
@@ -69,7 +70,7 @@ import type {
   HubRepoDto,
   LocalDownloadDto,
   RunnerStatusDto,
-} from "@conclave/contract";
+} from "@ubyss/contract";
 
 /** A paired Local Bridge device (SRS 8.8), with whether it is connected now. */
 export interface DeviceDto {
@@ -104,13 +105,15 @@ async function request<T>(
   path: string,
   body?: unknown,
   headers: Record<string, string> = {},
+  signal?: AbortSignal,
 ): Promise<T> {
   const res = await fetch(path, {
     method,
+    ...(signal ? { signal } : {}),
     credentials: "same-origin",
     // Browser writes must carry this header; cross-site forms cannot (SEC-001).
     headers: {
-      "x-requested-with": "conclave",
+      "x-requested-with": "ubyss",
       ...(body !== undefined ? { "content-type": "application/json" } : {}),
       ...headers,
     },
@@ -291,7 +294,7 @@ export const api = {
     request<PluginDto>("POST", "/v1/plugins", body),
   removePlugin: (id: string) =>
     request<void>("DELETE", `/v1/plugins/${encodeURIComponent(id)}`),
-  // Local models run by Conclave, and Ollama's state.
+  // Local models run by Ubyss, and Ollama's state.
   localModels: (rescan = false) =>
     request<LocalModelsDto>(
       "GET",
@@ -546,6 +549,8 @@ export const api = {
       "/v1/me/notifications/test",
     ),
 
+  search: (q: string, signal?: AbortSignal) =>
+    request<SearchResultsDto>("GET", `/v1/search?${new URLSearchParams({ q })}`, undefined, {}, signal),
   activeTasks: () => request<RunSummaryDto[]>("GET", "/v1/tasks"),
   tasks: (workspaceId: string) =>
     request<RunSummaryDto[]>("GET", `/v1/workspaces/${workspaceId}/tasks`),
@@ -619,7 +624,7 @@ export const api = {
     request<TriggerTestDto>("POST", `/v1/workspaces/${workspaceId}/triggers/${id}/test`),
   replayTriggerEvent: (workspaceId: string, id: string, eventId: string) =>
     request<{ runId: string }>("POST", `/v1/workspaces/${workspaceId}/triggers/${id}/events/${eventId}/replay`),
-  // Connections that send events (GitHub, feeds, signed webhooks), and pointing one at Conclave.
+  // Connections that send events (GitHub, feeds, signed webhooks), and pointing one at Ubyss.
   triggerSources: () => request<TriggerSourceDto[]>("GET", "/v1/trigger-sources"),
   registerTriggerSource: (connectionId: string) =>
     request<{ message: string }>("POST", `/v1/trigger-sources/${connectionId}/register`),

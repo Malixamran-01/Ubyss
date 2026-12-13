@@ -1,20 +1,20 @@
 ---
-name: conclave
-description: Operate a Conclave server for the user - build and edit AI workflows (task types), connect models, agents and tools, start and follow tasks, answer approvals and questions, set triggers, rules and budgets, and read costs and traces. Use when the user mentions Conclave, a Conclave workspace, task, workflow, approval, trigger or connection, or asks to automate work "in Conclave".
+name: ubyss
+description: Operate a Ubyss server for the user - build and edit AI workflows (task types), connect models, agents and tools, start and follow tasks, answer approvals and questions, set triggers, rules and budgets, and read costs and traces. Use when the user mentions Ubyss, a Ubyss workspace, task, workflow, approval, trigger or connection, or asks to automate work "in Ubyss".
 ---
 
-# Conclave
+# Ubyss
 
-Conclave is a self-hosted control room where a small team starts AI tasks, approves what comes back, and
+Ubyss is a self-hosted control room where a small team starts AI tasks, approves what comes back, and
 watches what every model, agent and tool costs. You operate it through its HTTP API, or through the
-Conclave MCP server when it is connected (tools named `conclave_*`; prefer them, they wrap the same API).
+Ubyss MCP server when it is connected (tools named `ubyss_*`; prefer them, they wrap the same API).
 
 ## Connect
 
-- **Base URL:** ask the user, or read `CONCLAVE_URL` (default `http://localhost:8787`).
-- **Token:** `CONCLAVE_TOKEN`, an access token (`cnc_…`) the user makes in Conclave under
+- **Base URL:** ask the user, or read `UBYSS_URL` (default `http://localhost:8787`).
+- **Token:** `UBYSS_TOKEN`, an access token (`cnc_…`) the user makes in Ubyss under
   Settings > Access tokens. Never ask the user to paste a password, and never print the token.
-- Send `Authorization: Bearer $CONCLAVE_TOKEN` and `content-type: application/json` on every request.
+- Send `Authorization: Bearer $UBYSS_TOKEN` and `content-type: application/json` on every request.
 - Check it works: `GET /v1/me` returns the person, their organisation and `permissions`.
 - A token can do only what its scopes allow (`workspace:read`, `task:run`, `approval:decide`,
   `workspace:edit`, `connection:read`, `connection:manage`, `member:manage`), and never more than the
@@ -24,7 +24,7 @@ Conclave MCP server when it is connected (tools named `conclave_*`; prefer them,
 ## The model in one screen
 
 - **Organisation > workspaces.** A workspace is a desk for one kind of work, with a budget (per task, per month).
-- **Connections** are the outside things Conclave can call: language models (`model@1`), tools from MCP
+- **Connections** are the outside things Ubyss can call: language models (`model@1`), tools from MCP
   servers or web APIs (`tool@1`), outside agents such as A2A agents or Claude Code through the Local Bridge
   (`agent@1`), outside workflows such as n8n (`workflow@1`), knowledge sources (`knowledge@1`).
 - **Roles** belong to a workspace ("Researcher", "Fact checker"), each on one port. A role is *filled* by a
@@ -52,6 +52,8 @@ Read [reference/recipes.md](reference/recipes.md) for exact request bodies. The 
    `POST /v1/workspaces/:id/tasks` `{ taskTypeId, brief }`. Follow with `GET /v1/tasks/:id` (status, steps,
    output, cost) and `GET /v1/tasks/:id/trace` (every call, node, cost and decision).
 4. **Answer what it waits on:** `GET /v1/inbox`; decide with `POST /v1/approvals/:id`.
+   Before starting new work, check whether it was already done: `GET /v1/search?q=…` (or `ubyss_search`)
+   finds tasks by title, brief and result across every workspace the user can see.
 5. **Automate it:** triggers, channels and rules, in the recipes.
 
 Every endpoint, with who may call it: [reference/api.md](reference/api.md) (generated from the server).
@@ -69,8 +71,8 @@ Worked workflows: [examples/](examples/).
 - **Change what exists only when asked.** Replacing a task type rewrites it for everyone in the workspace:
   read it first (`GET /v1/workspaces/:id`), change only what was asked, keep its `layout` and `notes`.
 - **Write tools act on the world.** A workflow step that posts, sends, files or deletes something outside
-  should sit after an approval step unless the user wants it automatic. Conclave warns about this too.
-- **Never loop on Conclave from Conclave.** Do not build a trigger that starts the task whose output fires it;
+  should sit after an approval step unless the user wants it automatic. Ubyss warns about this too.
+- **Never loop on Ubyss from Ubyss.** Do not build a trigger that starts the task whose output fires it;
   the loop guards stop it, but it wastes budget first.
 - **Report plainly.** Give task ids as links `<base>/workspaces/<wsId>/tasks/<taskId>`, costs with their period,
   and who a task is waiting on.

@@ -1,9 +1,9 @@
 {
-  "name": "@conclave/db",
+  "name": "@ubyss/db",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Database access for Conclave: one small interface over node-postgres and PGlite, plus migrations.",
+  "description": "Database access for Ubyss: one small interface over node-postgres and PGlite, plus migrations.",
   "exports": {
     ".": "./src/index.ts"
   },

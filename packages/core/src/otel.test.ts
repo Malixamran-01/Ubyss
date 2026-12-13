@@ -1,4 +1,4 @@
-import { traceIdOf } from "@conclave/contract";
+import { traceIdOf } from "@ubyss/contract";
 import { afterEach, describe, expect, it } from "vitest";
 import { OtelExporter, toOtlp } from "./otel";
 import { harness, type Harness } from "./test-helpers";
@@ -11,10 +11,10 @@ afterEach(async () => {
 
 async function finishedRun() {
   h = await harness();
-  const { id } = await h.conclave.orchestrator.start(h.actor, { workspaceId: h.workspaceId, taskTypeId: h.taskTypeId, brief: { topic: "Tide pools" } });
+  const { id } = await h.ubyss.orchestrator.start(h.actor, { workspaceId: h.workspaceId, taskTypeId: h.taskTypeId, brief: { topic: "Tide pools" } });
   await h.settle();
-  const [approval] = await h.conclave.db.query<{ id: string }>(`select id from approvals where run_id = $1`, [id]);
-  await h.conclave.orchestrator.decide(h.actor, approval!.id, { decision: "approve" });
+  const [approval] = await h.ubyss.db.query<{ id: string }>(`select id from approvals where run_id = $1`, [id]);
+  await h.ubyss.orchestrator.decide(h.actor, approval!.id, { decision: "approve" });
   await h.settle();
   return id;
 }
@@ -26,7 +26,7 @@ const get = (s: OtlpSpan, key: string) => Object.values(s.attributes.find((a) =>
 describe("OpenTelemetry export", () => {
   it("turns a trace into OTLP spans with the ids outside calls carried", async () => {
     const id = await finishedRun();
-    const trace = await h!.conclave.insights.trace(h!.actor, id);
+    const trace = await h!.ubyss.insights.trace(h!.actor, id);
     const spans = spansOf(toOtlp(trace));
 
     // The optional search step never ran, so it is not a span.
@@ -41,14 +41,14 @@ describe("OpenTelemetry export", () => {
     expect(model.kind).toBe(3);
     expect(get(model, "gen_ai.request.model")).toBe("mock-small");
     expect(Number(get(model, "gen_ai.usage.input_tokens"))).toBeGreaterThan(0);
-    expect(get(model, "conclave.module.id")).toBe("conclave/mock-model");
-    expect(get(model, "conclave.policy.allowed")).toBe(true);
+    expect(get(model, "ubyss.module.id")).toBe("ubyss/mock-model");
+    expect(get(model, "ubyss.policy.allowed")).toBe(true);
     // The span id is the one in the traceparent that went out with the call.
     const sent = trace.spans.find((s) => s.system === "model")!.traceparent!;
     expect(spans.some((s) => sent === `00-${s.traceId}-${s.spanId}-01`)).toBe(true);
 
-    const review = spans.find((s) => get(s, "conclave.step.kind") === "approval")!;
-    expect(get(review, "conclave.decision")).toBe("approve");
+    const review = spans.find((s) => get(s, "ubyss.step.kind") === "approval")!;
+    expect(get(review, "ubyss.decision")).toBe("approve");
     expect(review.status.code).toBe(1);
   });
 
@@ -61,7 +61,7 @@ describe("OpenTelemetry export", () => {
       received.push({ url: String(input), body: JSON.parse(String(init?.body)), auth: new Headers(init?.headers).get("authorization") });
       return Response.json({});
     }) as typeof fetch;
-    const exporter = new OtelExporter(h!.conclave.db, h!.conclave.insights, { endpoint: "https://collector.test/", headers: { authorization: "Bearer t" }, serviceName: "conclave-test", fetch: fetchImpl });
+    const exporter = new OtelExporter(h!.ubyss.db, h!.ubyss.insights, { endpoint: "https://collector.test/", headers: { authorization: "Bearer t" }, serviceName: "ubyss-test", fetch: fetchImpl });
 
     const warn = console.warn;
     console.warn = () => {};
@@ -76,11 +76,11 @@ describe("OpenTelemetry export", () => {
     expect(received).toHaveLength(1);
     expect(received[0]!.url).toBe("https://collector.test/v1/traces");
     expect(received[0]!.auth).toBe("Bearer t");
-    expect(received[0]!.body.resourceSpans[0]!.resource.attributes[0]).toEqual({ key: "service.name", value: { stringValue: "conclave-test" } });
+    expect(received[0]!.body.resourceSpans[0]!.resource.attributes[0]).toEqual({ key: "service.name", value: { stringValue: "ubyss-test" } });
     expect(spansOf(received[0]!.body)[0]!.traceId).toBe(traceIdOf(id));
 
     // A task still waiting for a person is not sent.
-    await h!.conclave.orchestrator.start(h!.actor, { workspaceId: h!.workspaceId, taskTypeId: h!.taskTypeId, brief: { topic: "Open" } });
+    await h!.ubyss.orchestrator.start(h!.actor, { workspaceId: h!.workspaceId, taskTypeId: h!.taskTypeId, brief: { topic: "Open" } });
     await h!.settle();
     expect(await exporter.exportDue()).toBe(0);
   });

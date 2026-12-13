@@ -1,4 +1,4 @@
-import type { ConclaveEvent, InboxItemDto, RunDetailDto, RunSummaryDto, ServerMessage } from "@conclave/contract";
+import type { UbyssEvent, InboxItemDto, RunDetailDto, RunSummaryDto, ServerMessage } from "@ubyss/contract";
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
 import { useEffect, useSyncExternalStore } from "react";
 import { showDesktop } from "./notify";
@@ -135,7 +135,7 @@ class Realtime {
     this.apply(qc, msg.envelope.event);
   }
 
-  private apply(qc: QueryClient, event: ConclaveEvent) {
+  private apply(qc: QueryClient, event: UbyssEvent) {
     switch (event.type) {
       case "run.updated": {
         const run = event.run;

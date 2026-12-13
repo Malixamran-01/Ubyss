@@ -1,5 +1,5 @@
-import type { ConclaveEvent, EventEnvelope } from "@conclave/contract";
-import { iso, json, num, type Db, type Queryable } from "@conclave/db";
+import type { UbyssEvent, EventEnvelope } from "@ubyss/contract";
+import { iso, json, num, type Db, type Queryable } from "@ubyss/db";
 
 /**
  * Events (SRS 8.4). Durable events are written to the outbox in the same
@@ -7,7 +7,7 @@ import { iso, json, num, type Db, type Queryable } from "@conclave/db";
  * EventBus). Text deltas are transient: they go straight to the bus.
  */
 
-export async function emit(q: Queryable, topics: string[], event: ConclaveEvent): Promise<void> {
+export async function emit(q: Queryable, topics: string[], event: UbyssEvent): Promise<void> {
   await q.query(`insert into outbox (topics, payload) values ($1::jsonb, $2::jsonb)`, [json(topics), json(event)]);
 }
 
@@ -49,7 +49,7 @@ export class EventBus {
   }
 
   /** Transient events (text deltas) are not replayed after reconnects. */
-  publishTransient(topics: string[], event: ConclaveEvent): void {
+  publishTransient(topics: string[], event: UbyssEvent): void {
     this.transientSeq--;
     this.publish({ seq: this.transientSeq, topics, event, at: new Date().toISOString() });
   }
@@ -107,7 +107,7 @@ export class OutboxRelay {
   private async drainOnce(): Promise<number> {
     let total = 0;
     while (true) {
-      const rows = await this.db.query<{ id: number | string; topics: string[]; payload: ConclaveEvent; created_at: Date }>(
+      const rows = await this.db.query<{ id: number | string; topics: string[]; payload: UbyssEvent; created_at: Date }>(
         `select id, topics, payload, created_at from outbox where published_at is null order by id limit 200`,
       );
       if (rows.length === 0) return total;

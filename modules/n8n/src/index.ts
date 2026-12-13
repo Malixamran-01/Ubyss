@@ -1,5 +1,5 @@
-import { NodeCallError, type WorkflowExecution, type WorkflowInfo, type WorkflowStatus } from "@conclave/contract";
-import { defineModule, httpError, requireString, statusForError } from "@conclave/module-sdk";
+import { NodeCallError, type WorkflowExecution, type WorkflowInfo, type WorkflowStatus } from "@ubyss/contract";
+import { defineModule, httpError, requireString, statusForError } from "@ubyss/module-sdk";
 
 /**
  * n8n as a Workflow-port node. The public API (/api/v1, X-N8N-API-KEY) lists
@@ -76,7 +76,7 @@ export function statusOf(execution: N8nExecution): WorkflowStatus {
 
 export default defineModule({
   manifest: {
-    id: "conclave/n8n",
+    id: "ubyss/n8n",
     version: "1.0.0",
     name: "n8n",
     description: "Workflows in your n8n. Lists the published ones that start from a webhook, runs them, follows the execution and stops it when the task is cancelled.",

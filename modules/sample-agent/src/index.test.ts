@@ -1,11 +1,11 @@
 import { fileURLToPath } from "node:url";
-import { NodeCallError } from "@conclave/contract";
-import { cmpInstance, createDispatcher, defineModule, httpClient, serveHttp, spawnClient, type CmpClient, type ConclaveModule } from "@conclave/module-sdk";
-import { runConformance, testCallContext } from "@conclave/module-sdk/conformance";
+import { NodeCallError } from "@ubyss/contract";
+import { cmpInstance, createDispatcher, defineModule, httpClient, serveHttp, spawnClient, type CmpClient, type UbyssModule } from "@ubyss/module-sdk";
+import { runConformance, testCallContext } from "@ubyss/module-sdk/conformance";
 import { afterEach, describe, expect, it } from "vitest";
 import sample from "./index";
 
-/** The sample module, and the Conclave Module Protocol it is served over (SRS 4.11, MOD-003, MOD-006). */
+/** The sample module, and the Ubyss Module Protocol it is served over (SRS 4.11, MOD-003, MOD-006). */
 
 const SECRET = "test-secret-0123456789-abcdefghijklmnop";
 const serveScript = fileURLToPath(new URL("./serve.ts", import.meta.url));
@@ -15,8 +15,8 @@ afterEach(async () => {
   for (const close of closers.splice(0)) await close();
 });
 
-/** The same module, reached through a CMP client: what a dock gives Conclave. */
-function overCmp(client: CmpClient, config: Record<string, unknown> = {}): ConclaveModule {
+/** The same module, reached through a CMP client: what a dock gives Ubyss. */
+function overCmp(client: CmpClient, config: Record<string, unknown> = {}): UbyssModule {
   return defineModule({ manifest: { ...sample.manifest }, create: () => cmpInstance(client, { config }) });
 }
 
@@ -48,7 +48,7 @@ describe("sample agent", () => {
   });
 });
 
-describe("Conclave Module Protocol over HTTP (remote dock)", () => {
+describe("Ubyss Module Protocol over HTTP (remote dock)", () => {
   it("passes the conformance kit through signed requests", async () => {
     const served = await serveHttp(sample, { secret: SECRET, config: { stepMs: 5 } });
     closers.push(served.close);
@@ -92,11 +92,11 @@ describe("Conclave Module Protocol over HTTP (remote dock)", () => {
     const fresh = cmpInstance(httpClient(served.url, SECRET));
     await expect(fresh.ports.tool!.listTools()).rejects.toThrow(/Sample agent does not provide tools/);
     expect(Object.keys(inst.ports).sort()).toEqual(["agent", "workflow"]);
-    expect(await inst.dockedModule!()).toMatchObject({ id: "conclave/sample-agent", version: "1.0.0", ports: ["agent@1", "workflow@1"] });
+    expect(await inst.dockedModule!()).toMatchObject({ id: "ubyss/sample-agent", version: "1.0.0", ports: ["agent@1", "workflow@1"] });
   });
 });
 
-describe("Conclave Module Protocol over stdio (sidecar dock, Local Bridge)", () => {
+describe("Ubyss Module Protocol over stdio (sidecar dock, Local Bridge)", () => {
   it("passes the conformance kit with the module in its own process", async () => {
     const client = spawnClient([process.execPath, "--import", "tsx", serveScript, "--stdio"], { cwd: repoRoot, env: { PATH: process.env.PATH ?? "", SYSTEMROOT: process.env.SYSTEMROOT ?? "" } });
     closers.push(() => client.close());

@@ -1,5 +1,5 @@
-import { NodeCallError, type CallContext, type ToolInfo } from "@conclave/contract";
-import { defineModule, httpError, requireString, statusForError, type ModuleContext } from "@conclave/module-sdk";
+import { NodeCallError, type CallContext, type ToolInfo } from "@ubyss/contract";
+import { defineModule, httpError, requireString, statusForError, type ModuleContext } from "@ubyss/module-sdk";
 
 /**
  * Protocol dock (MOD-004) for any REST API, the way most apps are reached when
@@ -10,7 +10,7 @@ import { defineModule, httpError, requireString, statusForError, type ModuleCont
  *
  * Signing: bearer (Authorization: Bearer <key>), header (<authName>: <prefix><key>),
  * basic (username and key), query (?<authName>=<key>), path ({token} in the base
- * URL), oauth2 (a token Conclave keeps fresh after you sign in), or none.
+ * URL), oauth2 (a token Ubyss keeps fresh after you sign in), or none.
  */
 
 type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
@@ -28,7 +28,7 @@ interface Operation {
 
 export default defineModule({
   manifest: {
-    id: "conclave/http-api",
+    id: "ubyss/http-api",
     version: "0.1.0",
     name: "REST API",
     description: "Any web API with a base URL and a key. Reads and writes become steps; an OpenAPI description adds one step per operation.",

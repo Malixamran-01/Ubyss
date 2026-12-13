@@ -1,6 +1,6 @@
 import { SAML, ValidateInResponseTo, type Profile } from "@node-saml/node-saml";
 import { DOMParser } from "@xmldom/xmldom";
-import type { OutsideIdentity } from "@conclave/core";
+import type { OutsideIdentity } from "@ubyss/core";
 import { X509Certificate } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 
@@ -12,7 +12,7 @@ import { existsSync, readFileSync } from "node:fs";
  * assertions must be signed, replies must answer a request this instance made
  * (each once, within 10 minutes), and the audience and issuer are checked.
  * Signature checks are left to @node-saml/node-saml, which guards against
- * signature wrapping; Conclave never parses an assertion itself.
+ * signature wrapping; Ubyss never parses an assertion itself.
  */
 
 export interface SamlSettings {
@@ -76,8 +76,8 @@ const readish = (v: string) => (!v.trim().startsWith("<") && !v.includes("-----B
  * be a file path, the XML itself, or an https URL (fetched once at start).
  */
 export async function samlFromEnv(env: NodeJS.ProcessEnv, publicUrl: string, fetchImpl: typeof fetch = fetch): Promise<SamlSettings | null> {
-  const source = env.CONCLAVE_SAML_METADATA;
-  if (!source && !env.CONCLAVE_SAML_SSO_URL) return null;
+  const source = env.UBYSS_SAML_METADATA;
+  if (!source && !env.UBYSS_SAML_SSO_URL) return null;
   let meta: IdpMetadata = { entityId: null, ssoUrl: null, certs: [] };
   if (source) {
     const xml = /^https:\/\//i.test(source.trim())
@@ -88,24 +88,24 @@ export async function samlFromEnv(env: NodeJS.ProcessEnv, publicUrl: string, fet
       : readish(source);
     meta = parseIdpMetadata(xml);
   }
-  const certs = env.CONCLAVE_SAML_IDP_CERT ? [readish(env.CONCLAVE_SAML_IDP_CERT)] : meta.certs;
-  const ssoUrl = env.CONCLAVE_SAML_SSO_URL ?? meta.ssoUrl;
-  if (!ssoUrl) throw new Error("SAML is set up without a sign-in URL: the metadata has no HTTP-Redirect SingleSignOnService, and CONCLAVE_SAML_SSO_URL is not set.");
-  if (!certs.length) throw new Error("SAML is set up without the identity provider's signing certificate (metadata or CONCLAVE_SAML_IDP_CERT).");
+  const certs = env.UBYSS_SAML_IDP_CERT ? [readish(env.UBYSS_SAML_IDP_CERT)] : meta.certs;
+  const ssoUrl = env.UBYSS_SAML_SSO_URL ?? meta.ssoUrl;
+  if (!ssoUrl) throw new Error("SAML is set up without a sign-in URL: the metadata has no HTTP-Redirect SingleSignOnService, and UBYSS_SAML_SSO_URL is not set.");
+  if (!certs.length) throw new Error("SAML is set up without the identity provider's signing certificate (metadata or UBYSS_SAML_IDP_CERT).");
   const base = publicUrl.replace(/\/+$/, "");
   return {
-    name: env.CONCLAVE_SAML_NAME ?? "single sign-on",
-    spEntityId: env.CONCLAVE_SAML_ENTITY_ID ?? `${base}/v1/auth/saml/metadata`,
+    name: env.UBYSS_SAML_NAME ?? "single sign-on",
+    spEntityId: env.UBYSS_SAML_ENTITY_ID ?? `${base}/v1/auth/saml/metadata`,
     acsUrl: `${base}/v1/auth/saml/acs`,
     metadataUrl: `${base}/v1/auth/saml/metadata`,
-    idpEntityId: env.CONCLAVE_SAML_IDP_ENTITY_ID ?? meta.entityId,
+    idpEntityId: env.UBYSS_SAML_IDP_ENTITY_ID ?? meta.entityId,
     idpSsoUrl: ssoUrl,
     idpCerts: certs,
-    spPrivateKey: env.CONCLAVE_SAML_SP_KEY ? readish(env.CONCLAVE_SAML_SP_KEY) : null,
-    spCert: env.CONCLAVE_SAML_SP_CERT ? readish(env.CONCLAVE_SAML_SP_CERT) : null,
-    allowIdpInitiated: env.CONCLAVE_SAML_IDP_INITIATED === "true",
-    trustEmail: env.CONCLAVE_SAML_TRUST_EMAIL !== "false",
-    emailAttribute: env.CONCLAVE_SAML_EMAIL_ATTRIBUTE ?? null,
+    spPrivateKey: env.UBYSS_SAML_SP_KEY ? readish(env.UBYSS_SAML_SP_KEY) : null,
+    spCert: env.UBYSS_SAML_SP_CERT ? readish(env.UBYSS_SAML_SP_CERT) : null,
+    allowIdpInitiated: env.UBYSS_SAML_IDP_INITIATED === "true",
+    trustEmail: env.UBYSS_SAML_TRUST_EMAIL !== "false",
+    emailAttribute: env.UBYSS_SAML_EMAIL_ATTRIBUTE ?? null,
   };
 }
 

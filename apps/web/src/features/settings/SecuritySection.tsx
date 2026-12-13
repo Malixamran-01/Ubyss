@@ -1,4 +1,4 @@
-import type { TotpSetupDto } from "@conclave/contract";
+import type { TotpSetupDto } from "@ubyss/contract";
 import { browserSupportsWebAuthn, startRegistration, type PublicKeyCredentialCreationOptionsJSON } from "@simplewebauthn/browser";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -25,8 +25,8 @@ function RecoveryCodes({ codes, onDone }: { codes: string[]; onDone: () => void 
         </Button>
         <a
           className="flex h-8 items-center rounded-lg border border-line-strong bg-surface px-3 text-[13px] font-semibold text-ink no-underline"
-          href={`data:text/plain;charset=utf-8,${encodeURIComponent(`Conclave recovery codes\n\n${text}\n`)}`}
-          download="conclave-recovery-codes.txt"
+          href={`data:text/plain;charset=utf-8,${encodeURIComponent(`Ubyss recovery codes\n\n${text}\n`)}`}
+          download="ubyss-recovery-codes.txt"
         >
           Download
         </a>

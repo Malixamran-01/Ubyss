@@ -1,4 +1,5 @@
 import { createHmac, createHash, hkdfSync, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
+import { KEY_SALT } from "./legacy";
 import {
   newId,
   NodeCallError,
@@ -13,11 +14,11 @@ import {
   type InboxKind,
   type InputField,
   type OutgoingMessage,
-} from "@conclave/contract";
-import { iso, json, num, type Db, type Queryable } from "@conclave/db";
+} from "@ubyss/contract";
+import { iso, json, num, type Db, type Queryable } from "@ubyss/db";
 import { Access, isRole, type Principal } from "./access";
 import { audit, type Connections } from "./connections";
-import { ConclaveError, invalid, notFound, type Actor } from "./errors";
+import { UbyssError, invalid, notFound, type Actor } from "./errors";
 import { fileUrl, type FileRef } from "./files";
 import type { EventBus } from "./events";
 import type { ModuleRegistry } from "./modules";
@@ -41,7 +42,7 @@ const CHAT_REPEATS = 1;
  *
  * In: a message in a linked chat starts the channel's workflow; a press of
  * Approve or Reject, or a reply to an approval, answers it. Either way it acts
- * as a Conclave member: chat accounts are linked to people with a one-time
+ * as a Ubyss member: chat accounts are linked to people with a one-time
  * code (email senders are matched by address), and that person's permissions
  * decide. A channel set to "anyone" starts tasks as the person who added it,
  * but approvals always need a linked person who may answer them.
@@ -144,7 +145,7 @@ export class Channels {
     this.registry = registry;
     this.orchestrator = orchestrator;
     this.publicUrl = opts.publicUrl.replace(/\/+$/, "");
-    this.hookKey = Buffer.from(hkdfSync("sha256", opts.masterKey, "conclave", "channel-hook-key", 32));
+    this.hookKey = Buffer.from(hkdfSync("sha256", opts.masterKey, KEY_SALT, "channel-hook-key", 32));
     this.now = opts.now ?? (() => new Date());
   }
 
@@ -227,7 +228,7 @@ export class Channels {
         `select w.name from channels c join workspaces w on w.id = c.workspace_id where c.connection_id = $1 and c.address = $2`,
         [v.connectionId, v.address],
       );
-      if (taken) throw new ConclaveError(409, "Already linked", `This chat is already linked to ${taken.name}. A chat belongs to one workspace.`);
+      if (taken) throw new UbyssError(409, "Already linked", `This chat is already linked to ${taken.name}. A chat belongs to one workspace.`);
       await q.query(
         `insert into channels (id, org_id, workspace_id, connection_id, name, address, sends, task_type_id, who_can_start, created_by)
          values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10)`,
@@ -248,7 +249,7 @@ export class Channels {
           `select w.name from channels c join workspaces w on w.id = c.workspace_id where c.connection_id = $1 and c.address = $2 and c.id <> $3`,
           [row.connection_id, v.address, id],
         );
-        if (taken) throw new ConclaveError(409, "Already linked", `This chat is already linked to ${taken.name}.`);
+        if (taken) throw new UbyssError(409, "Already linked", `This chat is already linked to ${taken.name}.`);
       }
       await q.query(
         `update channels set name = $2, address = $3, sends = $4::jsonb, task_type_id = $5, who_can_start = $6, enabled = $7,
@@ -290,7 +291,7 @@ export class Channels {
     const row = await this.row(actor, workspaceId, id);
     const [ws] = await this.db.query<{ name: string }>(`select name from workspaces where id = $1`, [workspaceId]);
     const message: OutgoingMessage = {
-      title: "Conclave is connected",
+      title: "Ubyss is connected",
       text: `This chat now gets ${row.sends.length ? row.sends.join(", ") : "nothing yet"} from ${ws?.name ?? "the workspace"}.${row.task_type_id ? ` A message here starts ${row.task_type_name}.` : ""}`,
       link: { label: "Open the workspace", url: `${this.publicUrl}/workspaces/${workspaceId}` },
     };
@@ -364,7 +365,7 @@ export class Channels {
     return { detail };
   }
 
-  /** A one-time code a person sends in the chat to link their chat account to their Conclave account. */
+  /** A one-time code a person sends in the chat to link their chat account to their Ubyss account. */
   async linkCode(actor: Actor, connectionId: string): Promise<{ code: string; expiresAt: string }> {
     const [conn] = await this.db.query<{ module_id: string }>(`select module_id from connections where id = $1 and org_id = $2`, [connectionId, actor.orgId]);
     if (!conn || !this.isChannelModule(conn.module_id)) throw notFound("Chat connection");
@@ -398,7 +399,7 @@ export class Channels {
 
   /** What an inbox item looks like in a chat. */
   private async render(q: Queryable, item: { kind: InboxKind; title: string; body: string; path: string; run_id: string; approval_id: string | null; workspace_id: string }): Promise<OutgoingMessage> {
-    const link = { label: "Open in Conclave", url: this.taskUrl(item.workspace_id, item.run_id) };
+    const link = { label: "Open in Ubyss", url: this.taskUrl(item.workspace_id, item.run_id) };
     const body = clip(item.body ?? "", TEXT_LIMIT);
     if (item.kind === "approval" && item.approval_id) {
       const [a] = await q.query<{ kind: string }>(`select kind from approvals where id = $1`, [item.approval_id]);
@@ -521,16 +522,16 @@ export class Channels {
   async receive(connectionId: string, token: string, req: ChannelRequest): Promise<{ status: number; body?: string; contentType?: string }> {
     const expected = Buffer.from(this.hookToken(connectionId));
     const given = Buffer.from(token);
-    if (given.length !== expected.length || !timingSafeEqual(given, expected)) throw new ConclaveError(404, "Unknown address", "This address does not belong to a chat connection.");
+    if (given.length !== expected.length || !timingSafeEqual(given, expected)) throw new UbyssError(404, "Unknown address", "This address does not belong to a chat connection.");
     const [conn] = await this.db.query<{ org_id: string; module_id: string; disabled_at: Date | null }>(`select org_id, module_id, disabled_at from connections where id = $1`, [connectionId]);
-    if (!conn || !this.isChannelModule(conn.module_id)) throw new ConclaveError(404, "Unknown address", "This address does not belong to a chat connection.");
-    if (conn.disabled_at) throw new ConclaveError(409, "This connection is turned off");
+    if (!conn || !this.isChannelModule(conn.module_id)) throw new UbyssError(404, "Unknown address", "This address does not belong to a chat connection.");
+    if (conn.disabled_at) throw new UbyssError(409, "This connection is turned off");
     const { port } = await this.port(conn.org_id, connectionId);
     let receipt: Awaited<ReturnType<ChannelPortV1["receive"]>>;
     try {
       receipt = await port.receive(req);
     } catch (err) {
-      if (err instanceof NodeCallError && err.code === "auth") throw new ConclaveError(401, "Not signed", err.message);
+      if (err instanceof NodeCallError && err.code === "auth") throw new UbyssError(401, "Not signed", err.message);
       throw err;
     }
     if (receipt.events.length) {
@@ -559,7 +560,7 @@ export class Channels {
     await port.send(event.address, { title: "", text, ...(thread ? { thread } : {}), ...extra }).catch((err) => console.warn("[channels] could not answer in the chat", err));
   }
 
-  /** The Conclave member behind a chat sender, when they are linked (or, for email, a member with that address). */
+  /** The Ubyss member behind a chat sender, when they are linked (or, for email, a member with that address). */
   private async person(orgId: string, connectionId: string, port: ChannelPortV1, from: ChannelEvent["from"]): Promise<(Principal & { name: string }) | null> {
     const rows = port.identifiesByEmail && from.email
       ? await this.db.query<{ user_id: string; name: string; role: string }>(
@@ -578,8 +579,8 @@ export class Channels {
 
   private linkHint(port: ChannelPortV1): string {
     return port.identifiesByEmail
-      ? "Write from the email address of your Conclave account."
-      : "Link your account first: in Conclave, open the workspace's Settings, Channels, choose Link my account, and send the code here.";
+      ? "Write from the email address of your Ubyss account."
+      : "Link your account first: in Ubyss, open the workspace's Settings, Channels, choose Link my account, and send the code here.";
   }
 
   private async logIn(channelId: string, orgId: string, event: ChannelEvent, status: string, extra: { runId?: string; approvalId?: string; error?: string } = {}): Promise<void> {
@@ -646,7 +647,7 @@ export class Channels {
         const last = this.toldUnknown.get(key) ?? 0;
         if (Date.now() - last < 3_600_000) return;
         this.toldUnknown.set(key, Date.now());
-        await this.reply(port, event, `This chat is not linked to a Conclave workspace yet. To link it, add a channel in the workspace's Settings with this address: ${event.address}`);
+        await this.reply(port, event, `This chat is not linked to a Ubyss workspace yet. To link it, add a channel in the workspace's Settings with this address: ${event.address}`);
         return;
       }
       const c = channels[0]!;
@@ -655,10 +656,10 @@ export class Channels {
         port,
         event,
         [
-          `This chat is linked to ${ws?.name ?? "a workspace"} in Conclave. It gets ${c.sends.join(", ") || "nothing"} from there.`,
+          `This chat is linked to ${ws?.name ?? "a workspace"} in Ubyss. It gets ${c.sends.join(", ") || "nothing"} from there.`,
           c.task_type_id ? `Write a message to start ${c.task_type_name}; the answer comes back here.` : "Tasks are not started from here.",
           "Answer an approval with its buttons, or reply to it to ask for changes.",
-          port.identifiesByEmail ? "" : "To act as yourself, send: link <the code from Conclave>",
+          port.identifiesByEmail ? "" : "To act as yourself, send: link <the code from Ubyss>",
         ]
           .filter(Boolean)
           .join("\n"),
@@ -669,7 +670,7 @@ export class Channels {
     const channel = channels.find((c) => c.task_type_id) ?? channels[0]!;
     if (!channel.task_type_id) {
       await this.logIn(channel.id, orgId, event, "ignored");
-      if (event.direct) await this.reply(port, event, "Tasks are not started from this chat. It only gets messages from Conclave.");
+      if (event.direct) await this.reply(port, event, "Tasks are not started from this chat. It only gets messages from Ubyss.");
       return;
     }
     await this.startTask(orgId, connectionId, port, channel, event, text);
@@ -703,7 +704,7 @@ export class Channels {
     );
     if (num(recent?.n) >= CHAT_TASKS_PER_HOUR) {
       await this.logIn(channel.id, orgId, event, "refused", { error: `This chat started ${CHAT_TASKS_PER_HOUR} tasks in the last hour` });
-      await this.reply(port, event, `This chat already started ${CHAT_TASKS_PER_HOUR} tasks in the last hour, so Conclave is not starting more for now. Try again later, or start it in Conclave.`);
+      await this.reply(port, event, `This chat already started ${CHAT_TASKS_PER_HOUR} tasks in the last hour, so Ubyss is not starting more for now. Try again later, or start it in Ubyss.`);
       return;
     }
     const key = repeatKey({ type: "message", data: clip(text, 500) });
@@ -713,7 +714,7 @@ export class Channels {
     );
     if (earlier.filter((m) => m.text && isNear(key, repeatKey({ type: "message", data: m.text }))).length >= CHAT_REPEATS) {
       await this.logIn(channel.id, orgId, event, "refused", { error: "Almost the same as a request that just started a task" });
-      await this.reply(port, event, "That is almost the same as what you asked a few minutes ago, so Conclave did not start it again. The earlier task's answer comes back here.");
+      await this.reply(port, event, "That is almost the same as what you asked a few minutes ago, so Ubyss did not start it again. The earlier task's answer comes back here.");
       return;
     }
     try {
@@ -725,10 +726,10 @@ export class Channels {
       });
       await this.logIn(channel.id, orgId, event, "started", { runId: run.id });
       await this.reply(port, event, `Started ${channel.task_type_name}: ${run.title}. The answer comes back here.`, {
-        link: { label: "Follow it in Conclave", url: this.taskUrl(channel.workspace_id, run.id) },
+        link: { label: "Follow it in Ubyss", url: this.taskUrl(channel.workspace_id, run.id) },
       });
     } catch (err) {
-      const reason = err instanceof ConclaveError ? (err.detail ?? err.title) : err instanceof Error ? err.message : String(err);
+      const reason = err instanceof UbyssError ? (err.detail ?? err.title) : err instanceof Error ? err.message : String(err);
       await this.logIn(channel.id, orgId, event, "refused", { error: reason.slice(0, 500) });
       await this.reply(port, event, `The task did not start: ${reason}`);
     }
@@ -742,7 +743,7 @@ export class Channels {
       [hash(`${connectionId}:${code}`), connectionId, orgId],
     );
     if (!row) {
-      await this.reply(port, event, "That code is not valid. Codes work once, for 10 minutes. Make a new one in Conclave.");
+      await this.reply(port, event, "That code is not valid. Codes work once, for 10 minutes. Make a new one in Ubyss.");
       return;
     }
     await this.db.tx(async (q) => {
@@ -795,7 +796,7 @@ export class Channels {
     try {
       await this.orchestrator.decide(person, approvalId, decision);
     } catch (err) {
-      const reason = err instanceof ConclaveError ? (err.detail ?? err.title) : err instanceof Error ? err.message : String(err);
+      const reason = err instanceof UbyssError ? (err.detail ?? err.title) : err instanceof Error ? err.message : String(err);
       await this.logIn(sent.channel_id, orgId, event, "refused", { approvalId, error: reason.slice(0, 500) });
       await this.reply(port, event, reason);
       return;

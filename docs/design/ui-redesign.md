@@ -1,6 +1,6 @@
-# Conclave UI redesign: findings and direction
+# Ubyss UI redesign: findings and direction
 
-The design mocks for this live on the design canvas "Conclave UI redesign: research and mocks".
+The design mocks for this live on the design canvas "Ubyss UI redesign: research and mocks".
 This note records what is wrong with the current screens, what good tools in this space do, and the rules
 the new design follows.
 
@@ -115,7 +115,7 @@ The full rules live in `CLAUDE.md` under "Design rule: unslop every screen". In 
 
 ## 7. Small details: right-click menus and hover cards
 
-Right-click menus are shortcuts for people who use Conclave every day. Hover cards answer "how far
+Right-click menus are shortcuts for people who use Ubyss every day. Hover cards answer "how far
 along is it, and what is it costing" without a click, the way a usage tooltip shows "40% of the limit,
 resets at 3:30 PM". Two rules keep them honest:
 

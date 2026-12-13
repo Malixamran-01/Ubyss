@@ -13,13 +13,13 @@ import {
   type ErrorCode,
   type NodeCall,
   type PortName,
-} from "@conclave/contract";
-import type { ConclaveModule, ModuleInstance, ModuleLogger } from "./index";
+} from "@ubyss/contract";
+import type { UbyssModule, ModuleInstance, ModuleLogger } from "./index";
 import type { ModuleManifest } from "./manifest";
 
 /**
- * The Conclave Module Protocol (CMP, SRS 4.11): how a module runs outside a
- * Conclave process. Messages are JSON-RPC 2.0, carried over HTTPS with signed
+ * The Ubyss Module Protocol (CMP, SRS 4.11): how a module runs outside a
+ * Ubyss process. Messages are JSON-RPC 2.0, carried over HTTPS with signed
  * requests (remote dock) or over stdin/stdout (sidecar dock and Local Bridge
  * targets). Any module made with defineModule can be served with serveHttp or
  * serveStdio, unchanged.
@@ -126,7 +126,7 @@ const stderrLog: ModuleLogger = {
 };
 
 /** Turns CMP calls into calls on a module instance. Used by serveHttp, serveStdio and tests. */
-export function createDispatcher(mod: ConclaveModule, opts: DispatcherOptions = {}): CmpDispatcher {
+export function createDispatcher(mod: UbyssModule, opts: DispatcherOptions = {}): CmpDispatcher {
   let instance: ModuleInstance | null = null;
   const buffers = new Map<string, EventBuffer>();
   const sweeper = setInterval(() => {
@@ -433,7 +433,7 @@ export async function performFetch(fetcher: typeof fetch, req: FetchRequestBody,
  * Settings arrive in initialize. stdout carries protocol messages only, so
  * console.log is sent to stderr; ctx.fetch goes through the host.
  */
-export function serveStdio(mod: ConclaveModule): { close(): Promise<void> } {
+export function serveStdio(mod: UbyssModule): { close(): Promise<void> } {
   console.log = (...args: unknown[]) => console.error(...args);
   console.info = (...args: unknown[]) => console.error(...args);
   let dispatcher: CmpDispatcher | null = null;
@@ -460,7 +460,7 @@ export function serveStdio(mod: ConclaveModule): { close(): Promise<void> } {
 }
 
 export interface SpawnOptions {
-  /** Environment for the process. Nothing from Conclave's own environment is passed unless listed here. */
+  /** Environment for the process. Nothing from Ubyss's own environment is passed unless listed here. */
   env?: Record<string, string>;
   cwd?: string;
   /** The module's host.fetch calls; refuse what its allow-list does not cover. */
@@ -577,7 +577,7 @@ function checkSecret(secret: string): void {
 // by the host's Ed25519 key, good for five minutes, usable once, and bound to
 // the one module address it was made for. Neither side stores a shared secret.
 
-/** Signs as this Conclave server. The public key is what a module is given to trust it. */
+/** Signs as this Ubyss server. The public key is what a module is given to trust it. */
 export interface CmpSigner {
   /** Base64 of the SPKI DER public key (Ed25519). */
   publicKey: string;
@@ -613,13 +613,13 @@ const answerMessage = (ts: string, nonce: string, body: string) => `cmp2-answer\
 
 export interface ServeHttpOptions {
   /**
-   * Shared with the Conclave connection; signs every request and answer.
+   * Shared with the Ubyss connection; signs every request and answer.
    * Give two while changing it: both are accepted, and answers use the one
    * the request was signed with, so neither side has to switch at the same moment.
    */
   secret?: string | string[];
   /**
-   * Public keys of the Conclave servers this module answers to (base64 SPKI,
+   * Public keys of the Ubyss servers this module answers to (base64 SPKI,
    * Ed25519), as shown on the server's Remote module form. With these, no
    * secret is needed.
    */
@@ -640,13 +640,13 @@ export interface ServeHttpOptions {
  * Serve a module over HTTP for the remote dock. Every request must be signed,
  * be less than 5 minutes old and not seen before; every answer is signed too.
  * Requests are signed either with a shared secret (HMAC-SHA256 over timestamp,
- * nonce and body) or with a Conclave server's key (Ed25519 over timestamp,
+ * nonce and body) or with a Ubyss server's key (Ed25519 over timestamp,
  * nonce, this module's address and the body's hash). Put it behind HTTPS.
  */
-export async function serveHttp(mod: ConclaveModule, opts: ServeHttpOptions): Promise<{ server: Server; url: string; publicKey: string; close(): Promise<void> }> {
+export async function serveHttp(mod: UbyssModule, opts: ServeHttpOptions): Promise<{ server: Server; url: string; publicKey: string; close(): Promise<void> }> {
   const secrets = (Array.isArray(opts.secret) ? opts.secret : opts.secret ? [opts.secret] : []).filter(Boolean);
   const hostKeys = (opts.hostKeys ?? []).filter(Boolean);
-  if (!secrets.length && !hostKeys.length) throw new NodeCallError("invalid_request", "Give the module a signing secret, or the public key of the Conclave server it answers to.", false);
+  if (!secrets.length && !hostKeys.length) throw new NodeCallError("invalid_request", "Give the module a signing secret, or the public key of the Ubyss server it answers to.", false);
   for (const secret of secrets) checkSecret(secret);
   const ownKey = opts.privateKey ?? generateKeyPairSync("ed25519").privateKey;
   const own = ed25519Signer(ownKey);

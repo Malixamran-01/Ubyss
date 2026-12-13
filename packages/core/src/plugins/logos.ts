@@ -82,9 +82,9 @@ export function iconLogo(src: string | undefined): string | undefined {
 
 /** Built-in modules and where their logo comes from, for connections made before the catalogue. */
 const MODULE_SITES: Record<string, string> = {
-  "conclave/anthropic": "anthropic.com",
-  "conclave/ollama": "ollama.com",
-  "conclave/n8n": "n8n.io",
+  "ubyss/anthropic": "anthropic.com",
+  "ubyss/ollama": "ollama.com",
+  "ubyss/n8n": "n8n.io",
 };
 
 /** A connection's logo: from its catalogue entry when known, else from the address it calls. */

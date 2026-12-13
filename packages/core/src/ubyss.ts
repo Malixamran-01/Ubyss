@@ -1,7 +1,9 @@
-import { newId } from "@conclave/contract";
-import { migrate, type Db } from "@conclave/db";
-import { PostgresEngine, type EngineWorker, type ExecutionEngine, type WorkerOptions } from "@conclave/engine";
-import type { ConclaveModule } from "@conclave/module-sdk";
+import { Search } from "./search";
+import { KEY_SALT } from "./legacy";
+import { newId } from "@ubyss/contract";
+import { migrate, type Db } from "@ubyss/db";
+import { PostgresEngine, type EngineWorker, type ExecutionEngine, type WorkerOptions } from "@ubyss/engine";
+import type { UbyssModule } from "@ubyss/module-sdk";
 import { Access } from "./access";
 import { Channels } from "./channels";
 import { Accounts } from "./accounts";
@@ -24,9 +26,9 @@ import { OAuthFlows } from "./oauth";
 import { DEFAULT_REGISTRY, McpDirectory, Plugins } from "./plugins";
 import { Workspaces } from "./workspaces";
 
-export interface ConclaveOptions {
+export interface UbyssOptions {
   db: Db;
-  modules: ConclaveModule[];
+  modules: UbyssModule[];
   /** 32-byte master key that wraps every data key. */
   masterKey: Buffer;
   /** Base fetch for modules (tests pass a fake outside system). */
@@ -44,7 +46,7 @@ export interface ConclaveOptions {
   plugins?: { registry?: string | null; publicUrl?: string; /** Sign in with ChatGPT: this host's stable, opaque id. */ hostId?: string };
 }
 
-export interface Conclave {
+export interface Ubyss {
   db: Db;
   bus: EventBus;
   relay: OutboxRelay;
@@ -69,6 +71,8 @@ export interface Conclave {
   devices: Devices;
   plugins: Plugins;
   oauth: OAuthFlows;
+  /** Tasks and workflows across every workspace the caller can see. */
+  search: Search;
   /** Make sure an owner org and user exist; returns them. Single-user until accounts land (ACC-001). */
   bootstrapOwner(input?: { email?: string; name?: string; orgName?: string }): Promise<Actor>;
   /** Start the engine worker, the outbox relay and periodic health checks. */
@@ -76,7 +80,7 @@ export interface Conclave {
   stop(): Promise<void>;
 }
 
-export async function createConclave(opts: ConclaveOptions): Promise<Conclave> {
+export async function createUbyss(opts: UbyssOptions): Promise<Ubyss> {
   await migrate(opts.db);
   const bus = new EventBus();
   const relay = new OutboxRelay(opts.db, bus);
@@ -88,14 +92,15 @@ export async function createConclave(opts: ConclaveOptions): Promise<Conclave> {
   const orchestrator = new Orchestrator(opts.db, engine, connections, bus, opts.orchestrator);
   const insights = new Insights(opts.db);
   const publicUrl = opts.notifications?.publicUrl ?? opts.plugins?.publicUrl ?? "http://localhost:8787";
-  configureCause({ key: Buffer.from(hkdfSync("sha256", opts.masterKey, "conclave", "trigger-cause-key", 32)), publicUrl });
+  configureCause({ key: Buffer.from(hkdfSync("sha256", opts.masterKey, KEY_SALT, "trigger-cause-key", 32)), publicUrl });
   const triggers = new Triggers(opts.db, orchestrator, connections, registry, { publicUrl, masterKey: opts.masterKey });
   const channels = new Channels(opts.db, connections, registry, orchestrator, { publicUrl, masterKey: opts.masterKey });
   const policies = new Policies(opts.db);
   const otel = opts.otel ? new OtelExporter(opts.db, insights, opts.otel) : undefined;
-  const mfa = new SecondFactors(opts.db, vault, opts.webauthn ?? { rpId: "localhost", rpName: "Conclave", origins: ["http://localhost:8787"] });
+  const mfa = new SecondFactors(opts.db, vault, opts.webauthn ?? { rpId: "localhost", rpName: "Ubyss", origins: ["http://localhost:8787"] });
   const accounts = new Accounts(opts.db, { signupDomains: opts.signupDomains ?? [], mfa });
   const access = new Access();
+  const search = new Search(opts.db);
   const devices = new Devices(opts.db, bridgeSigningKey(opts.masterKey));
   const notifier = new Notifier(opts.db, bus, vault, { ...(opts.fetch ? { fetch: opts.fetch } : {}), ...opts.notifications });
   const plugins = new Plugins(opts.db, new McpDirectory(opts.plugins?.registry === undefined ? DEFAULT_REGISTRY : opts.plugins.registry, opts.fetch));
@@ -126,6 +131,7 @@ export async function createConclave(opts: ConclaveOptions): Promise<Conclave> {
     devices,
     plugins,
     oauth,
+    search,
 
     async bootstrapOwner(input = {}) {
       const [existing] = await opts.db.query<{ org_id: string; user_id: string }>(

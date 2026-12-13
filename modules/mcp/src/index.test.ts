@@ -1,8 +1,8 @@
 import { createServer, type Server } from "node:http";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import { NodeCallError } from "@conclave/contract";
-import { runConformance, testCallContext } from "@conclave/module-sdk/conformance";
+import { NodeCallError } from "@ubyss/contract";
+import { runConformance, testCallContext } from "@ubyss/module-sdk/conformance";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import mcp from "./index";

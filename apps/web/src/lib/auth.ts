@@ -1,4 +1,4 @@
-import type { AuthStateDto, MeDto, PermissionName, RoleName, WorkspaceDetailDto } from "@conclave/contract";
+import type { AuthStateDto, MeDto, PermissionName, RoleName, WorkspaceDetailDto } from "@ubyss/contract";
 import { useQuery, type QueryClient } from "@tanstack/react-query";
 import { api } from "./api";
 

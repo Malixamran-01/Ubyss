@@ -1,4 +1,4 @@
-export { createConclave, type Conclave, type ConclaveOptions } from "./conclave";
+export { createUbyss, type Ubyss, type UbyssOptions } from "./ubyss";
 export { Access, forbidden, isPermission, isRole, permissions, ROLE_PERMISSIONS, roles, type Permission, type Principal, type Role } from "./access";
 export {
   Accounts,
@@ -16,7 +16,7 @@ export {
   type TokenDto,
 } from "./accounts";
 export { audit, Connections, type ConnectionInput } from "./connections";
-export { ConclaveError, type Actor } from "./errors";
+export { UbyssError, type Actor } from "./errors";
 export { EventBus, OutboxRelay } from "./events";
 export { Insights } from "./insights";
 export { OtelExporter, toOtlp, type OtelOptions } from "./otel";
@@ -37,3 +37,5 @@ export { base32Decode, base32Encode, hotp, SecondFactors, totp, totpStep, type W
 export { bridgeSigningKey, Devices, remoteSigningKey, type DeviceDto } from "./devices";
 export { DEFAULT_REGISTRY, FEATURED, fromRegistry, guessCategory, Logos, McpDirectory, Plugins, type LogoKind, type PluginQuery } from "./plugins";
 export { OAuthFlows, parseState, type OAuthState } from "./oauth";
+export { MARK_END, MARK_START, Search, searchTerms } from "./search";
+export { currentModuleId, KEY_SALT } from "./legacy";

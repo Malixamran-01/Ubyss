@@ -1,5 +1,6 @@
 import { forgetKept } from "../lib/kept";
-import { topics, type WorkspaceDto } from "@conclave/contract";
+import { BrandMark } from "../ui/brand";
+import { topics, type WorkspaceDto } from "@ubyss/contract";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useState, type ReactNode } from "react";
@@ -83,7 +84,7 @@ export function markFor(id: string) {
   return MARKS[h % MARKS.length]!;
 }
 
-const COLLAPSE_KEY = "conclave.nav.workspaces.closed";
+const COLLAPSE_KEY = "ubyss.nav.workspaces.closed";
 
 function WorkspaceCard({ ws }: { ws: WorkspaceDto }) {
   return (
@@ -290,9 +291,10 @@ export function Sidebar({
   return (
     <aside
       id="main-nav"
+      data-scroll-lock-allow={open ? "" : undefined}
       aria-label="Main navigation"
       className={cx(
-        "flex h-screen w-[248px] shrink-0 flex-col overflow-y-auto border-r border-line bg-sunken px-3 py-4",
+        "flex h-screen w-[248px] md:w-[var(--sidebar-w,248px)] shrink-0 flex-col overflow-hidden border-r border-line bg-sunken px-3 py-4",
         "fixed inset-y-0 left-0 z-40 transition-transform md:sticky md:top-0 md:translate-x-0",
         open
           ? "translate-x-0 shadow-xl"
@@ -304,20 +306,8 @@ export function Sidebar({
           to="/"
           className="flex min-w-0 flex-1 items-center gap-2 text-ink no-underline hover:text-ink"
         >
-          <svg
-            width="18"
-            height="18"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="var(--accent-ink)"
-            strokeWidth={1.5}
-            aria-hidden
-          >
-            <circle cx="12" cy="12" r="9" />
-            <circle cx="12" cy="12" r="3" />
-            <path d="M12 3v6M12 15v6M3 12h6M15 12h6" />
-          </svg>
-          <span className="text-base font-semibold">Conclave</span>
+          <BrandMark height={18} className="shrink-0" />
+          <span className="text-base font-medium">Ubyss</span>
           <span className="ml-auto truncate text-xs text-muted">
             {me.org.name}
           </span>
@@ -385,34 +375,18 @@ export function Sidebar({
         </NavLink>
       </div>
 
-      <div className="mt-6 mb-2 flex items-center gap-1 pr-1">
-        <button
-          type="button"
-          onClick={toggle}
-          aria-expanded={!closed}
-          aria-controls="nav-workspaces"
-          className="flex h-7 flex-1 items-center gap-2 rounded-lg px-3 text-[13px] text-muted transition-colors hover:text-ink"
-        >
-          <span className="flex-1 text-left">Workspaces</span>
-          <svg
-            width="14"
-            height="14"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth={1.5}
-            aria-hidden
-            className={cx("transition-transform", closed && "-rotate-90")}
+      {/* Only the workspaces scroll: the brand, search and New task stay at the top, and the
+          settings and account at the foot, however many workspaces there are. */}
+      <div className="-mx-3 mt-6 min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-4">
+        <div className="mb-2 flex items-center gap-1 pr-1">
+          <button
+            type="button"
+            onClick={toggle}
+            aria-expanded={!closed}
+            aria-controls="nav-workspaces"
+            className="flex h-7 flex-1 items-center gap-2 rounded-lg px-3 text-[13px] text-muted transition-colors hover:text-ink"
           >
-            <path d="m6 9 6 6 6-6" />
-          </svg>
-        </button>
-        {canCreate ? (
-          <Link
-            to="/workspaces/new"
-            aria-label="Create a workspace"
-            className="flex h-7 w-7 items-center justify-center rounded-lg text-muted no-underline transition-colors hover:bg-raised hover:text-ink"
-          >
+            <span className="flex-1 text-left">Workspaces</span>
             <svg
               width="14"
               height="14"
@@ -420,54 +394,74 @@ export function Sidebar({
               fill="none"
               stroke="currentColor"
               strokeWidth={1.5}
-              strokeLinecap="round"
               aria-hidden
+              className={cx("transition-transform", closed && "-rotate-90")}
             >
-              <path d="M12 5v14M5 12h14" />
+              <path d="m6 9 6 6 6-6" />
             </svg>
-          </Link>
-        ) : null}
-      </div>
-      {!closed ? (
-        <div id="nav-workspaces" className="flex flex-col gap-0.5">
-          {list.map((w) => (
-            <HoverCard
-              key={w.id}
-              side="right"
-              width={264}
-              card={<WorkspaceCard ws={w} />}
-              className="block"
+          </button>
+          {canCreate ? (
+            <Link
+              to="/workspaces/new"
+              aria-label="Create a workspace"
+              className="flex h-7 w-7 items-center justify-center rounded-lg text-muted no-underline transition-colors hover:bg-raised hover:text-ink"
             >
-              <NavLink
-                to={`/workspaces/${w.id}`}
-                {...ctx.bind(w)}
-                icon={
-                  <span
-                    className="h-2 w-2 rounded-[2px]"
-                    style={{ background: markFor(w.id) }}
-                    aria-hidden
-                  />
-                }
-                end={
-                  w.waitingTasks > 0 ? (
-                    <span className="font-mono text-xs text-warn-ink">
-                      {w.waitingTasks}
-                    </span>
-                  ) : null
-                }
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={1.5}
+                strokeLinecap="round"
+                aria-hidden
               >
-                {w.name}
-              </NavLink>
-            </HoverCard>
-          ))}
-          {list.length === 0 && !workspaces.isLoading ? (
-            <p className="m-0 px-3 text-[13px] text-muted">No workspaces yet</p>
+                <path d="M12 5v14M5 12h14" />
+              </svg>
+            </Link>
           ) : null}
         </div>
-      ) : null}
-      {ctx.menu}
-
-      <div className="min-h-6 flex-1" />
+        {!closed ? (
+          <div id="nav-workspaces" className="flex flex-col gap-0.5">
+            {list.map((w) => (
+              <HoverCard
+                key={w.id}
+                side="right"
+                width={264}
+                card={<WorkspaceCard ws={w} />}
+                className="block"
+              >
+                <NavLink
+                  to={`/workspaces/${w.id}`}
+                  {...ctx.bind(w)}
+                  icon={
+                    <span
+                      className="h-2 w-2 rounded-[2px]"
+                      style={{ background: markFor(w.id) }}
+                      aria-hidden
+                    />
+                  }
+                  end={
+                    w.waitingTasks > 0 ? (
+                      <span className="font-mono text-xs text-warn-ink">
+                        {w.waitingTasks}
+                      </span>
+                    ) : null
+                  }
+                >
+                  {w.name}
+                </NavLink>
+              </HoverCard>
+            ))}
+            {list.length === 0 && !workspaces.isLoading ? (
+              <p className="m-0 px-3 text-[13px] text-muted">
+                No workspaces yet
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+        {ctx.menu}
+      </div>
 
       <div className="flex flex-col gap-0.5">
         <NavLink to="/connections" icon={<PlugIcon size={16} />}>

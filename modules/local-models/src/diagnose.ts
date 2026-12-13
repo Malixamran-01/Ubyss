@@ -12,7 +12,7 @@ import type {
   BackendStepDto,
   BackendStepKey,
   BackendStepState,
-} from "@conclave/contract";
+} from "@ubyss/contract";
 import { execFile } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 import { delimiter, join } from "node:path";
@@ -80,7 +80,7 @@ export interface ProbeFacts {
   };
 }
 
-/** The first real answer on a backend in this run of Conclave. */
+/** The first real answer on a backend in this run of Ubyss. */
 export interface InferenceFact {
   modelId: string;
   tokensPerSecond: number | null;
@@ -158,7 +158,7 @@ const onPath = (dir: string) =>
 
 /**
  * CUDA Toolkit folders with cuBLAS. On Windows the toolkit puts its libraries in bin\x64, which
- * node-llama-cpp does not search, and an install made after Conclave started is not on Conclave's PATH:
+ * node-llama-cpp does not search, and an install made after Ubyss started is not on Ubyss's PATH:
  * found folders are added to PATH for this process and the checks it starts, so nobody has to restart
  * or edit PATH by hand. The folders are the toolkit's own, under Program Files.
  */
@@ -442,7 +442,7 @@ function cudaLibsFix(host: HostFacts, cudaMajor: number | null): BackendFixDto {
     );
   if (host.platform === "win32")
     return fix(
-      `Install NVIDIA's CUDA Toolkit ${v}. Conclave finds it in its standard folder and uses it without a restart; press Check again when the install finishes`.replace(
+      `Install NVIDIA's CUDA Toolkit ${v}. Ubyss finds it in its standard folder and uses it without a restart; press Check again when the install finishes`.replace(
         /\s+/g,
         " ",
       ),
@@ -450,7 +450,7 @@ function cudaLibsFix(host: HostFacts, cudaMajor: number | null): BackendFixDto {
       CUDA_URL,
     );
   return fix(
-    `Install NVIDIA's CUDA ${v} runtime libraries (cuBLAS) from NVIDIA's package repository, then restart Conclave so the library path includes them`.replace(
+    `Install NVIDIA's CUDA ${v} runtime libraries (cuBLAS) from NVIDIA's package repository, then restart Ubyss so the library path includes them`.replace(
       /\s+/g,
       " ",
     ),
@@ -504,7 +504,7 @@ export function diagnoseBackend(
             `No NVIDIA GPU in ${host.gpuSource}${gpus.length ? `; found ${gpus.map((g) => g.name).join(", ")}` : ""}. CUDA runs only on NVIDIA GPUs`,
             host.container && host.nvidia.driverLibrary === false
               ? fix(
-                  "If this computer has an NVIDIA GPU, start Conclave with the GPU passed through to Docker (compose.gpu.yaml)",
+                  "If this computer has an NVIDIA GPU, start Ubyss with the GPU passed through to Docker (compose.gpu.yaml)",
                   "docker compose -f compose.yaml -f compose.gpu.yaml up -d",
                 )
               : null,
@@ -653,10 +653,10 @@ export function diagnoseBackend(
           host.container
             ? fix(
                 "This image was built without the GPU builds. Rebuild it with them kept",
-                "docker compose -f compose.yaml -f compose.gpu.yaml build --build-arg LLAMA_GPU=keep conclave",
+                "docker compose -f compose.yaml -f compose.gpu.yaml build --build-arg LLAMA_GPU=keep ubyss",
               )
             : fix(
-                "Reinstall Conclave's packages; the GPU builds come with node-llama-cpp",
+                "Reinstall Ubyss's packages; the GPU builds come with node-llama-cpp",
                 "npm install",
               ),
         ),
@@ -698,7 +698,7 @@ export function diagnoseBackend(
         "passed",
         "Passed",
         backend === "cuda" && tk
-          ? `CUDA Toolkit ${tk.version}${tk.addedToPath ? ", found in its folder and added to Conclave's library path" : ""}`
+          ? `CUDA Toolkit ${tk.version}${tk.addedToPath ? ", found in its folder and added to Ubyss's library path" : ""}`
           : null,
       ),
     );
@@ -736,7 +736,7 @@ export function diagnoseBackend(
 
   // 5. Loading the native library.
   const blockedFix = fix(
-    "Windows' app control blocked the engine's library because it is not signed. Run local models through the Ollama connection, or run Conclave in Docker; both work with app control on",
+    "Windows' app control blocked the engine's library because it is not signed. Run local models through the Ollama connection, or run Ubyss in Docker; both work with app control on",
   );
   const load = probe.loading;
   steps.push(

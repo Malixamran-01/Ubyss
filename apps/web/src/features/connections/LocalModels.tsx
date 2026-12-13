@@ -19,7 +19,7 @@ import {
   type LocalModelSource,
   type LocalSetupDto,
   type RunnerStatusDto,
-} from "@conclave/contract";
+} from "@ubyss/contract";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../lib/api";
@@ -58,7 +58,7 @@ import { useKept } from "../../lib/kept";
 // ------------------------------------------------------------------ words
 
 const SOURCE: Record<string, string> = {
-  conclave: "Downloaded by Conclave",
+  ubyss: "Downloaded by Ubyss",
   ollama: "From Ollama",
   lmstudio: "From LM Studio",
   huggingface: "From the Hugging Face cache",
@@ -196,7 +196,7 @@ export function EngineNote({ hw }: { hw: LocalHardwareDto }) {
           Runs on {gpu}, with {bytes(hw.ramTotal)} of memory and {hw.cpuThreads}{" "}
           CPU threads
           {hw.container
-            ? ". Conclave runs in a container, so it sees only the folders mounted into it"
+            ? ". Ubyss runs in a container, so it sees only the folders mounted into it"
             : ""}
         </span>
       </p>
@@ -250,7 +250,7 @@ export function ModelChecklist({
   if (!data.models.length) {
     return (
       <Empty title="No models on this computer yet">
-        Conclave looked in its own folder and in Ollama's, LM Studio's, Jan's,
+        Ubyss looked in its own folder and in Ollama's, LM Studio's, Jan's,
         GPT4All's and the Hugging Face cache. Download one below
       </Empty>
     );
@@ -534,7 +534,7 @@ export function HubBrowser({
               {detail.data.gated ? (
                 <p className="m-0 text-[13px] text-warn-ink">
                   Its publisher asks for a sign-in before downloading, which
-                  Conclave does not do. Pick another repository
+                  Ubyss does not do. Pick another repository
                 </p>
               ) : null}
               <ul
@@ -603,7 +603,7 @@ export function HubBrowser({
               </ul>
               {!detail.data.files.length ? (
                 <p className="m-0 text-[13px] text-muted">
-                  This repository has no GGUF files Conclave can run
+                  This repository has no GGUF files Ubyss can run
                 </p>
               ) : null}
             </>
@@ -2091,7 +2091,7 @@ function SetupPanel({
     const blob = new Blob(
       [
         JSON.stringify(
-          { kind: "conclave-local-models", version: 1, ...setup },
+          { kind: "ubyss-local-models", version: 1, ...setup },
           null,
           2,
         ),
@@ -2111,9 +2111,9 @@ function SetupPanel({
     const raw = JSON.parse(await file.text()) as Partial<LocalSetupDto> & {
       kind?: string;
     };
-    if (raw.kind !== "conclave-local-models")
+    if (raw.kind !== "ubyss-local-models")
       throw new Error(
-        "That file is not a Local models setup exported from Conclave",
+        "That file is not a Local models setup exported from Ubyss",
       );
     const v: Record<string, string> = {};
     if (Array.isArray(raw.models))
@@ -2561,7 +2561,7 @@ export function LocalModelsWindow({
         <div className="flex min-w-0 flex-1 flex-col">
           <h2 className="m-0 truncate text-base font-medium">{conn.name}</h2>
           <span className="text-[13px] text-muted">
-            Local models, run by Conclave on this machine
+            Local models, run by Ubyss on this machine
           </span>
         </div>
         <CloseButton onClick={onClose} />
@@ -2779,7 +2779,7 @@ export function OllamaPanel({
           <span>
             {s.detail}
             {s.installed === false
-              ? " Local models run without it, inside Conclave"
+              ? " Local models run without it, inside Ubyss"
               : ""}
           </span>
         </span>

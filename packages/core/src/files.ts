@@ -1,6 +1,6 @@
-import { newId, type FileDto, type MediaFile } from "@conclave/contract";
-import type { Queryable } from "@conclave/db";
-import { ConclaveError, notFound } from "./errors";
+import { newId, type FileDto, type MediaFile } from "@ubyss/contract";
+import type { Queryable } from "@ubyss/db";
+import { UbyssError, notFound } from "./errors";
 
 /**
  * Files steps make (images, videos, sounds). The bytes are kept in the
@@ -51,7 +51,7 @@ export async function saveFiles(
   const refs: FileRef[] = [];
   for (const [i, f] of files.entries()) {
     if (f.data.byteLength > MAX_FILE_BYTES) {
-      throw new ConclaveError(413, "File too large", `The model returned a ${Math.round(f.data.byteLength / 1024 / 1024)} MB file; the most a step may keep is ${MAX_FILE_BYTES / 1024 / 1024} MB.`);
+      throw new UbyssError(413, "File too large", `The model returned a ${Math.round(f.data.byteLength / 1024 / 1024)} MB file; the most a step may keep is ${MAX_FILE_BYTES / 1024 / 1024} MB.`);
     }
     const id = newId();
     const ext = EXT[f.mimeType] ?? "bin";

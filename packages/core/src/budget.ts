@@ -1,5 +1,5 @@
-import { newId, NodeCallError, type GenerateResult, type ModelInfo, type Pricing } from "@conclave/contract";
-import { num, type Queryable } from "@conclave/db";
+import { newId, NodeCallError, type GenerateResult, type ModelInfo, type Pricing } from "@ubyss/contract";
+import { num, type Queryable } from "@ubyss/db";
 import { monthStart } from "./workspaces";
 
 /**

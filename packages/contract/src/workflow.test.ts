@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { describeCondition, testCondition, testRule } from "./conditions";
-import { autoLayout, connectorTaken, edgesOf, loopBody, loopRound, explicitNeeds, renameStep, truncateWorkflow, workflowDefinitionSchema, wouldCycle, type WorkflowDefinition } from "./workflow";
+import { autoLayout, connectorTaken, edgesOf, loopBody, loopRound, explicitNeeds, renameStep, truncateWorkflow, validateBrief, withDefaults, workflowDefinitionSchema, wouldCycle, type WorkflowDefinition } from "./workflow";
 
 const def: WorkflowDefinition = workflowDefinitionSchema.parse({
   version: 1,
@@ -161,5 +161,21 @@ describe("layout", () => {
     const pos = autoLayout(d, 280, 132, (s) => (s.key === "a" ? 300 : 78));
     expect(pos.a).toEqual({ x: 320, y: 40 });
     expect(pos.b!.y).toBeGreaterThanOrEqual(40 + 300);
+  });
+});
+
+describe("brief field defaults", () => {
+  const fields = [
+    { key: "topic", label: "Topic", type: "text" as const, required: true },
+    { key: "audience", label: "Audience", type: "text" as const, required: true, default: "Product team" },
+  ];
+  it("fills an empty field from the workflow's default, so the brief is complete", () => {
+    const brief = withDefaults(fields, { topic: "Heat pumps" });
+    expect(brief).toEqual({ topic: "Heat pumps", audience: "Product team" });
+    expect(validateBrief(fields, brief)).toEqual([]);
+  });
+  it("keeps what the brief says over the default", () => {
+    expect(withDefaults(fields, { topic: "x", audience: "Owners" }).audience).toBe("Owners");
+    expect(withDefaults(fields, { topic: "x", audience: "" }).audience).toBe("Product team");
   });
 });

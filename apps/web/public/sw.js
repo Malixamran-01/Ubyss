@@ -1,4 +1,4 @@
-// Conclave service worker: shows web pushes (NOTE-003) and opens the inbox when one is clicked.
+// Ubyss service worker: shows web pushes (NOTE-003) and opens the inbox when one is clicked.
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
 
@@ -7,9 +7,9 @@ self.addEventListener("push", (event) => {
   try {
     data = event.data ? event.data.json() : {};
   } catch {
-    data = { title: "Conclave", body: event.data ? event.data.text() : "" };
+    data = { title: "Ubyss", body: event.data ? event.data.text() : "" };
   }
-  const title = data.title || "Conclave";
+  const title = data.title || "Ubyss";
   event.waitUntil(
     self.registration.showNotification(title, {
       body: data.body || "",
@@ -17,7 +17,7 @@ self.addEventListener("push", (event) => {
       data: { url: data.url || "/inbox" },
       // Safety checks stay on screen until someone acts on them.
       requireInteraction: !!data.urgent,
-      icon: "/favicon.svg",
+      icon: "/icon-192.png",
       badge: "/favicon.svg",
     }),
   );

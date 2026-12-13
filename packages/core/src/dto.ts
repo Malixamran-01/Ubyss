@@ -1,5 +1,5 @@
-import type { ChildRunDto, CostSource, InboxItemDto, InboxKind, RunDetailDto, RunStatus, RunSummaryDto, StepDto, StepStatus, WorkflowDefinition } from "@conclave/contract";
-import { iso, num, type Queryable } from "@conclave/db";
+import type { ChildRunDto, CostSource, InboxItemDto, InboxKind, RunDetailDto, RunStatus, RunSummaryDto, StepDto, StepStatus, WorkflowDefinition } from "@ubyss/contract";
+import { iso, num, type Queryable } from "@ubyss/db";
 import { toFileDtos, type FileRef } from "./files";
 
 export interface RunRow {
@@ -104,8 +104,11 @@ export function toStepDto(row: StepRow): StepDto {
 }
 
 /** What agent and automation steps show while they wait (SRS 4.11). */
-function externalFields(row: StepRow): Pick<StepDto, "progress" | "question" | "externalId"> {
-  if ((row.kind !== "agent" && row.kind !== "automation") || !row.input) return {};
+function externalFields(row: StepRow): Pick<StepDto, "progress" | "question" | "externalId" | "permission"> {
+  // A rule can ask before any step that calls something (a model, a tool, an agent), so any of them may wait to be allowed.
+  const rule = (row.input as { askingRule?: string } | null)?.askingRule;
+  const permission = rule && row.status === "waiting" ? { permission: { approvalId: rule } } : {};
+  if ((row.kind !== "agent" && row.kind !== "automation") || !row.input) return permission;
   const input = row.input as {
     progress?: string[];
     asking?: string;
@@ -119,7 +122,7 @@ function externalFields(row: StepRow): Pick<StepDto, "progress" | "question" | "
     ...(input.progress?.length ? { progress: input.progress } : {}),
     ...(input.asking && input.question && row.status === "waiting" ? { question: { approvalId: input.asking, prompt: input.question } } : {}),
     ...(externalId ? { externalId: String(externalId) } : {}),
-    ...(input.askingRule && row.status === "waiting" ? { permission: { approvalId: input.askingRule } } : {}),
+    ...permission,
   };
 }
 
@@ -200,6 +203,13 @@ export async function loadRunDetail(q: Queryable, orgId: string, runId: string):
     list.push({ id: c.id, workspaceId: c.workspace_id, workspaceName: c.workspace_name, title: c.title, status: c.status, iteration: num(c.iteration), costUsd: num(c.cost_usd) });
     byStep.set(c.parent_step_id, list);
   }
+  // Approval steps waiting on a person carry their open approval, so the task can show Approve without the inbox.
+  const open = await q.query<{ id: string; step_id: string }>(
+    `select a.id, a.step_id from approvals a join run_steps s on s.id = a.step_id
+      where a.run_id = $1 and a.decided_at is null and s.kind = 'approval' and s.status = 'waiting' order by a.requested_at`,
+    [runId],
+  );
+  const approvalOf = new Map(open.map((a) => [a.step_id, a.id]));
   let parent: RunDetailDto["parent"] = null;
   if (row.parent_run_id) {
     const [p] = await q.query<{ id: string; workspace_id: string; title: string; step_key: string | null }>(
@@ -213,7 +223,11 @@ export async function loadRunDetail(q: Queryable, orgId: string, runId: string):
     brief: row.brief,
     output: row.output,
     ...(row.files?.length ? { files: toFileDtos(row.files) } : {}),
-    steps: steps.map((s) => ({ ...toStepDto(s), ...(byStep.has(s.id) ? { children: byStep.get(s.id)! } : {}) })),
+    steps: steps.map((s) => ({
+      ...toStepDto(s),
+      ...(byStep.has(s.id) ? { children: byStep.get(s.id)! } : {}),
+      ...(approvalOf.has(s.id) ? { approval: { approvalId: approvalOf.get(s.id)! } } : {}),
+    })),
     parent,
     depth: num(row.depth),
     ...(row.trigger_chain?.[0]?.name ? { startedBy: { kind: row.trigger_chain[0].kind === "webhook" ? ("webhook" as const) : row.trigger_chain[0].kind === "channel" ? ("channel" as const) : row.trigger_chain[0].kind === "event" ? ("event" as const) : ("schedule" as const), name: row.trigger_chain[0].name } } : {}),

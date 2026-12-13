@@ -1,4 +1,4 @@
-import type { InboxItemDto } from "@conclave/contract";
+import type { InboxItemDto } from "@ubyss/contract";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState, type ReactNode } from "react";

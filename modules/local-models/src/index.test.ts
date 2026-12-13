@@ -36,7 +36,7 @@ import {
 const GIB = 2 ** 30;
 const dirs: string[] = [];
 const temp = async () => {
-  const d = await mkdtemp(join(tmpdir(), "conclave-models-"));
+  const d = await mkdtemp(join(tmpdir(), "ubyss-models-"));
   dirs.push(d);
   return d;
 };
@@ -58,8 +58,8 @@ describe("finding models", () => {
   });
 
   it("searches the usual folders, and the ones the admin adds", () => {
-    const folders = modelFolders({ modelsDir: "/data/models", env: { CONCLAVE_MODEL_DIRS: "/mnt/a,/mnt/b" }, home: "/home/u", platform: "linux" });
-    expect(folders[0]).toMatchObject({ source: "conclave", layout: "files" });
+    const folders = modelFolders({ modelsDir: "/data/models", env: { UBYSS_MODEL_DIRS: "/mnt/a,/mnt/b" }, home: "/home/u", platform: "linux" });
+    expect(folders[0]).toMatchObject({ source: "ubyss", layout: "files" });
     expect(folders.find((f) => f.source === "ollama")?.layout).toBe("ollama");
     expect(folders.filter((f) => f.source === "folder").map((f) => f.path.replace(/\\/g, "/").replace(/^[A-Z]:/, ""))).toEqual(["/mnt/a", "/mnt/b"]);
     expect(folders.some((f) => f.source === "lmstudio")).toBe(true);
@@ -85,7 +85,7 @@ describe("finding models", () => {
     await writeFile(join(own, "Qwen3-4B-Q4_K_M.gguf"), "GGUF");
     await writeFile(join(own, "notes.txt"), "no");
     const { models } = await findModels([
-      { path: own, source: "conclave", layout: "files" },
+      { path: own, source: "ubyss", layout: "files" },
       { path: root, source: "ollama", layout: "ollama" },
       { path: join(own, "missing"), source: "folder", layout: "files" },
     ]);
@@ -93,13 +93,13 @@ describe("finding models", () => {
     expect(models.find((m) => m.name === "deepseek-r1:8b")?.defaults).toEqual({ temperature: 0.6, topP: 0.95 });
   });
 
-  it("gives clashing names the source, keeping the plain name for Conclave's own copy", async () => {
+  it("gives clashing names the source, keeping the plain name for Ubyss's own copy", async () => {
     const a = await temp();
     const b = await temp();
     await writeFile(join(a, "m.gguf"), "GGUF");
     await writeFile(join(b, "m.gguf"), "GGUF");
     const { models } = await findModels([
-      { path: a, source: "conclave", layout: "files" },
+      { path: a, source: "ubyss", layout: "files" },
       { path: b, source: "lmstudio", layout: "files" },
     ]);
     expect(models.map((m) => m.name)).toEqual(["m", "m@lmstudio"]);
@@ -140,7 +140,7 @@ describe("finding models", () => {
     const dir = await temp();
     const path = join(dir, "junk.gguf");
     await writeFile(path, "not a gguf file at all");
-    const h = await readHeaderIsolated({ name: "junk", source: "conclave", path, parts: [path], sizeBytes: 22, mtimeMs: 1, defaults: {} });
+    const h = await readHeaderIsolated({ name: "junk", source: "ubyss", path, parts: [path], sizeBytes: 22, mtimeMs: 1, defaults: {} });
     expect(h.problem).toMatch(/Could not read/);
   });
 });
@@ -351,7 +351,7 @@ describe("downloads", () => {
     const rt = await runtime(fetch, { enabled: false });
     const { hardware, models } = await rt.list();
     expect(hardware.engine).toBe("off");
-    expect(hardware.engineDetail).toMatch(/CONCLAVE_LOCAL_MODELS=off/);
+    expect(hardware.engineDetail).toMatch(/UBYSS_LOCAL_MODELS=off/);
     expect(models).toEqual([]);
     await expect(rt.startDownload("o/r-GGUF", "r-Q4_K_M.gguf")).rejects.toThrow(/turned off/);
     await expect(rt.fit("x", {})).rejects.toThrow(/turned off/);

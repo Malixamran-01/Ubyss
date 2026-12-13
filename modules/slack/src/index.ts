@@ -1,16 +1,16 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { NodeCallError, type ChannelEvent, type OutgoingMessage } from "@conclave/contract";
-import { defineModule, requireString, statusForError } from "@conclave/module-sdk";
+import { NodeCallError, type ChannelEvent, type OutgoingMessage } from "@ubyss/contract";
+import { defineModule, requireString, statusForError } from "@ubyss/module-sdk";
 
 /**
  * Channel for Slack. A Slack app with a bot token posts results and
  * approvals (with Approve and Reject buttons) to channels, and Slack sends
- * messages, mentions and button presses to Conclave's webhook address, signed
+ * messages, mentions and button presses to Ubyss's webhook address, signed
  * with the app's signing secret.
  *
  * The app needs the bot scopes chat:write, channels:read, groups:read,
  * im:history, channels:history, app_mentions:read and users:read; Event
- * Subscriptions and Interactivity both pointed at Conclave's address.
+ * Subscriptions and Interactivity both pointed at Ubyss's address.
  */
 
 const API = "https://slack.com/api";
@@ -120,7 +120,7 @@ export function readSlack(body: string, contentType: string): { events: ChannelE
 
 export default defineModule({
   manifest: {
-    id: "conclave/slack",
+    id: "ubyss/slack",
     version: "1.0.0",
     name: "Slack",
     description: "A Slack app that posts results and approvals to channels. Messages and mentions start tasks; its buttons answer approvals.",
@@ -128,7 +128,7 @@ export default defineModule({
     docks: ["protocol"],
     config: [
       { key: "botToken", label: "Bot token", type: "secret", required: true, placeholder: "xoxb-…", help: "Your Slack app's Bot User OAuth Token, from OAuth & Permissions." },
-      { key: "signingSecret", label: "Signing secret", type: "secret", required: true, help: "From your Slack app's Basic Information. Conclave checks every request Slack sends with it." },
+      { key: "signingSecret", label: "Signing secret", type: "secret", required: true, help: "From your Slack app's Basic Information. Ubyss checks every request Slack sends with it." },
     ],
     permissions: { egress: ["slack.com", "hooks.slack.com"], secrets: ["botToken", "signingSecret"] },
     reference: true,
@@ -152,14 +152,14 @@ export default defineModule({
         if (err instanceof NodeCallError) throw err;
         throw new NodeCallError("unavailable", `Could not reach Slack: ${err instanceof Error ? err.message : String(err)}`, true);
       }
-      if (res.status === 429) throw new NodeCallError("rate_limited", "Slack asked Conclave to slow down.", true);
+      if (res.status === 429) throw new NodeCallError("rate_limited", "Slack asked Ubyss to slow down.", true);
       const data = (await res.json().catch(() => ({ ok: false, error: `http_${res.status}` }))) as T & { ok: boolean; error?: string };
       if (!data.ok) {
         const e = data.error ?? "unknown_error";
         if (["invalid_auth", "not_authed", "account_inactive", "token_revoked", "token_expired"].includes(e)) throw new NodeCallError("auth", "Slack did not accept the bot token. Copy it again from the app's OAuth & Permissions.", false);
         if (e === "channel_not_found" || e === "not_in_channel") throw new NodeCallError("invalid_request", "The app is not in that channel. In Slack, invite it with /invite and the app's name.", false);
-        if (e === "missing_scope") throw new NodeCallError("invalid_request", "The Slack app is missing a permission. Add the scopes listed in Conclave's help and reinstall the app.", false);
-        if (e === "ratelimited") throw new NodeCallError("rate_limited", "Slack asked Conclave to slow down.", true);
+        if (e === "missing_scope") throw new NodeCallError("invalid_request", "The Slack app is missing a permission. Add the scopes listed in Ubyss's help and reinstall the app.", false);
+        if (e === "ratelimited") throw new NodeCallError("rate_limited", "Slack asked Ubyss to slow down.", true);
         throw new NodeCallError("invalid_request", `Slack said: ${e}`, false);
       }
       return data;
@@ -196,7 +196,7 @@ export default defineModule({
           async receive(req) {
             const secret = requireString(ctx.secrets.signingSecret, "Signing secret");
             if (!verifySlack(secret, req.headers, req.body)) throw new NodeCallError("auth", "This call did not come from Slack, or it is too old.", false);
-            // Slack retries when it thinks a call was missed; Conclave answers at once, so a retry is a repeat.
+            // Slack retries when it thinks a call was missed; Ubyss answers at once, so a retry is a repeat.
             if (req.headers["x-slack-retry-num"]) return { events: [] };
             const read = readSlack(req.body, req.headers["content-type"] ?? "");
             if (read.challenge !== undefined) return { events: [], response: { status: 200, body: read.challenge, contentType: "text/plain" } };

@@ -1,5 +1,5 @@
-import { NodeCallError, type IncomingEvent } from "@conclave/contract";
-import { defineModule } from "@conclave/module-sdk";
+import { NodeCallError, type IncomingEvent } from "@ubyss/contract";
+import { defineModule } from "@ubyss/module-sdk";
 import { afterEach, describe, expect, it } from "vitest";
 import { harness, type Harness } from "./test-helpers";
 import { fillBrief, filterMiss, typeMatches } from "./triggers";
@@ -71,7 +71,7 @@ async function setup(mode: "webhook" | "poll") {
   const source = fakeSource(mode);
   h = await harness({ modules: [source.mod] });
   made = true;
-  const conn = await h.conclave.connections.create(h.actor, { moduleId: `test/events-${mode}`, name: "Acme repo", values: {} });
+  const conn = await h.ubyss.connections.create(h.actor, { moduleId: `test/events-${mode}`, name: "Acme repo", values: {} });
   return { source, connectionId: conn.id };
 }
 
@@ -96,7 +96,7 @@ describe("reading events", () => {
 describe("event triggers", () => {
   it("keeps each event once, and starts tasks only for the events a trigger is for", async () => {
     const { connectionId } = await setup("webhook");
-    const t = h.conclave.triggers;
+    const t = h.ubyss.triggers;
     const { trigger } = await t.create(h.actor, h.workspaceId, {
       name: "Bug triage",
       kind: "event",
@@ -117,7 +117,7 @@ describe("event triggers", () => {
       issue("1"),
       issue("2", {}, { labels: ["docs"] }),
       { id: "3", type: "push", data: { ref: "main" } },
-      issue("4", { actor: { id: "99", name: "conclave-bot", self: true } }),
+      issue("4", { actor: { id: "99", name: "ubyss-bot", self: true } }),
       issue("5", { actor: { id: "98", name: "dependabot", bot: true } }),
     ]);
     // The sender retries the first one.
@@ -135,23 +135,23 @@ describe("event triggers", () => {
     ]);
     expect(log.find((e) => e.subject === "acme/site#1")!.duplicates).toBe(1);
     expect(log.find((e) => e.subject === "acme/site#2")!.reason).toBe("Did not match: data.labels is “bug”");
-    expect(log.find((e) => e.subject === "acme/site#4")!.reason).toMatch(/Conclave itself/);
+    expect(log.find((e) => e.subject === "acme/site#4")!.reason).toMatch(/Ubyss itself/);
     expect(log.find((e) => e.subject === "acme/site#5")!.reason).toMatch(/bot \(dependabot\)/);
 
-    const runs = await h.conclave.db.query<{ id: string }>(`select id from runs`);
+    const runs = await h.ubyss.db.query<{ id: string }>(`select id from runs`);
     expect(runs).toHaveLength(1);
-    const run = await h.conclave.orchestrator.get(h.actor, runs[0]!.id);
+    const run = await h.ubyss.orchestrator.get(h.actor, runs[0]!.id);
     expect(run).toMatchObject({ title: "Fix 1", brief: { topic: "Fix 1", audience: "acme/site#1" }, startedBy: { kind: "event", name: "Bug triage" } });
     // Matching again never starts a second task.
-    await h.conclave.db.query(`update trigger_events set processed_at = null`);
+    await h.ubyss.db.query(`update trigger_events set processed_at = null`);
     await t.processEvents();
-    expect(await h.conclave.db.query(`select 1 from runs`)).toHaveLength(1);
+    expect(await h.ubyss.db.query(`select 1 from runs`)).toHaveLength(1);
     expect((await t.list(h.actor, h.workspaceId))[0]!.lastEventAt).toBeTruthy();
   });
 
   it("starts one task at a time per subject when asked, and lets bots in only when allowed", async () => {
     const { connectionId } = await setup("webhook");
-    const t = h.conclave.triggers;
+    const t = h.ubyss.triggers;
     const { trigger } = await t.create(h.actor, h.workspaceId, {
       name: "One per issue",
       kind: "event",
@@ -176,7 +176,7 @@ describe("event triggers", () => {
 
   it("polls only while a trigger is on, starts from now, and saves the cursor with the events", async () => {
     const { source, connectionId } = await setup("poll");
-    const t = h.conclave.triggers;
+    const t = h.ubyss.triggers;
     source.write(issue("old"));
     // No trigger yet: nothing is asked.
     expect(await t.pollAll()).toBe(0);
@@ -188,7 +188,7 @@ describe("event triggers", () => {
     await h.settle();
     const log = await t.events(h.actor, h.workspaceId, trigger.id);
     expect(log.map((e) => [e.subject, e.outcome])).toEqual([["acme/site#new", "started"]]);
-    const [cursor] = await h.conclave.db.query<{ cursor: string }>(`select cursor from trigger_cursors where connection_id = $1`, [connectionId]);
+    const [cursor] = await h.ubyss.db.query<{ cursor: string }>(`select cursor from trigger_cursors where connection_id = $1`, [connectionId]);
     expect(cursor!.cursor).toBe("1");
 
     source.failPoll(true);
@@ -198,7 +198,7 @@ describe("event triggers", () => {
 
   it("tries a trigger on the sample or the latest event without starting anything", async () => {
     const { connectionId } = await setup("webhook");
-    const t = h.conclave.triggers;
+    const t = h.ubyss.triggers;
     const { trigger } = await t.create(h.actor, h.workspaceId, {
       name: "Try me",
       kind: "event",
@@ -216,19 +216,19 @@ describe("event triggers", () => {
     const dry = await t.test(h.actor, h.workspaceId, trigger.id);
     expect(dry.outcome).toBe("failed");
     expect(dry.reason).toMatch(/Topic/);
-    expect(await h.conclave.db.query(`select 1 from runs`)).toHaveLength(0);
+    expect(await h.ubyss.db.query(`select 1 from runs`)).toHaveLength(0);
   });
 
   it("lists the connections that send events, with their address for people who manage connections", async () => {
     const { connectionId } = await setup("webhook");
-    const [src] = await h.conclave.triggers.sources(h.actor, true);
+    const [src] = await h.ubyss.triggers.sources(h.actor, true);
     expect(src).toMatchObject({ connectionId, connectionName: "Acme repo", receiveMode: "webhook", hookUnreachable: true, canRegister: false });
     expect(src!.hookUrl).toContain(`/v1/hooks/events/${connectionId}/`);
     expect(src!.eventTypes.map((e) => e.type)).toEqual(["issues.opened", "push"]);
-    expect((await h.conclave.triggers.sources(h.actor, false))[0]!.hookUrl).toBeNull();
+    expect((await h.ubyss.triggers.sources(h.actor, false))[0]!.hookUrl).toBeNull();
     await expect(
-      h.conclave.triggers.create(h.actor, h.workspaceId, { name: "x", kind: "event", taskTypeId: h.taskTypeId, connectionId: h.connectionId, eventTypes: ["*"], brief: { topic: "t" } }),
+      h.ubyss.triggers.create(h.actor, h.workspaceId, { name: "x", kind: "event", taskTypeId: h.taskTypeId, connectionId: h.connectionId, eventTypes: ["*"], brief: { topic: "t" } }),
     ).rejects.toThrow(/sends events/);
-    await expect(h.conclave.triggers.create(h.actor, h.workspaceId, { name: "x", kind: "event", taskTypeId: h.taskTypeId, connectionId, eventTypes: [], brief: { topic: "t" } })).rejects.toThrow(/at least one kind/);
+    await expect(h.ubyss.triggers.create(h.actor, h.workspaceId, { name: "x", kind: "event", taskTypeId: h.taskTypeId, connectionId, eventTypes: [], brief: { topic: "t" } })).rejects.toThrow(/at least one kind/);
   });
 });

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 /**
- * Starts a throwaway Conclave server for the browser checks: its own data
+ * Starts a throwaway Ubyss server for the browser checks: its own data
  * folder and port, started with node directly (no shell), so stopping it
  * works the same on Windows, macOS and Linux.
  */
@@ -18,16 +18,16 @@ export default async function globalSetup() {
     () => false,
   );
   if (taken) throw new Error(`Port ${port} is already in use. Stop that server or set E2E_PORT.`);
-  const dataDir = mkdtempSync(join(tmpdir(), "conclave-e2e-"));
+  const dataDir = mkdtempSync(join(tmpdir(), "ubyss-e2e-"));
   const child = spawn(process.execPath, ["--import", "tsx", "apps/server/src/main.ts"], {
     env: {
       ...process.env,
       PORT: String(port),
       HOST: "127.0.0.1",
-      CONCLAVE_DATA_DIR: dataDir,
-      CONCLAVE_PUBLIC_URL: `http://127.0.0.1:${port}`,
+      UBYSS_DATA_DIR: dataDir,
+      UBYSS_PUBLIC_URL: `http://127.0.0.1:${port}`,
       // The sample agent, as a sidecar, so agent steps and their questions have real content.
-      CONCLAVE_SIDECARS: SAMPLE_SIDECAR,
+      UBYSS_SIDECARS: SAMPLE_SIDECAR,
     },
     stdio: ["ignore", "pipe", "pipe"],
   });

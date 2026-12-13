@@ -1,17 +1,17 @@
 {
-  "name": "@conclave/core",
+  "name": "@ubyss/core",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Conclave core: connections, workspaces, orchestrator, budgets, inbox, events. Knows ports, never products.",
+  "description": "Ubyss core: connections, workspaces, orchestrator, budgets, inbox, events. Knows ports, never products.",
   "exports": {
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@conclave/contract": "*",
-    "@conclave/db": "*",
-    "@conclave/engine": "*",
-    "@conclave/module-sdk": "*",
+    "@ubyss/contract": "*",
+    "@ubyss/db": "*",
+    "@ubyss/engine": "*",
+    "@ubyss/module-sdk": "*",
     "@simplewebauthn/server": "^13.3.3",
     "nodemailer": "^10.3.1",
     "qrcode": "^1.5.4",
@@ -20,12 +20,12 @@
     "@modelcontextprotocol/sdk": "^1.32.0"
   },
   "devDependencies": {
-    "@conclave/module-mock-model": "*",
-    "@conclave/module-openai-compatible": "*",
+    "@ubyss/module-mock-model": "*",
+    "@ubyss/module-openai-compatible": "*",
     "@types/nodemailer": "^8.0.2",
     "@types/qrcode": "^1.5.6",
     "@types/web-push": "^3.6.4",
-    "@conclave/module-http-api": "*",
-    "@conclave/module-mcp": "*"
+    "@ubyss/module-http-api": "*",
+    "@ubyss/module-mcp": "*"
   }
 }

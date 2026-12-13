@@ -1,4 +1,4 @@
-import type { ExecutionMapDto, MapLine, SpanSystem } from "@conclave/contract";
+import type { ExecutionMapDto, MapLine, SpanSystem } from "@ubyss/contract";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";

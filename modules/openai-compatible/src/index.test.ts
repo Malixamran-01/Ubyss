@@ -1,5 +1,5 @@
-import { NodeCallError } from "@conclave/contract";
-import { runConformance, testCallContext } from "@conclave/module-sdk/conformance";
+import { NodeCallError } from "@ubyss/contract";
+import { runConformance, testCallContext } from "@ubyss/module-sdk/conformance";
 import { describe, expect, it } from "vitest";
 import openaiCompatible, { answerOf } from "./index";
 

@@ -1,4 +1,4 @@
-import type { LocalModelKind } from "@conclave/contract";
+import type { LocalModelKind } from "@ubyss/contract";
 
 const EMBEDDING = /embed|(^|[-_/])(bge|e5|gte|minilm|mxbai)([-_.]|$)|rerank/i;
 const EMBEDDING_ARCH = /^(bert|nomic-bert|jina-bert|t5encoder|modern-bert)/i;

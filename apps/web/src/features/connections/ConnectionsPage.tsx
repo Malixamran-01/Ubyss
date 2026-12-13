@@ -5,7 +5,7 @@ import type {
   ModuleDto,
   PluginDto,
   PolicyEffect,
-} from "@conclave/contract";
+} from "@ubyss/contract";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useRef, useState } from "react";
 import { api } from "../../lib/api";
@@ -176,8 +176,8 @@ function ConnectionRow({
     onSettled: refresh,
   });
   const [deleting, setDeleting] = useState(false);
-  const isLocal = c.moduleId === "conclave/local-models";
-  const isOllama = c.moduleId === "conclave/ollama";
+  const isLocal = c.moduleId === "ubyss/local-models";
+  const isOllama = c.moduleId === "ubyss/ollama";
   const [modelsOpen, setModelsOpen] = useState(false);
   const [ollamaOpen, setOllamaOpen] = useState(false);
   const [permsOpen, setPermsOpen] = useState(false);
@@ -1065,7 +1065,7 @@ function AddConnection({
   );
 }
 
-const CLOSED_KEY = "conclave.connections.closedGroups";
+const CLOSED_KEY = "ubyss.connections.closedGroups";
 
 type Health = "working" | "attention" | "down" | "off" | "untested";
 const HEALTH: Record<Health, { label: string; bar: string }> = {

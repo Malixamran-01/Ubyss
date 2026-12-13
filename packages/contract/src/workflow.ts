@@ -710,8 +710,19 @@ export const inputFieldSchema = z.object({
   type: z.enum(["text", "longtext"]).default("text"),
   required: z.boolean().default(true),
   placeholder: z.string().optional(),
+  /** Set once in the workflow: used whenever a task's brief leaves the field empty. */
+  default: z.string().max(50_000).optional(),
 });
 export type InputField = z.infer<typeof inputFieldSchema>;
+
+/** The brief with each empty field filled from the workflow's default for it, when it has one. */
+export function withDefaults(fields: InputField[], brief: Record<string, string>): Record<string, string> {
+  const out = { ...brief };
+  for (const f of fields) {
+    if ((out[f.key] === undefined || out[f.key] === "") && f.default) out[f.key] = f.default;
+  }
+  return out;
+}
 
 export const taskTypeTemplateSchema = z.object({
   key: z.string().regex(/^[a-z][a-z0-9_-]*$/),

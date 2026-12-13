@@ -1,4 +1,4 @@
-import type { FileDto } from "@conclave/contract";
+import type { FileDto } from "@ubyss/contract";
 import { cx } from "./index";
 import { DownloadIcon, OpenIcon } from "./icons";
 

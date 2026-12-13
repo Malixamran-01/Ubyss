@@ -1,5 +1,5 @@
 {
-  "name": "@conclave/module-anthropic",
+  "name": "@ubyss/module-anthropic",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -9,7 +9,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.6.0",
-    "@conclave/contract": "*",
-    "@conclave/module-sdk": "*"
+    "@ubyss/contract": "*",
+    "@ubyss/module-sdk": "*"
   }
 }

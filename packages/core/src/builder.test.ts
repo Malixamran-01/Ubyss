@@ -1,7 +1,7 @@
-import { workspaceTemplateSchema } from "@conclave/contract";
+import { workspaceTemplateSchema } from "@ubyss/contract";
 import { afterEach, describe, expect, it } from "vitest";
 import { blankWorkspace, composeWorkspace, type BuilderAnswers } from "./builder";
-import { ConclaveError } from "./errors";
+import { UbyssError } from "./errors";
 import { harness, type Harness } from "./test-helpers";
 
 let h: Harness;
@@ -15,17 +15,17 @@ const GOALS = ["research", "write", "summarize", "answer", "custom"] as const;
 /** A brief that fills every required field of the task type. */
 const briefFor = (fields: { key: string; required: boolean }[]) => Object.fromEntries(fields.map((f) => [f.key, `Sample ${f.key}`]));
 
-async function createAndRun(h: Harness, input: Parameters<Harness["conclave"]["workspaces"]["create"]>[1]) {
-  const ws = await h.conclave.workspaces.create(h.actor, { ...input, defaultNode: { connectionId: h.connectionId, model: "mock-small" } });
+async function createAndRun(h: Harness, input: Parameters<Harness["ubyss"]["workspaces"]["create"]>[1]) {
+  const ws = await h.ubyss.workspaces.create(h.actor, { ...input, defaultNode: { connectionId: h.connectionId, model: "mock-small" } });
   const tt = ws.taskTypes[0]!;
-  const started = await h.conclave.orchestrator.start(h.actor, { workspaceId: ws.id, taskTypeId: tt.id, brief: briefFor(tt.inputFields) });
+  const started = await h.ubyss.orchestrator.start(h.actor, { workspaceId: ws.id, taskTypeId: tt.id, brief: briefFor(tt.inputFields) });
   await h.settle();
-  let run = await h.conclave.orchestrator.get(h.actor, started.id);
+  let run = await h.ubyss.orchestrator.get(h.actor, started.id);
   if (run.status === "waiting") {
-    const item = (await h.conclave.orchestrator.inbox(h.actor, { kind: "approval" })).find((i) => i.runId === run.id && !i.resolved)!;
-    await h.conclave.orchestrator.decide(h.actor, item.approvalId!, { decision: "approve" });
+    const item = (await h.ubyss.orchestrator.inbox(h.actor, { kind: "approval" })).find((i) => i.runId === run.id && !i.resolved)!;
+    await h.ubyss.orchestrator.decide(h.actor, item.approvalId!, { decision: "approve" });
     await h.settle();
-    run = await h.conclave.orchestrator.get(h.actor, started.id);
+    run = await h.ubyss.orchestrator.get(h.actor, started.id);
   }
   return { ws, run };
 }
@@ -66,7 +66,7 @@ describe("Guided builder (WS-001)", () => {
   });
 
   it("rejects answers it cannot use", () => {
-    expect(() => composeWorkspace({ goal: "dance" as never })).toThrow(ConclaveError);
+    expect(() => composeWorkspace({ goal: "dance" as never })).toThrow(UbyssError);
   });
 
   it("runs every goal end to end, with a reviewer check and an approval", async () => {
@@ -81,14 +81,14 @@ describe("Guided builder (WS-001)", () => {
 
   it("previews without creating anything", async () => {
     h = await harness();
-    const before = (await h.conclave.workspaces.list(h.actor)).length;
-    const preview = h.conclave.workspaces.compose({ goal: "write", search: true });
+    const before = (await h.ubyss.workspaces.list(h.actor)).length;
+    const preview = h.ubyss.workspaces.compose({ goal: "write", search: true });
     expect(preview.roles.map((r) => [r.key, r.port])).toEqual([
       ["searcher", "tool@1"],
       ["writer", "model@1"],
     ]);
     expect(preview.taskTypes[0]!.steps.map((s) => s.kind)).toEqual(["tool", "role", "approval"]);
-    expect((await h.conclave.workspaces.list(h.actor)).length).toBe(before);
+    expect((await h.ubyss.workspaces.list(h.actor)).length).toBe(before);
   });
 });
 
@@ -104,18 +104,18 @@ describe("Blank workspaces and packages (WS-001, WS-005)", () => {
 
   it("asks for exactly one way to start", async () => {
     h = await harness();
-    await expect(h.conclave.workspaces.create(h.actor, {})).rejects.toThrow(/exactly one/);
-    await expect(h.conclave.workspaces.create(h.actor, { blank: true, templateKey: "research-brief" })).rejects.toThrow(/exactly one/);
+    await expect(h.ubyss.workspaces.create(h.actor, {})).rejects.toThrow(/exactly one/);
+    await expect(h.ubyss.workspaces.create(h.actor, { blank: true, templateKey: "research-brief" })).rejects.toThrow(/exactly one/);
   });
 
   it("exports and imports to the same roles and task types", async () => {
     h = await harness();
-    const exported = await h.conclave.workspaces.exportPackage(h.actor, h.workspaceId);
+    const exported = await h.ubyss.workspaces.exportPackage(h.actor, h.workspaceId);
     // A package carries no connections, models or secrets.
     expect(JSON.stringify(exported)).not.toContain(h.connectionId);
 
-    const imported = await h.conclave.workspaces.create(h.actor, { package: JSON.parse(JSON.stringify(exported)), name: "Copy" });
-    const again = await h.conclave.workspaces.exportPackage(h.actor, imported.id);
+    const imported = await h.ubyss.workspaces.create(h.actor, { package: JSON.parse(JSON.stringify(exported)), name: "Copy" });
+    const again = await h.ubyss.workspaces.exportPackage(h.actor, imported.id);
     expect({ ...again, name: exported.name }).toEqual(exported);
     expect(imported.roles.find((r) => r.key === "searcher")!.port).toBe("tool@1");
     expect(imported.roles.every((r) => r.connectionId === null)).toBe(true);
@@ -123,9 +123,9 @@ describe("Blank workspaces and packages (WS-001, WS-005)", () => {
 
   it("rejects a broken package with readable reasons", async () => {
     h = await harness();
-    await expect(h.conclave.workspaces.create(h.actor, { package: { name: "x" } })).rejects.toMatchObject({ status: 422 });
-    const exported = await h.conclave.workspaces.exportPackage(h.actor, h.workspaceId);
+    await expect(h.ubyss.workspaces.create(h.actor, { package: { name: "x" } })).rejects.toMatchObject({ status: 422 });
+    const exported = await h.ubyss.workspaces.exportPackage(h.actor, h.workspaceId);
     exported.roles = exported.roles.filter((r) => r.key !== "editor");
-    await expect(h.conclave.workspaces.create(h.actor, { package: exported })).rejects.toThrow(/does not define/);
+    await expect(h.ubyss.workspaces.create(h.actor, { package: exported })).rejects.toThrow(/does not define/);
   });
 });

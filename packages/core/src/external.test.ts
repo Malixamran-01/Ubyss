@@ -1,6 +1,6 @@
-import { NodeCallError, type AgentEvent, type InputField, type TaskTypeInput, type WorkflowDefinition, type WorkflowStatus } from "@conclave/contract";
-import { num } from "@conclave/db";
-import { defineModule } from "@conclave/module-sdk";
+import { NodeCallError, type AgentEvent, type InputField, type TaskTypeInput, type WorkflowDefinition, type WorkflowStatus } from "@ubyss/contract";
+import { num } from "@ubyss/db";
+import { defineModule } from "@ubyss/module-sdk";
 import { afterEach, describe, expect, it } from "vitest";
 import { Orchestrator } from "./orchestrator";
 import { harness, type Harness } from "./test-helpers";
@@ -138,14 +138,14 @@ const tick = () => new Promise((r) => setTimeout(r, 20));
 
 /** A workspace with an agent role and an automation role filled by the fakes. */
 async function setup(h: Harness, steps: WorkflowDefinition["steps"], fill: { agentSkill?: string; workflow?: string } = {}) {
-  const agentConn = await h.conclave.connections.create(h.actor, { moduleId: "test/agent", name: "Field agent", values: {} });
-  const engineConn = await h.conclave.connections.create(h.actor, { moduleId: "test/engine", name: "Flows", values: {} });
-  const ws = await h.conclave.workspaces.create(h.actor, { blank: true, name: "Outside", defaultNode: { connectionId: h.connectionId, model: "mock-small" } });
-  await h.conclave.workspaces.createRole(h.actor, ws.id, { key: "agent", name: "Researcher", port: "agent@1" });
-  await h.conclave.workspaces.createRole(h.actor, ws.id, { key: "flows", name: "Automations", port: "workflow@1" });
-  await h.conclave.workspaces.assignRole(h.actor, ws.id, "agent", { connectionId: agentConn.id, model: fill.agentSkill ?? "ask" });
-  await h.conclave.workspaces.assignRole(h.actor, ws.id, "flows", { connectionId: engineConn.id, model: fill.workflow ?? "now" });
-  const saved = await h.conclave.workspaces.saveTaskType(h.actor, ws.id, null, tt("job", steps));
+  const agentConn = await h.ubyss.connections.create(h.actor, { moduleId: "test/agent", name: "Field agent", values: {} });
+  const engineConn = await h.ubyss.connections.create(h.actor, { moduleId: "test/engine", name: "Flows", values: {} });
+  const ws = await h.ubyss.workspaces.create(h.actor, { blank: true, name: "Outside", defaultNode: { connectionId: h.connectionId, model: "mock-small" } });
+  await h.ubyss.workspaces.createRole(h.actor, ws.id, { key: "agent", name: "Researcher", port: "agent@1" });
+  await h.ubyss.workspaces.createRole(h.actor, ws.id, { key: "flows", name: "Automations", port: "workflow@1" });
+  await h.ubyss.workspaces.assignRole(h.actor, ws.id, "agent", { connectionId: agentConn.id, model: fill.agentSkill ?? "ask" });
+  await h.ubyss.workspaces.assignRole(h.actor, ws.id, "flows", { connectionId: engineConn.id, model: fill.workflow ?? "now" });
+  const saved = await h.ubyss.workspaces.saveTaskType(h.actor, ws.id, null, tt("job", steps));
   return { ws, taskTypeId: saved.taskTypes.find((t) => t.key === "job")!.id };
 }
 
@@ -160,7 +160,7 @@ describe("agent steps", () => {
   it("starts the agent, shows its progress, routes its question to the inbox, and sends the answer back", async () => {
     h = await harness({ modules: [fakeAgent, fakeEngine] });
     const { ws, taskTypeId } = await setup(h, [agentStep(), { kind: "text", key: "report", template: "Final: {{steps.investigate.output}}", needs: ["investigate"], optional: false }]);
-    const started = await h.conclave.orchestrator.start(h.actor, { workspaceId: ws.id, taskTypeId, brief: { request: "heat pumps" } });
+    const started = await h.ubyss.orchestrator.start(h.actor, { workspaceId: ws.id, taskTypeId, brief: { request: "heat pumps" } });
     await h.settle();
     await tick();
     await h.settle();
@@ -169,26 +169,26 @@ describe("agent steps", () => {
     const ext = agentRuns.get("ext-1")!;
     expect(ext).toMatchObject({ skill: "ask", text: "Look into heat pumps" });
 
-    let run = await h.conclave.orchestrator.get(h.actor, started.id);
+    let run = await h.ubyss.orchestrator.get(h.actor, started.id);
     expect(run.status).toBe("waiting");
     const step = run.steps.find((s) => s.key === "investigate")!;
     expect(step).toMatchObject({ status: "waiting", externalId: "ext-1", nodeLabel: "Researcher · Field agent · ask", question: { prompt: "Which region?" } });
     expect(step.progress).toEqual(["Reading the brief"]);
 
     // One inbox item, with the path to the question.
-    const inbox = await h.conclave.orchestrator.inbox(h.actor, { kind: "question" });
+    const inbox = await h.ubyss.orchestrator.inbox(h.actor, { kind: "question" });
     expect(inbox).toHaveLength(1);
     expect(inbox[0]).toMatchObject({ title: "Researcher asks: heat pumps", body: "Which region?", action: "answer", path: "Outside > heat pumps > Investigate asks" });
 
     // Answering needs words.
-    await expect(h.conclave.orchestrator.decide(h.actor, step.question!.approvalId, { decision: "approve" })).rejects.toThrow(/Write an answer/);
-    await h.conclave.orchestrator.decide(h.actor, step.question!.approvalId, { decision: "approve", note: "Northern Europe" });
+    await expect(h.ubyss.orchestrator.decide(h.actor, step.question!.approvalId, { decision: "approve" })).rejects.toThrow(/Write an answer/);
+    await h.ubyss.orchestrator.decide(h.actor, step.question!.approvalId, { decision: "approve", note: "Northern Europe" });
     await h.settle();
     await tick();
     await h.settle();
 
     expect(ext.answers).toEqual(["Northern Europe"]);
-    run = await h.conclave.orchestrator.get(h.actor, started.id);
+    run = await h.ubyss.orchestrator.get(h.actor, started.id);
     expect(run.status).toBe("succeeded");
     expect(run.output).toBe("Final: Report for Northern Europe");
     const done = run.steps.find((s) => s.key === "investigate")!;
@@ -197,22 +197,22 @@ describe("agent steps", () => {
     expect(done.costUsd).toBeCloseTo(0.05, 9);
     expect(done.question).toBeUndefined();
     expect(run.costUsd).toBeCloseTo(0.05, 9);
-    const [held] = await h.conclave.db.query<{ n: string }>(`select count(*) as n from budget_reservations where status = 'held'`);
+    const [held] = await h.ubyss.db.query<{ n: string }>(`select count(*) as n from budget_reservations where status = 'held'`);
     expect(num(held!.n)).toBe(0);
-    expect((await h.conclave.orchestrator.inbox(h.actor, { kind: "question" }))[0]!.resolved).toBe(true);
+    expect((await h.ubyss.orchestrator.inbox(h.actor, { kind: "question" }))[0]!.resolved).toBe(true);
   });
 
   it("stops the agent when the person stops it instead of answering", async () => {
     h = await harness({ modules: [fakeAgent, fakeEngine] });
     const { ws, taskTypeId } = await setup(h, [agentStep()]);
-    const started = await h.conclave.orchestrator.start(h.actor, { workspaceId: ws.id, taskTypeId, brief: { request: "x" } });
+    const started = await h.ubyss.orchestrator.start(h.actor, { workspaceId: ws.id, taskTypeId, brief: { request: "x" } });
     await h.settle();
     await tick();
     await h.settle();
-    const step = (await h.conclave.orchestrator.get(h.actor, started.id)).steps[0]!;
-    await h.conclave.orchestrator.decide(h.actor, step.question!.approvalId, { decision: "reject", note: "Wrong task" });
+    const step = (await h.ubyss.orchestrator.get(h.actor, started.id)).steps[0]!;
+    await h.ubyss.orchestrator.decide(h.actor, step.question!.approvalId, { decision: "reject", note: "Wrong task" });
     await h.settle();
-    const run = await h.conclave.orchestrator.get(h.actor, started.id);
+    const run = await h.ubyss.orchestrator.get(h.actor, started.id);
     expect(run.status).toBe("failed");
     expect(run.error).toMatch(/Stopped by a person: Wrong task/);
     expect(agentRuns.get("ext-1")!.cancelled).toBe(true);
@@ -221,11 +221,11 @@ describe("agent steps", () => {
   it("fails on a question when the step says so", async () => {
     h = await harness({ modules: [fakeAgent, fakeEngine] });
     const { ws, taskTypeId } = await setup(h, [agentStep({ onQuestion: "fail" })]);
-    const started = await h.conclave.orchestrator.start(h.actor, { workspaceId: ws.id, taskTypeId, brief: { request: "x" } });
+    const started = await h.ubyss.orchestrator.start(h.actor, { workspaceId: ws.id, taskTypeId, brief: { request: "x" } });
     await h.settle();
     await tick();
     await h.settle();
-    const run = await h.conclave.orchestrator.get(h.actor, started.id);
+    const run = await h.ubyss.orchestrator.get(h.actor, started.id);
     expect(run.status).toBe("failed");
     expect(run.error).toMatch(/fails on questions: Which region\?/);
     expect(agentRuns.get("ext-1")!.cancelled).toBe(true);
@@ -238,11 +238,11 @@ describe("agent steps", () => {
       [agentStep(), { kind: "text", key: "fallback", template: "Agent failed: {{steps.investigate.output}}", needs: [{ step: "investigate", type: "error" }], optional: false }],
       { agentSkill: "fail" },
     );
-    const started = await h.conclave.orchestrator.start(h.actor, { workspaceId: ws.id, taskTypeId, brief: { request: "x" } });
+    const started = await h.ubyss.orchestrator.start(h.actor, { workspaceId: ws.id, taskTypeId, brief: { request: "x" } });
     await h.settle();
     await tick();
     await h.settle();
-    const run = await h.conclave.orchestrator.get(h.actor, started.id);
+    const run = await h.ubyss.orchestrator.get(h.actor, started.id);
     expect(run.status).toBe("succeeded");
     expect(run.output).toBe("Agent failed: The agent gave up.");
   });
@@ -250,9 +250,9 @@ describe("agent steps", () => {
   it("cancelling the task cancels the agent", async () => {
     h = await harness({ modules: [fakeAgent, fakeEngine] });
     const { ws, taskTypeId } = await setup(h, [agentStep()], { agentSkill: "quiet" });
-    const started = await h.conclave.orchestrator.start(h.actor, { workspaceId: ws.id, taskTypeId, brief: { request: "x" } });
+    const started = await h.ubyss.orchestrator.start(h.actor, { workspaceId: ws.id, taskTypeId, brief: { request: "x" } });
     await h.settle();
-    await h.conclave.orchestrator.cancel(h.actor, started.id);
+    await h.ubyss.orchestrator.cancel(h.actor, started.id);
     await tick();
     expect(agentRuns.get("ext-1")!.cancelled).toBe(true);
   });
@@ -260,40 +260,40 @@ describe("agent steps", () => {
   it("times out, stops the agent, and frees the money it held", async () => {
     h = await harness({ modules: [fakeAgent, fakeEngine] });
     const { ws, taskTypeId } = await setup(h, [agentStep({ timeoutMs: 10_000, maxCostUsd: 0.5 })], { agentSkill: "quiet" });
-    const started = await h.conclave.orchestrator.start(h.actor, { workspaceId: ws.id, taskTypeId, brief: { request: "x" } });
+    const started = await h.ubyss.orchestrator.start(h.actor, { workspaceId: ws.id, taskTypeId, brief: { request: "x" } });
     await h.settle();
-    const [held] = await h.conclave.db.query<{ reserved_usd: string }>(`select reserved_usd from budget_reservations where status = 'held'`);
+    const [held] = await h.ubyss.db.query<{ reserved_usd: string }>(`select reserved_usd from budget_reservations where status = 'held'`);
     expect(num(held!.reserved_usd)).toBeCloseTo(0.5, 9);
     // Pretend the step started long ago.
-    await h.conclave.db.query(`update run_steps set started_at = now() - interval '1 minute' where step_key = 'investigate'`);
-    await h.conclave.db.tx((q) => h!.conclave.engine.wake(q, started.id));
+    await h.ubyss.db.query(`update run_steps set started_at = now() - interval '1 minute' where step_key = 'investigate'`);
+    await h.ubyss.db.tx((q) => h!.ubyss.engine.wake(q, started.id));
     await h.settle();
-    const run = await h.conclave.orchestrator.get(h.actor, started.id);
+    const run = await h.ubyss.orchestrator.get(h.actor, started.id);
     expect(run.status).toBe("failed");
     expect(run.error).toMatch(/took longer than 10 s/);
     expect(agentRuns.get("ext-1")!.cancelled).toBe(true);
-    const [left] = await h.conclave.db.query<{ n: string }>(`select count(*) as n from budget_reservations where status = 'held'`);
+    const [left] = await h.ubyss.db.query<{ n: string }>(`select count(*) as n from budget_reservations where status = 'held'`);
     expect(num(left!.n)).toBe(0);
   });
 
   it("a new worker picks the watch up again after a restart", async () => {
     h = await harness({ modules: [fakeAgent, fakeEngine] });
     const { ws, taskTypeId } = await setup(h, [agentStep()], { agentSkill: "quiet" });
-    const started = await h.conclave.orchestrator.start(h.actor, { workspaceId: ws.id, taskTypeId, brief: { request: "x" } });
+    const started = await h.ubyss.orchestrator.start(h.actor, { workspaceId: ws.id, taskTypeId, brief: { request: "x" } });
     await h.settle();
     expect(streams).toBe(1);
 
     // A second orchestrator, as after a redeploy: it knows nothing of the first one's watch.
-    const fresh = new Orchestrator(h.conclave.db, h.conclave.engine, h.conclave.connections, h.conclave.bus, { externalCheckMs: 1_000 });
-    const worker = h.conclave.engine.startWorker(fresh.advance, { autoStart: false });
-    await h.conclave.db.tx((q) => h!.conclave.engine.wake(q, started.id));
+    const fresh = new Orchestrator(h.ubyss.db, h.ubyss.engine, h.ubyss.connections, h.ubyss.bus, { externalCheckMs: 1_000 });
+    const worker = h.ubyss.engine.startWorker(fresh.advance, { autoStart: false });
+    await h.ubyss.db.tx((q) => h!.ubyss.engine.wake(q, started.id));
     await worker.drain();
     expect(streams).toBe(2);
 
     push("ext-1", { type: "completed", text: "Late but done" });
     await tick();
     await worker.drain();
-    const run = await h.conclave.orchestrator.get(h.actor, started.id);
+    const run = await h.ubyss.orchestrator.get(h.actor, started.id);
     expect(run.status).toBe("succeeded");
     expect(run.output).toBe("Late but done");
     await worker.stop();
@@ -309,9 +309,9 @@ describe("automation steps", () => {
   it("passes a synchronous result on and charges the connection's price", async () => {
     h = await harness({ modules: [fakeAgent, fakeEngine] });
     const { ws, taskTypeId } = await setup(h, [automationStep()]);
-    const started = await h.conclave.orchestrator.start(h.actor, { workspaceId: ws.id, taskTypeId, brief: { request: "Ada" } });
+    const started = await h.ubyss.orchestrator.start(h.actor, { workspaceId: ws.id, taskTypeId, brief: { request: "Ada" } });
     await h.settle();
-    const run = await h.conclave.orchestrator.get(h.actor, started.id);
+    const run = await h.ubyss.orchestrator.get(h.actor, started.id);
     expect(run.status).toBe("succeeded");
     expect(JSON.parse(run.output!)).toEqual({ total: 3, echo: { lead: "Ada" } });
     const step = run.steps[0]!;
@@ -322,49 +322,49 @@ describe("automation steps", () => {
   it("polls a long execution until it finishes", async () => {
     h = await harness({ modules: [fakeAgent, fakeEngine] });
     const { ws, taskTypeId } = await setup(h, [automationStep()], { workflow: "later" });
-    const started = await h.conclave.orchestrator.start(h.actor, { workspaceId: ws.id, taskTypeId, brief: { request: "x" } });
+    const started = await h.ubyss.orchestrator.start(h.actor, { workspaceId: ws.id, taskTypeId, brief: { request: "x" } });
     await h.settle();
-    let run = await h.conclave.orchestrator.get(h.actor, started.id);
+    let run = await h.ubyss.orchestrator.get(h.actor, started.id);
     expect(run.status).toBe("running");
     expect(run.steps[0]).toMatchObject({ status: "waiting", progress: ["Queued"] });
 
     executions.get("exec-1")!.status = { state: "succeeded", output: { text: "Imported 12 rows" } };
-    await h.conclave.db.query(`update run_steps set input = input || '{"nextCheckAt": "2000-01-01T00:00:00Z"}'::jsonb where step_key = 'crm'`);
-    await h.conclave.db.tx((q) => h!.conclave.engine.wake(q, started.id));
+    await h.ubyss.db.query(`update run_steps set input = input || '{"nextCheckAt": "2000-01-01T00:00:00Z"}'::jsonb where step_key = 'crm'`);
+    await h.ubyss.db.tx((q) => h!.ubyss.engine.wake(q, started.id));
     await h.settle();
-    run = await h.conclave.orchestrator.get(h.actor, started.id);
+    run = await h.ubyss.orchestrator.get(h.actor, started.id);
     expect(run.status).toBe("succeeded");
     expect(run.output).toBe("Imported 12 rows");
   });
 
   it("takes the result from a one-time callback URL", async () => {
-    h = await harness({ modules: [fakeAgent, fakeEngine], orchestrator: { publicUrl: "https://conclave.example" } });
+    h = await harness({ modules: [fakeAgent, fakeEngine], orchestrator: { publicUrl: "https://ubyss.example" } });
     const { ws, taskTypeId } = await setup(h, [automationStep()], { workflow: "callback" });
-    const started = await h.conclave.orchestrator.start(h.actor, { workspaceId: ws.id, taskTypeId, brief: { request: "x" } });
+    const started = await h.ubyss.orchestrator.start(h.actor, { workspaceId: ws.id, taskTypeId, brief: { request: "x" } });
     await h.settle();
     const url = executions.get("exec-1")!.callbackUrl!;
-    expect(url).toMatch(/^https:\/\/conclave\.example\/v1\/hooks\/runs\/[A-Za-z0-9_-]{40,}$/);
+    expect(url).toMatch(/^https:\/\/ubyss\.example\/v1\/hooks\/runs\/[A-Za-z0-9_-]{40,}$/);
     const token = url.split("/").pop()!;
 
-    expect(await h.conclave.orchestrator.deliverCallback("not-a-real-token-at-all-000", {}, {})).toBe(false);
-    expect(await h.conclave.orchestrator.deliverCallback(token, { result: "CRM updated" }, {})).toBe(true);
+    expect(await h.ubyss.orchestrator.deliverCallback("not-a-real-token-at-all-000", {}, {})).toBe(false);
+    expect(await h.ubyss.orchestrator.deliverCallback(token, { result: "CRM updated" }, {})).toBe(true);
     await h.settle();
-    const run = await h.conclave.orchestrator.get(h.actor, started.id);
+    const run = await h.ubyss.orchestrator.get(h.actor, started.id);
     expect(run.status).toBe("succeeded");
     expect(run.output).toBe("CRM updated");
     // Spent once the step is done.
-    expect(await h.conclave.orchestrator.deliverCallback(token, { result: "again" }, {})).toBe(false);
+    expect(await h.ubyss.orchestrator.deliverCallback(token, { result: "again" }, {})).toBe(false);
   });
 
   it("reports a failure from the engine", async () => {
     h = await harness({ modules: [fakeAgent, fakeEngine] });
     const { ws, taskTypeId } = await setup(h, [automationStep()], { workflow: "callback" });
-    const started = await h.conclave.orchestrator.start(h.actor, { workspaceId: ws.id, taskTypeId, brief: { request: "x" } });
+    const started = await h.ubyss.orchestrator.start(h.actor, { workspaceId: ws.id, taskTypeId, brief: { request: "x" } });
     await h.settle();
     const token = executions.get("exec-1")!.callbackUrl!.split("/").pop()!;
-    await h.conclave.orchestrator.deliverCallback(token, { error: "CRM is down" }, {});
+    await h.ubyss.orchestrator.deliverCallback(token, { error: "CRM is down" }, {});
     await h.settle();
-    const run = await h.conclave.orchestrator.get(h.actor, started.id);
+    const run = await h.ubyss.orchestrator.get(h.actor, started.id);
     expect(run.status).toBe("failed");
     expect(run.error).toMatch(/CRM is down/);
   });
@@ -386,11 +386,11 @@ describe("automation steps", () => {
     });
     h = await harness({ modules: [fakeAgent, fakeEngine, broken] });
     const { ws, taskTypeId } = await setup(h, [automationStep()]);
-    const conn = await h.conclave.connections.create(h.actor, { moduleId: "test/broken", name: "Broken", values: {} });
-    await h.conclave.workspaces.assignRole(h.actor, ws.id, "flows", { connectionId: conn.id, model: "x" });
-    const started = await h.conclave.orchestrator.start(h.actor, { workspaceId: ws.id, taskTypeId, brief: { request: "x" } });
+    const conn = await h.ubyss.connections.create(h.actor, { moduleId: "test/broken", name: "Broken", values: {} });
+    await h.ubyss.workspaces.assignRole(h.actor, ws.id, "flows", { connectionId: conn.id, model: "x" });
+    const started = await h.ubyss.orchestrator.start(h.actor, { workspaceId: ws.id, taskTypeId, brief: { request: "x" } });
     await h.settle();
-    const run = await h.conclave.orchestrator.get(h.actor, started.id);
+    const run = await h.ubyss.orchestrator.get(h.actor, started.id);
     expect(run.status).toBe("failed");
     expect(run.error).toMatch(/Bad key/);
   });

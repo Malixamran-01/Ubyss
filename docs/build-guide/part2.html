@@ -31,7 +31,7 @@
 <div class="goal"><b>Goal.</b> Take a task type and a brief, and carry the run to an end: plan what can run, run it within budget, retry, wait for people, recover from crashes.</div>
 <dl class="meta">
   <dt>Depends on</dt><dd>Stages 2, 4, 8, 10, 11</dd>
-  <dt>Files</dt><dd><code>packages/core/src/orchestrator.ts</code>, <code>dto.ts</code>, <code>conclave.ts</code> (the facade that wires everything), <code>test-helpers.ts</code></dd>
+  <dt>Files</dt><dd><code>packages/core/src/orchestrator.ts</code>, <code>dto.ts</code>, <code>ubyss.ts</code> (the facade that wires everything), <code>test-helpers.ts</code></dd>
   <dt>Tables</dt><dd><code>runs, run_steps, approvals, inbox_items</code></dd>
 </dl>
 <h4>The loop</h4>
@@ -55,7 +55,7 @@ advance(runId, signals, heartbeat)          // the engine's handler
   <li><b>Cancel.</b> Mark the run and its open steps cancelled, release held money, abort in-flight calls through their <code>AbortController</code>.</li>
   <li><b>Finish.</b> The run's output is its output step's output. Put a "result" item in the inbox and resolve open items.</li>
   <li><b>Crash recovery.</b> A row still "running" when the run is next advanced belongs to a dead worker: count it as an interrupted attempt and retry with the same idempotency key.</li>
-  <li><b>Facade.</b> <code>createConclave({ db, modules, masterKey, ... })</code> migrates, builds every service and returns them, with <code>startBackground()</code> (engine worker, outbox relay, notifier, health checks) and <code>stop()</code>.</li>
+  <li><b>Facade.</b> <code>createUbyss({ db, modules, masterKey, ... })</code> migrates, builds every service and returns them, with <code>startBackground()</code> (engine worker, outbox relay, notifier, health checks) and <code>stop()</code>.</li>
   <li><b>Test harness.</b> <code>harness()</code> gives an in-memory instance with the mock model, a Research Brief workspace, and <code>settle()</code> that drains the worker and the relay.</li>
 </ol>
 <div class="done"><b>Done when.</b> <code>orchestrator.test.ts</code> covers: a run to approval and to the end; retry then success; failure then inbox item; request changes re-running only what is affected; cancel; budget refusal; recovery of an interrupted step; parallel steps.</div>
@@ -118,8 +118,8 @@ advance(runId, signals, heartbeat)          // the engine's handler
   <li><b>Config</b> from the environment with Lite defaults: PGlite in <code>./data</code>, bound to localhost, no outside services. When the server listens beyond localhost, generate a setup code and print it; the first owner needs it.</li>
   <li><b>The guard.</b> Every <code>/v1</code> route declares <code>config.guard</code>: <code>{ auth: "public" }</code> or <code>{ auth: "user", perm?, workspace? }</code>. A <code>preHandler</code> hook refuses any route without one, and a test fails if one is added without it. Workspace-scoped permissions resolve the workspace from the URL (directly, from a task, or from an approval).</li>
   <li><b>Who is calling.</b> <code>Authorization: Bearer cnc_...</code> for tokens; otherwise the session cookie (HttpOnly, SameSite=Lax, Secure when the public URL is https).</li>
-  <li><b>CSRF.</b> Browser requests that change data must send <code>x-requested-with: conclave</code>. A cross-site form cannot set it.</li>
-  <li><b>Errors.</b> One error handler turns <code>ConclaveError</code> and zod errors into RFC 9457 problem details (<code>type, title, status, detail, errors</code>).</li>
+  <li><b>CSRF.</b> Browser requests that change data must send <code>x-requested-with: ubyss</code>. A cross-site form cannot set it.</li>
+  <li><b>Errors.</b> One error handler turns <code>UbyssError</code> and zod errors into RFC 9457 problem details (<code>type, title, status, detail, errors</code>).</li>
   <li><b>Validation.</b> zod schemas for every body and query. Let the service do domain validation so messages can name the step or field.</li>
   <li><b>Idempotency.</b> POSTs that start work accept <code>Idempotency-Key</code>; the same key returns the first answer.</li>
   <li><b>Rate limits.</b> A small in-memory limiter on sign-in, SAML, pairing and callback routes.</li>
@@ -283,8 +283,8 @@ advance(runId, signals, heartbeat)          // the engine's handler
   <dt>Libraries</dt><dd><code>node:http</code>, <code>node:child_process</code>, <code>node:readline</code>, <code>node:crypto</code>. No dependency added</dd>
   <dt>Files</dt><dd><code>packages/module-sdk/src/cmp.ts</code>; <code>modules/remote-dock</code>, <code>modules/sidecar-dock</code>, <code>modules/webhook-workflow</code>, <code>modules/sample-agent</code>; <code>apps/server/src/docks.test.ts</code></dd>
 </dl>
-<h4>The Conclave Module Protocol (CMP 1.0)</h4>
-<p>CMP is the contract between Conclave and its modules. It is JSON-RPC 2.0, which is a message format and not the point. Do not position it against MCP or A2A; those are adapters that sit behind ports.</p>
+<h4>The Ubyss Module Protocol (CMP 1.0)</h4>
+<p>CMP is the contract between Ubyss and its modules. It is JSON-RPC 2.0, which is a message format and not the point. Do not position it against MCP or A2A; those are adapters that sit behind ports.</p>
 <table>
   <tr><th style="width:24%">Direction</th><th>Methods</th></tr>
   <tr><td>Host to module</td><td><code>initialize</code> (answers with the manifest), <code>health</code>, <code>outsideVersion</code>, <code>discover</code>, <code>model.listModels</code>, <code>model.generate</code>, <code>tool.listTools</code>, <code>tool.call</code>, <code>agent.listSkills</code>, <code>agent.startRun</code>, <code>agent.events</code>, <code>agent.provideInput</code>, <code>agent.cancel</code>, <code>workflow.list</code>, <code>workflow.trigger</code>, <code>workflow.poll</code>, <code>workflow.callback</code>, <code>workflow.cancel</code>, and the <code>$/cancel</code> notification</td></tr>
@@ -297,10 +297,10 @@ advance(runId, signals, heartbeat)          // the engine's handler
   <li><b>Serving.</b> <code>serveHttp(module, { secret })</code> and <code>serveStdio(module)</code> serve any <code>defineModule</code> module unchanged.</li>
   <li><b>HTTP signing.</b> Every request carries a timestamp, a nonce and <code>v1=HMAC-SHA256(secret, "ts.nonce.body")</code>. Refuse requests older than five minutes, a nonce seen in the last ten, and secrets shorter than 32 characters. Sign every answer over the request's nonce. Plain http only for loopback.</li>
   <li><b>Host side.</b> <code>httpClient</code>, <code>spawnClient</code> and <code>cmpInstance</code> give core an ordinary <code>ModuleInstance</code>. The version is checked at <code>initialize</code>.</li>
-  <li><b>Remote dock</b> (<code>conclave/remote</code>): URL, shared secret, prices.</li>
-  <li><b>Sidecar dock</b> (<code>conclave/sidecar</code>): a command the server starts without a shell and with a bare environment (no keys, no database URL). Only commands listed in <code>CONCLAVE_SIDECARS</code> may start. The module's <code>fetch</code> goes through the host. For real isolation make the command a container with no network.</li>
+  <li><b>Remote dock</b> (<code>ubyss/remote</code>): URL, shared secret, prices.</li>
+  <li><b>Sidecar dock</b> (<code>ubyss/sidecar</code>): a command the server starts without a shell and with a bare environment (no keys, no database URL). Only commands listed in <code>UBYSS_SIDECARS</code> may start. The module's <code>fetch</code> goes through the host. For real isolation make the command a container with no network.</li>
   <li><b>Docked modules.</b> Testing a docked connection asks its module for its manifest, stores the ports it provides (so role pickers offer only fitting connections), and says so when a later test finds a different module, version or wider egress.</li>
-  <li><b>Webhook workflow dock</b> (<code>conclave/webhook-workflow</code>): POST the inputs as JSON; in "wait" mode the response is the result, in "callback" mode the workflow posts to the callback URL. With a secret, sign the request with HMAC. This already works with n8n, Zapier, Make, Activepieces and Windmill, with no module code.</li>
+  <li><b>Webhook workflow dock</b> (<code>ubyss/webhook-workflow</code>): POST the inputs as JSON; in "wait" mode the response is the result, in "callback" mode the workflow posts to the callback URL. With a secret, sign the request with HMAC. This already works with n8n, Zapier, Make, Activepieces and Windmill, with no module code.</li>
   <li><b>Sample agent</b>: a module made only with the public SDK (two skills, two workflows) to use as a template and as the test target for every dock.</li>
 </ol>
 <div class="warn"><b>Trust.</b> A signature shows where a package came from and that it was not changed. It does not show the module is safe. The host must still enforce permissions, egress, resource limits and secret isolation for every dock.</div>

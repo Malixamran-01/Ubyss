@@ -1,4 +1,4 @@
-import type { ConnectionDto, RoleDto, RoleName, WorkspaceDetailDto } from "@conclave/contract";
+import type { ConnectionDto, RoleDto, RoleName, WorkspaceDetailDto } from "@ubyss/contract";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useState } from "react";

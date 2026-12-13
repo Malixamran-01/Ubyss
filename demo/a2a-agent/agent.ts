@@ -1,15 +1,15 @@
 /**
- * A small, real A2A agent for trying Conclave's A2A connections. It is built on
+ * A small, real A2A agent for trying Ubyss's A2A connections. It is built on
  * the official A2A JavaScript SDK and serves the same skills twice:
  *
  *   http://localhost:41241  protocol 1.0, on @a2a-js/sdk 1.3
  *   http://localhost:41240  protocol 0.3, on @a2a-js/sdk 0.3.14
  *
- * Start it with `npm install` then `npm start` in this folder. Conclave in
+ * Start it with `npm install` then `npm start` in this folder. Ubyss in
  * Docker reaches it at http://host.docker.internal:41241 (or :41240).
  * Set A2A_PUBLIC_HOST to change the host the Agent Cards advertise.
  *
- * Skills, picked by Conclave's `metadata.skill` (or the first word of the text):
+ * Skills, picked by Ubyss's `metadata.skill` (or the first word of the text):
  *   summarize  reads the text, reports progress, and returns a summary as text
  *              and data, with what the run cost in task metadata
  *   interview  asks who the summary is for (input-required), then answers
@@ -187,7 +187,7 @@ function serveV1() {
     name: "Demo summarizer (A2A 1.0)",
     description: "A small agent on the official A2A SDK 1.3, for testing. Summarizes text, asks questions, works slowly, fails and refuses on request.",
     supportedInterfaces: [{ url: `${base}/a2a/jsonrpc`, protocolBinding: "JSONRPC", tenant: "", protocolVersion: "1.0" }],
-    provider: { organization: "Conclave demo", url: base },
+    provider: { organization: "Ubyss demo", url: base },
     version: "1.0.0",
     capabilities: { streaming: true, pushNotifications: false, extensions: [], extendedAgentCard: false },
     securitySchemes: {},

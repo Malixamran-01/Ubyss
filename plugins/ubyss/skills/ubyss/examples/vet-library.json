@@ -1,0 +1,63 @@
+{
+  "$comment": "A task type body for POST /v1/workspaces/:id/task-types, called once per candidate by pick-library.json. Needs roles: wiki (tool@1, DeepWiki ask_wiki_question), search (tool@1, Exa web_search_exa), analyst (model@1). Shows parallel roots (needs: []), error connectors to a fallback, and a merge.",
+  "key": "vet-library",
+  "name": "Vet a library",
+  "description": "Reads one repository and the web about it, then scores it against your need and hard rules",
+  "inputFields": [
+    { "key": "repo", "label": "Repository", "type": "text", "placeholder": "owner/repo, like graphile/worker" },
+    { "key": "need", "label": "What it should do", "type": "text", "default": "the job described in the task" },
+    { "key": "stack", "label": "Stack", "type": "text", "default": "TypeScript on Node 22" },
+    { "key": "constraints", "label": "Hard rules", "type": "longtext", "default": "MIT, Apache-2.0 or BSD licence; a release in the last 12 months; no native build step" }
+  ],
+  "workflow": {
+    "version": 1,
+    "steps": [
+      {
+        "key": "wiki",
+        "kind": "tool",
+        "role": "wiki",
+        "needs": [],
+        "retry": { "maxAttempts": 2, "backoffMs": 2000, "factor": 2 },
+        "timeoutMs": 180000,
+        "args": {
+          "repoName": "{{input.repo}}",
+          "question": "For a team that needs {{input.need}} in {{input.stack}}: what does this library do, how is it built, what licence does it use, how actively is it maintained, and what are its known limits and sharp edges? Be specific and brief."
+        }
+      },
+      {
+        "key": "web",
+        "kind": "tool",
+        "role": "search",
+        "needs": [],
+        "retry": { "maxAttempts": 3, "backoffMs": 1500, "factor": 2 },
+        "args": {
+          "query": "{{input.repo}} open-source library: latest release, open issues, security advisories, experience using it in production",
+          "objective": "Facts about the GitHub project {{input.repo}}: latest release date, licence, downloads or stars, known vulnerabilities, maintenance status and what users complain about. Exclude unrelated projects with similar names."
+        }
+      },
+      {
+        "key": "wiki_missing",
+        "kind": "text",
+        "needs": [{ "step": "wiki", "type": "error", "label": "No wiki" }],
+        "template": "DeepWiki could not read {{input.repo}}, so the code itself was not checked. Judge it from the web evidence only, and say so."
+      },
+      {
+        "key": "web_missing",
+        "kind": "text",
+        "needs": [{ "step": "web", "type": "error", "label": "Search failed" }],
+        "template": "The web search failed for {{input.repo}}. Judge it from the code reading only, and mark release dates and adoption as unknown."
+      },
+      { "key": "evidence", "kind": "merge", "needs": ["wiki", "wiki_missing", "web", "web_missing"], "mode": "concat", "separator": "\n\n---\n\n" },
+      {
+        "key": "score",
+        "kind": "role",
+        "role": "analyst",
+        "output": "json",
+        "maxTokens": 1500,
+        "needs": ["evidence"],
+        "prompt": "Vet one open-source library for a team.\nNeed: {{input.need}}\nStack: {{input.stack}}\nHard rules: {{input.constraints}}\nRepository: {{input.repo}}\n\nEvidence:\n{{steps.evidence.output}}\n\nAnswer with JSON only, no prose:\n{\"repo\": \"owner/repo\", \"licence\": \"\", \"lastRelease\": \"date or unknown\", \"maintained\": true, \"fit\": 1-10, \"risk\": 1-10 where 10 is risky, \"meetsRules\": true, \"strengths\": [\"up to 3\"], \"risks\": [\"up to 3\"], \"verdict\": \"keep\" or \"drop\", \"why\": \"one sentence\"}\nUse only the evidence. Write unknown where it is silent. A library that breaks a hard rule gets meetsRules false and verdict drop."
+      }
+    ],
+    "output": "score"
+  }
+}

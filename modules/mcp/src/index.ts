@@ -1,8 +1,8 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { NodeCallError, type CallContext, type ToolInfo } from "@conclave/contract";
-import { defineModule, requireString, statusForError, type ModuleContext } from "@conclave/module-sdk";
+import { NodeCallError, type CallContext, type ToolInfo } from "@ubyss/contract";
+import { defineModule, requireString, statusForError, type ModuleContext } from "@ubyss/module-sdk";
 
 /**
  * Protocol dock (MOD-004): any MCP server reachable over Streamable HTTP or SSE
@@ -11,7 +11,7 @@ import { defineModule, requireString, statusForError, type ModuleContext } from 
  */
 export default defineModule({
   manifest: {
-    id: "conclave/mcp",
+    id: "ubyss/mcp",
     version: "0.1.0",
     name: "MCP server",
     description: "Any Model Context Protocol server over Streamable HTTP or SSE. Its tools become steps your workflows can call.",
@@ -90,12 +90,12 @@ class McpConnection {
     const mode = String(this.ctx.config.transport ?? "auto");
     const fetchImpl = this.ctx.fetch;
     const tryStreamable = async () => {
-      const client = new Client({ name: "conclave", version: "0.1.0" });
+      const client = new Client({ name: "ubyss", version: "0.1.0" });
       await client.connect(new StreamableHTTPClientTransport(this.url, { requestInit: this.requestInit, fetch: fetchImpl }));
       return client;
     };
     const trySse = async () => {
-      const client = new Client({ name: "conclave", version: "0.1.0" });
+      const client = new Client({ name: "ubyss", version: "0.1.0" });
       await client.connect(new SSEClientTransport(this.url, { requestInit: this.requestInit, fetch: fetchImpl }));
       return client;
     };

@@ -1,4 +1,4 @@
-import { NodeCallError, type CallContext } from "@conclave/contract";
+import { NodeCallError, type CallContext } from "@ubyss/contract";
 import { describe, expect, it } from "vitest";
 import plan, { imageRequestBody, imageSize, requestBody, UNSUPPORTED } from "./index";
 

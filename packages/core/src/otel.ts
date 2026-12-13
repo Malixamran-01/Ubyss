@@ -1,5 +1,5 @@
-import type { TraceDto, TraceSpanDto } from "@conclave/contract";
-import type { Db } from "@conclave/db";
+import type { TraceDto, TraceSpanDto } from "@ubyss/contract";
+import type { Db } from "@ubyss/db";
 import type { Insights } from "./insights";
 
 /**
@@ -47,30 +47,30 @@ function toSpan(trace: TraceDto, s: TraceSpanDto) {
     spanId: spanId(s.id),
     ...(s.parentId ? { parentSpanId: spanId(s.parentId) } : {}),
     name: operation ? `${operation} ${node ?? s.name}` : s.type === "run" ? `task ${s.name}` : s.name,
-    // CLIENT for calls that leave Conclave, INTERNAL for everything else.
+    // CLIENT for calls that leave Ubyss, INTERNAL for everything else.
     kind: s.type === "step" && outside ? 3 : 1,
     startTimeUnixNano: nanos(s.startedAt),
     endTimeUnixNano: nanos(s.finishedAt ?? s.startedAt),
     attributes: [
-      ...attr("conclave.span.type", s.type),
-      ...attr("conclave.step.kind", s.kind),
-      ...attr("conclave.run.id", s.runId),
-      ...attr("conclave.workspace.id", s.workspaceId),
-      ...attr("conclave.workspace.name", s.hidden ? null : s.workspaceName),
-      ...attr("conclave.status", s.status),
-      ...attr("conclave.attempt", s.attempt),
-      ...attr("conclave.round", s.round > 1 ? s.round : null),
-      ...attr("conclave.depth", s.depth),
-      ...attr("conclave.connection.id", s.node?.connectionId),
-      ...attr("conclave.connection.name", s.node?.connectionName),
-      ...attr("conclave.module.id", s.node?.moduleId),
-      ...attr("conclave.cost.usd", s.type === "step" ? s.selfCostUsd : s.costUsd),
-      ...attr("conclave.cost.source", s.costSource),
-      ...attr("conclave.budget.reserved_usd", s.reservedUsd || null),
-      ...attr("conclave.policy.effect", s.policy?.effect),
-      ...attr("conclave.policy.allowed", s.policy ? s.policy.allowed : null),
-      ...attr("conclave.decision", s.decision?.decision),
-      ...attr("conclave.external.id", s.externalId),
+      ...attr("ubyss.span.type", s.type),
+      ...attr("ubyss.step.kind", s.kind),
+      ...attr("ubyss.run.id", s.runId),
+      ...attr("ubyss.workspace.id", s.workspaceId),
+      ...attr("ubyss.workspace.name", s.hidden ? null : s.workspaceName),
+      ...attr("ubyss.status", s.status),
+      ...attr("ubyss.attempt", s.attempt),
+      ...attr("ubyss.round", s.round > 1 ? s.round : null),
+      ...attr("ubyss.depth", s.depth),
+      ...attr("ubyss.connection.id", s.node?.connectionId),
+      ...attr("ubyss.connection.name", s.node?.connectionName),
+      ...attr("ubyss.module.id", s.node?.moduleId),
+      ...attr("ubyss.cost.usd", s.type === "step" ? s.selfCostUsd : s.costUsd),
+      ...attr("ubyss.cost.source", s.costSource),
+      ...attr("ubyss.budget.reserved_usd", s.reservedUsd || null),
+      ...attr("ubyss.policy.effect", s.policy?.effect),
+      ...attr("ubyss.policy.allowed", s.policy ? s.policy.allowed : null),
+      ...attr("ubyss.decision", s.decision?.decision),
+      ...attr("ubyss.external.id", s.externalId),
       ...attr("gen_ai.operation.name", operation),
       ...attr("gen_ai.request.model", s.system === "model" ? node : null),
       ...attr("gen_ai.tool.name", s.system === "tool" ? node : null),
@@ -84,13 +84,13 @@ function toSpan(trace: TraceDto, s: TraceSpanDto) {
 }
 
 /** A whole trace as one OTLP/HTTP JSON request body. Steps that never ran are left out. */
-export function toOtlp(trace: TraceDto, serviceName = "conclave") {
+export function toOtlp(trace: TraceDto, serviceName = "ubyss") {
   const ran = trace.spans.filter((s) => !["not_taken", "skipped", "pending"].includes(s.status));
   return {
     resourceSpans: [
       {
         resource: { attributes: [...attr("service.name", serviceName)] },
-        scopeSpans: [{ scope: { name: "conclave.orchestrator" }, spans: ran.map((s) => toSpan(trace, s)) }],
+        scopeSpans: [{ scope: { name: "ubyss.orchestrator" }, spans: ran.map((s) => toSpan(trace, s)) }],
       },
     ],
   };

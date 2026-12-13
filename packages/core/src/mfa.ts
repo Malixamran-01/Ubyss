@@ -1,6 +1,6 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { newId, type MfaChallengeDto, type MfaMethod, type PasskeyDto, type SecurityDto, type TotpSetupDto } from "@conclave/contract";
-import { iso, json, num, type Db, type Queryable } from "@conclave/db";
+import { newId, type MfaChallengeDto, type MfaMethod, type PasskeyDto, type SecurityDto, type TotpSetupDto } from "@ubyss/contract";
+import { iso, json, num, type Db, type Queryable } from "@ubyss/db";
 import {
   generateAuthenticationOptions,
   generateRegistrationOptions,
@@ -13,7 +13,7 @@ import {
 import { isoBase64URL } from "@simplewebauthn/server/helpers";
 import QRCode from "qrcode";
 import { sha256 } from "./accounts";
-import { ConclaveError, conflict, invalid, notFound } from "./errors";
+import { UbyssError, conflict, invalid, notFound } from "./errors";
 import type { SecretVault } from "./secrets";
 
 /**
@@ -26,7 +26,7 @@ export interface WebAuthnConfig {
   /** Usually the hostname people reach the app at. */
   rpId: string;
   rpName: string;
-  /** Origins a browser may sign from, e.g. https://conclave.example.com */
+  /** Origins a browser may sign from, e.g. https://ubyss.example.com */
   origins: string[];
 }
 
@@ -117,7 +117,7 @@ interface ChallengeRow {
   attempts: number;
 }
 
-const wrong = (detail: string) => new ConclaveError(401, "Sign-in failed", detail);
+const wrong = (detail: string) => new UbyssError(401, "Sign-in failed", detail);
 
 export class SecondFactors {
   private readonly db: Db;
@@ -162,7 +162,7 @@ export class SecondFactors {
        on conflict (user_id) do update set secret_sealed = excluded.secret_sealed, last_step = 0, created_at = now()`,
       [userId, this.vault.sealPersonal(secret)],
     );
-    const uri = `otpauth://totp/${encodeURIComponent(`Conclave:${label}`)}?secret=${secret}&issuer=Conclave&algorithm=SHA1&digits=${TOTP_DIGITS}&period=${TOTP_PERIOD}`;
+    const uri = `otpauth://totp/${encodeURIComponent(`Ubyss:${label}`)}?secret=${secret}&issuer=Ubyss&algorithm=SHA1&digits=${TOTP_DIGITS}&period=${TOTP_PERIOD}`;
     const svg = await QRCode.toString(uri, { type: "svg", margin: 1, errorCorrectionLevel: "M" });
     return { secret, uri, qr: `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}` };
   }
@@ -402,7 +402,7 @@ export class SecondFactors {
         method = "recovery";
       }
     } catch (err) {
-      if (!(err instanceof ConclaveError)) throw err;
+      if (!(err instanceof UbyssError)) throw err;
     }
     if (!method) {
       const [left] = await this.db.query<{ attempts: number }>(`update auth_challenges set attempts = attempts + 1 where id = $1 returning attempts`, [row.id]);

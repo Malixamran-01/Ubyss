@@ -1,5 +1,5 @@
 import { createHmac } from "node:crypto";
-import { runConformance } from "@conclave/module-sdk/conformance";
+import { runConformance } from "@ubyss/module-sdk/conformance";
 import { describe, expect, it } from "vitest";
 import slack, { readSlack, toBlocks, verifySlack } from "./index";
 
@@ -11,7 +11,7 @@ function fakeSlack() {
     const method = String(input).split("/api/")[1] ?? String(input);
     const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
     calls.push({ method, body });
-    if (method === "auth.test") return Response.json({ ok: true, team: "Ops", user: "conclave" });
+    if (method === "auth.test") return Response.json({ ok: true, team: "Ops", user: "ubyss" });
     if (method === "chat.postMessage") return body.channel === "C404" ? Response.json({ ok: false, error: "not_in_channel" }) : Response.json({ ok: true, ts: "1700000000.0001" });
     if (method === "users.info") return Response.json({ ok: true, user: { real_name: "Ada Lovelace" } });
     return Response.json({ ok: true });

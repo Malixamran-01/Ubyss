@@ -1,4 +1,4 @@
-import { workspaceTemplateSchema, type BuilderAnswers as BuilderAnswersDto, type InputField, type RoleTemplate, type Step, type WorkspaceTemplate } from "@conclave/contract";
+import { workspaceTemplateSchema, type BuilderAnswers as BuilderAnswersDto, type InputField, type RoleTemplate, type Step, type WorkspaceTemplate } from "@ubyss/contract";
 import { z } from "zod";
 import { invalid } from "./errors";
 

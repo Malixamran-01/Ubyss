@@ -1,5 +1,5 @@
-import { NodeCallError, type AgentEvent, type WorkflowStatus } from "@conclave/contract";
-import { defineModule } from "@conclave/module-sdk";
+import { NodeCallError, type AgentEvent, type WorkflowStatus } from "@ubyss/contract";
+import { defineModule } from "@ubyss/module-sdk";
 
 /**
  * A sample module made only with the public Module SDK (MOD-010, MOD-014's
@@ -32,7 +32,7 @@ const firstSentence = (text: string) => (/^[^.!?\n]+[.!?]?/.exec(text.trim())?.[
 
 export default defineModule({
   manifest: {
-    id: "conclave/sample-agent",
+    id: "ubyss/sample-agent",
     version: "1.0.0",
     name: "Sample agent",
     description: "Writes short briefs, asks what to focus on, and counts words. Built with the public Module SDK as a template for your own.",

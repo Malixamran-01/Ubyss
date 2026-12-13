@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { parsePortRef, type PortRef } from "@conclave/contract";
+import { parsePortRef, type PortRef } from "@ubyss/contract";
 
 export const dockKinds = ["built-in", "sidecar", "remote", "bridge", "protocol"] as const;
 export type DockKind = (typeof dockKinds)[number];

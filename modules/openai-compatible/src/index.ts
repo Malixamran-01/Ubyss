@@ -1,5 +1,5 @@
-import { NodeCallError, type CallContext, type GenerateRequest, type GenerateResult, type ModelInfo } from "@conclave/contract";
-import { defineModule, httpError, requireString, statusForError, type ModuleContext } from "@conclave/module-sdk";
+import { NodeCallError, type CallContext, type GenerateRequest, type GenerateResult, type ModelInfo } from "@ubyss/contract";
+import { defineModule, httpError, requireString, statusForError, type ModuleContext } from "@ubyss/module-sdk";
 import { describeModel, generateMedia } from "./media";
 
 /**
@@ -8,7 +8,7 @@ import { describeModel, generateMedia } from "./media";
  */
 export default defineModule({
   manifest: {
-    id: "conclave/openai-compatible",
+    id: "ubyss/openai-compatible",
     version: "0.1.0",
     name: "OpenAI-compatible endpoint",
     description:

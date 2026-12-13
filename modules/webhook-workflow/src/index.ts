@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
-import { NodeCallError, type WorkflowStatus } from "@conclave/contract";
-import { defineModule, httpError, requireString, statusForError } from "@conclave/module-sdk";
+import { NodeCallError, type WorkflowStatus } from "@ubyss/contract";
+import { defineModule, httpError, requireString, statusForError } from "@ubyss/module-sdk";
 
 /** Read a workflow's answer: {text}, {data}, {error}, any other JSON, or plain text. */
 function toStatus(body: unknown): WorkflowStatus {
@@ -18,15 +18,15 @@ function toStatus(body: unknown): WorkflowStatus {
 
 /**
  * Protocol dock (MOD-004): any workflow that starts from a webhook becomes a
- * Workflow-port node, with no module code. Conclave POSTs the step's inputs as
+ * Workflow-port node, with no module code. Ubyss POSTs the step's inputs as
  * JSON. In "wait" mode the webhook's response is the result. In "callback"
  * mode the workflow answers 2xx at once and later POSTs its result to the
  * one-time `callbackUrl` in the request. When a secret is set, requests carry
- * X-Conclave-Signature: sha256=<HMAC of "timestamp.body">.
+ * X-Ubyss-Signature: sha256=<HMAC of "timestamp.body">.
  */
 export default defineModule({
   manifest: {
-    id: "conclave/webhook-workflow",
+    id: "ubyss/webhook-workflow",
     version: "0.1.0",
     name: "Webhook workflow",
     description: "A workflow in any engine that starts from a webhook. It answers at once, or posts its result back when done.",
@@ -48,8 +48,10 @@ export default defineModule({
       const url = requireString(ctx.config.url, "Webhook URL");
       const text = JSON.stringify(body);
       const ts = String(Math.floor(Date.now() / 1000));
-      const headers: Record<string, string> = { "content-type": "application/json", accept: "application/json, text/plain", "x-conclave-timestamp": ts };
-      if (ctx.secrets.secret) headers["x-conclave-signature"] = `sha256=${createHmac("sha256", ctx.secrets.secret).update(`${ts}.${text}`).digest("hex")}`;
+      const headers: Record<string, string> = { "content-type": "application/json", accept: "application/json, text/plain", "x-ubyss-timestamp": ts, "x-conclave-timestamp": ts };
+      if (ctx.secrets.secret) headers["x-ubyss-signature"] = `sha256=${createHmac("sha256", ctx.secrets.secret).update(`${ts}.${text}`).digest("hex")}`;
+      // Also under the platform's first name, for services set up to check those headers before the rename.
+      if (headers["x-ubyss-signature"]) headers["x-conclave-signature"] = headers["x-ubyss-signature"];
       let res: Response;
       try {
         res = await ctx.fetch(url, { method: "POST", headers, body: text, signal });

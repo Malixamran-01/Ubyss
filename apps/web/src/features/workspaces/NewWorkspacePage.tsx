@@ -1,4 +1,4 @@
-import type { BuilderAnswers, TemplateDto } from "@conclave/contract";
+import type { BuilderAnswers, TemplateDto } from "@ubyss/contract";
 import {
   keepPreviousData,
   useMutation,

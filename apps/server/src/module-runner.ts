@@ -9,7 +9,7 @@
  * only the hosts its manifest declares.
  */
 import { pathToFileURL } from "node:url";
-import { manifestSchema, serveStdio, type ConclaveModule } from "@conclave/module-sdk";
+import { manifestSchema, serveStdio, type UbyssModule } from "@ubyss/module-sdk";
 
 const [file, flag] = process.argv.slice(2);
 
@@ -32,7 +32,7 @@ if (!candidate || typeof candidate !== "object") fail("The file has no default e
 if (typeof candidate.create !== "function") fail("The default export has no create() function. Export { manifest, create }.");
 const parsed = manifestSchema.safeParse(candidate.manifest);
 if (!parsed.success) fail(`The manifest is not valid: ${parsed.error.issues.map((i) => `${i.path.join(".") || "manifest"}: ${i.message}`).join("; ")}`);
-const mod: ConclaveModule = { manifest: parsed.data, create: candidate.create as ConclaveModule["create"] };
+const mod: UbyssModule = { manifest: parsed.data, create: candidate.create as UbyssModule["create"] };
 
 if (flag === "--manifest") {
   process.stdout.write(`${JSON.stringify(mod.manifest)}\n`);

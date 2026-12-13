@@ -1,4 +1,4 @@
-import { workspaceTemplateSchema, type WorkspaceTemplate } from "@conclave/contract";
+import { workspaceTemplateSchema, type WorkspaceTemplate } from "@ubyss/contract";
 
 /**
  * Built-in workspace templates. The Research Brief template is the Phase 1

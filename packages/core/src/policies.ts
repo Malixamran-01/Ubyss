@@ -1,6 +1,6 @@
-import type { PolicyDecisionDto, PolicyEffect, PolicyRuleDto, WorkspacePoliciesDto } from "@conclave/contract";
-import { newId } from "@conclave/contract";
-import type { Db, Queryable } from "@conclave/db";
+import type { PolicyDecisionDto, PolicyEffect, PolicyRuleDto, WorkspacePoliciesDto } from "@ubyss/contract";
+import { newId } from "@ubyss/contract";
+import type { Db, Queryable } from "@ubyss/db";
 import { audit } from "./connections";
 import { invalid, notFound, type Actor } from "./errors";
 
@@ -25,7 +25,7 @@ export interface PolicyQuestion {
   connectionName: string;
   /** Set for tool calls. */
   tool: string | null;
-  /** The tool changes things outside Conclave (SRS 5.1). */
+  /** The tool changes things outside Ubyss (SRS 5.1). */
   sensitive: boolean;
   /** A person approved an earlier step of this task that leads here. */
   approvedBefore: boolean;
@@ -65,7 +65,7 @@ export function decide(sources: PolicyRule[][], ask: PolicyQuestion): PolicyDeci
 
   if (effect === "deny") return { effect, allowed: false, source, reason: `${source ?? "A rule"} never lets tasks use ${what}.` };
   if (effect === "ask") {
-    const why = source ? `${source} asks for a person's approval before ${what} is used` : `${what} can change things outside Conclave, so a person approves first`;
+    const why = source ? `${source} asks for a person's approval before ${what} is used` : `${what[0]!.toUpperCase()}${what.slice(1)} can change things outside Ubyss, so a person approves first`;
     if (ask.allowedHere) return { effect, allowed: true, source, reason: `${why}. A person allowed it for this step.` };
     if (ask.approvedBefore) return { effect, allowed: true, source, reason: `${why}. A person approved an earlier step of this task.` };
     return {

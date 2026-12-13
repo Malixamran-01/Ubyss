@@ -1,4 +1,4 @@
-import type { PluginAuth, PluginCategory, PluginDto, PluginFieldDto } from "@conclave/contract";
+import type { PluginAuth, PluginCategory, PluginDto, PluginFieldDto } from "@ubyss/contract";
 import { siteLogo } from "./logos";
 
 /**
@@ -41,7 +41,7 @@ function mcp(id: string, name: string, category: PluginCategory, url: string, de
     publisher: site,
     source: "featured",
     kind: "mcp",
-    moduleId: "conclave/mcp",
+    moduleId: "ubyss/mcp",
     values: { url, auth: auth === "key" ? "token" : auth, ...(o.header ? { headerName: o.header } : {}) },
     fields: auth === "key" ? [keyField(o.key ?? "API key", o.help)] : [],
     auth,
@@ -98,7 +98,7 @@ function api(id: string, name: string, category: PluginCategory, baseUrl: string
     publisher: site,
     source: "featured",
     kind: "api",
-    moduleId: "conclave/http-api",
+    moduleId: "ubyss/http-api",
     values,
     fields,
     auth,
@@ -117,7 +117,7 @@ function model(id: string, name: string, baseUrl: string, description: string, s
     publisher: site,
     source: "featured",
     kind: "model",
-    moduleId: "conclave/openai-compatible",
+    moduleId: "ubyss/openai-compatible",
     values: { baseUrl },
     fields: needsKey ? [{ key: "apiKey", label: "API key", type: "secret", required: true }] : [],
     auth: needsKey ? "key" : "none",
@@ -127,7 +127,7 @@ function model(id: string, name: string, baseUrl: string, description: string, s
 }
 
 /** A built-in module that is not reached through a preset URL. */
-function own(id: string, name: string, category: PluginCategory, kind: PluginDto["kind"], moduleId: string, description: string, fields: PluginFieldDto[], site = "conclave"): PluginDto {
+function own(id: string, name: string, category: PluginCategory, kind: PluginDto["kind"], moduleId: string, description: string, fields: PluginFieldDto[], site = "ubyss"): PluginDto {
   return {
     id,
     name,
@@ -140,20 +140,20 @@ function own(id: string, name: string, category: PluginCategory, kind: PluginDto
     values: {},
     fields,
     auth: fields.some((f) => f.type === "secret" && f.required) ? "key" : "none",
-    ...(site !== "conclave" ? { website: `https://${site}` } : {}),
+    ...(site !== "ubyss" ? { website: `https://${site}` } : {}),
     verified: true,
   };
 }
 
 /**
  * A coding tool on a person's own computer, signed in to their own plan there, reached through the Local
- * Bridge (conclave-bridge plan add <tool>). The vendors allow a person to use their own plan in their own
+ * Bridge (ubyss-bridge plan add <tool>). The vendors allow a person to use their own plan in their own
  * official tool; the tool's sign-in never leaves that computer, and nobody else's tasks run on it.
  */
 function plan(id: string, name: string, tool: string, description: string, site: string): PluginDto {
   return {
-    ...own(id, name, "ai", "agent", "conclave/bridge", description, [
-      { key: "device", label: "Your device", type: "string", required: true, help: `The name of your computer, as paired in Settings, Devices. On it, run: conclave-bridge plan add ${tool}` },
+    ...own(id, name, "ai", "agent", "ubyss/bridge", description, [
+      { key: "device", label: "Your device", type: "string", required: true, help: `The name of your computer, as paired in Settings, Devices. On it, run: ubyss-bridge plan add ${tool}` },
     ], site),
     values: { plan: "yes", target: `${tool}-plan` },
   };
@@ -169,10 +169,10 @@ const secret = (key: string, label: string, required = true): PluginFieldDto => 
 
 const LIST: PluginDto[] = [
   // ------------------------------------------------------------ AI models
-  own("anthropic", "Anthropic", "ai", "model", "conclave/anthropic", "Claude models: Opus, Sonnet and Haiku.", [secret("apiKey", "API key")], "anthropic.com"),
+  own("anthropic", "Anthropic", "ai", "model", "ubyss/anthropic", "Claude models: Opus, Sonnet and Haiku.", [secret("apiKey", "API key")], "anthropic.com"),
   // Your own plan, no API key. Each belongs to the person who connects it: only tasks they start use it.
   {
-    ...own("chatgpt-plan", "ChatGPT (your plan)", "ai", "model", "conclave/chatgpt-plan", "GPT models on your own ChatGPT plan. Sign in with ChatGPT, no API key. Only tasks you start use it.", [], "chatgpt.com"),
+    ...own("chatgpt-plan", "ChatGPT (your plan)", "ai", "model", "ubyss/chatgpt-plan", "GPT models on your own ChatGPT plan. Sign in with ChatGPT, no API key. Only tasks you start use it.", [], "chatgpt.com"),
     values: { auth: "oauth" },
     auth: "oauth",
   },
@@ -203,18 +203,18 @@ const LIST: PluginDto[] = [
     "Local models",
     "ai",
     "model",
-    "conclave/local-models",
-    "Run models on this machine inside Conclave, with no other program. Finds the models already on this computer, from the apps you use, and downloads more from Hugging Face.",
+    "ubyss/local-models",
+    "Run models on this machine inside Ubyss, with no other program. Finds the models already on this computer, from the apps you use, and downloads more from Hugging Face.",
     [],
   ),
-  own("mock-model", "Mock model", "ai", "model", "conclave/mock-model", "Answers without a real model, at no cost. For trying workflows before you add a key.", []),
+  own("mock-model", "Mock model", "ai", "model", "ubyss/mock-model", "Answers without a real model, at no cost. For trying workflows before you add a key.", []),
   own(
     "ollama",
     "Ollama",
     "ai",
     "model",
-    "conclave/ollama",
-    "Models served by the Ollama app. Conclave checks that it runs, starts it when it does not, and lets you pick its models.",
+    "ubyss/ollama",
+    "Models served by the Ollama app. Ubyss checks that it runs, starts it when it does not, and lets you pick its models.",
     [
       {
         key: "host",
@@ -222,12 +222,12 @@ const LIST: PluginDto[] = [
         type: "url",
         required: false,
         placeholder: "http://localhost:11434",
-        help: "Leave empty when Ollama runs on this computer, also when Conclave runs in Docker here",
+        help: "Leave empty when Ollama runs on this computer, also when Ubyss runs in Docker here",
       },
     ],
     "ollama.com",
   ),
-  own("a2a-agent", "A2A agent", "ai", "agent", "conclave/a2a", "Any agent that speaks the Agent2Agent protocol.", [url("url", "Agent URL"), secret("token", "Access token", false)], "a2a-protocol.org"),
+  own("a2a-agent", "A2A agent", "ai", "agent", "ubyss/a2a", "Any agent that speaks the Agent2Agent protocol.", [url("url", "Agent URL"), secret("token", "Access token", false)], "a2a-protocol.org"),
   mcp("huggingface", "Hugging Face", "ai", "https://huggingface.co/mcp", "Search models, datasets, Spaces and papers, and run Spaces.", { site: "huggingface.co" }),
   mcp("elevenlabs", "ElevenLabs", "ai", "https://api.us.elevenlabs.io/v1/mcp", "Speech, voices and sound effects.", { site: "elevenlabs.io" }),
   mcp("assemblyai", "AssemblyAI", "ai", "https://mcp.assemblyai.com/mcp", "Transcribe and understand audio.", { site: "assemblyai.com" }),
@@ -479,7 +479,7 @@ const LIST: PluginDto[] = [
   mcp("neon", "Neon", "databases", "https://mcp.neon.tech/mcp", "Serverless Postgres projects, branches and SQL.", { site: "neon.tech" }),
   mcp("planetscale", "PlanetScale", "databases", "https://mcp.pscale.dev/mcp/planetscale", "Databases, branches and queries.", { site: "planetscale.com" }),
   mcp("appwrite", "Appwrite", "databases", "https://mcp.appwrite.io/", "Databases, storage and functions.", { site: "appwrite.io" }),
-  own("search-endpoint", "Search endpoint", "databases", "knowledge", "conclave/search-endpoint", "Knowledge that lives elsewhere: a vector database or search service that answers a query.", [url("url", "Search URL"), secret("token", "Access token", false)]),
+  own("search-endpoint", "Search endpoint", "databases", "knowledge", "ubyss/search-endpoint", "Knowledge that lives elsewhere: a vector database or search service that answers a query.", [url("url", "Search URL"), secret("token", "Access token", false)]),
   api("snowflake", "Snowflake", "databases", "https://{your-account}.snowflakecomputing.com/api/v2", "bearer", "Run SQL through the SQL API.", { site: "snowflake.com", headers: "X-Snowflake-Authorization-Token-Type: PROGRAMMATIC_ACCESS_TOKEN" }),
   api("databricks", "Databricks", "databases", "https://{your-workspace}.cloud.databricks.com/api/2.0", "bearer", "SQL warehouses, jobs and Unity Catalog.", { site: "databricks.com" }),
   api("bigquery", "BigQuery", "databases", "https://bigquery.googleapis.com/bigquery/v2", google("bigquery"), "Datasets, tables and queries.", { site: "cloud.google.com" }),
@@ -560,8 +560,8 @@ const LIST: PluginDto[] = [
   mcp("make", "Make", "automation", "https://mcp.make.com/v2", "Run your Make scenarios as tools.", { site: "make.com" }),
   mcp("ifttt", "IFTTT", "automation", "https://ifttt.com/mcp", "Applets across hundreds of services.", { site: "ifttt.com" }),
   mcp("activepieces", "Activepieces", "automation", "https://cloud.activepieces.com/mcp/platform", "Flows and hundreds of app pieces.", { site: "activepieces.com" }),
-  own("n8n", "n8n", "automation", "workflow", "conclave/n8n", "Run your n8n workflows as steps and wait for their results.", [url("baseUrl", "n8n address", "https://n8n.example.com"), secret("apiKey", "API key")], "n8n.io"),
-  own("webhook", "Webhook workflow", "automation", "workflow", "conclave/webhook-workflow", "Any workflow that starts from a webhook: Pipedream, Windmill, Power Automate or your own service.", [url("url", "Webhook URL", "https://flows.example.com/webhook/intake")]),
+  own("n8n", "n8n", "automation", "workflow", "ubyss/n8n", "Run your n8n workflows as steps and wait for their results.", [url("baseUrl", "n8n address", "https://n8n.example.com"), secret("apiKey", "API key")], "n8n.io"),
+  own("webhook", "Webhook workflow", "automation", "workflow", "ubyss/webhook-workflow", "Any workflow that starts from a webhook: Pipedream, Windmill, Power Automate or your own service.", [url("url", "Webhook URL", "https://flows.example.com/webhook/intake")]),
   api("pipedream", "Pipedream", "automation", "https://api.pipedream.com/v1", "bearer", "Workflows, sources and events.", { site: "pipedream.com" }),
 
   // ------------------------------------------------------------ Research and reference
@@ -591,8 +591,8 @@ const LIST: PluginDto[] = [
   api("strava", "Strava", "social", "https://www.strava.com/api/v3", { oauth: { authorize: "https://www.strava.com/oauth/authorize", token: "https://www.strava.com/oauth/token", scopes: "read,activity:read_all" } }, "Activities and athletes.", { site: "strava.com" }),
 
   // ------------------------------------------------------------ Build your own
-  own("custom-mcp", "Any MCP server", "other", "mcp", "conclave/mcp", "Paste the URL of any MCP server over Streamable HTTP or SSE. Sign in with OAuth, paste a key, or neither.", [url("url", "Server URL", "https://example.com/mcp"), secret("token", "Access token", false)]),
-  own("custom-api", "Any REST API", "other", "api", "conclave/http-api", "A base URL and a key. Add an OpenAPI description to get one step per operation.", [
+  own("custom-mcp", "Any MCP server", "other", "mcp", "ubyss/mcp", "Paste the URL of any MCP server over Streamable HTTP or SSE. Sign in with OAuth, paste a key, or neither.", [url("url", "Server URL", "https://example.com/mcp"), secret("token", "Access token", false)]),
+  own("custom-api", "Any REST API", "other", "api", "ubyss/http-api", "A base URL and a key. Add an OpenAPI description to get one step per operation.", [
     url("baseUrl", "Base URL", "https://api.example.com/v1"),
     secret("token", "API key", false),
     { key: "openapiUrl", label: "OpenAPI description", type: "url", required: false, help: "Optional. Each operation in it becomes its own step." },

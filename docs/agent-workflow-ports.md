@@ -1,6 +1,6 @@
 # Agent and Workflow ports, and the docks
 
-This is the first slice of Phase 2 (SRS 4.11, 5, 8.8). Outside agents and outside workflow engines now join a workspace as roles, through the same docking design as models and tools. Any module built with the public Module SDK can run inside Conclave, on its own server, as a process Conclave starts, or on someone's computer through the Local Bridge.
+This is the first slice of Phase 2 (SRS 4.11, 5, 8.8). Outside agents and outside workflow engines now join a workspace as roles, through the same docking design as models and tools. Any module built with the public Module SDK can run inside Ubyss, on its own server, as a process Ubyss starts, or on someone's computer through the Local Bridge.
 
 ## Steps
 
@@ -53,7 +53,7 @@ The conformance kit (`runConformance`) now checks both ports (MOD-006):
 - cancel works;
 - errors use the contract's codes.
 
-## The Conclave Module Protocol (CMP 1.0)
+## The Ubyss Module Protocol (CMP 1.0)
 
 `packages/module-sdk/src/cmp.ts`. Messages are JSON-RPC 2.0.
 
@@ -80,27 +80,27 @@ The SRS asks (section 13, open question) whether CMP should be an open spec or w
 | Dock | Module | Where the module runs | Isolation |
 | --- | --- | --- | --- |
 | Built-in | any `defineModule` in the server's module list | inside the worker | first-party only |
-| Protocol | `conclave/webhook-workflow` (new), `conclave/mcp`, `conclave/openai-compatible` | no module code; a standard protocol | as the endpoint |
-| Remote | `conclave/remote` | the author's own server, CMP over HTTPS | signed requests and answers; treated as an outside system |
-| Sidecar | `conclave/sidecar` | a process this server starts, in any language, CMP over stdio | see below |
-| Bridge | `conclave/bridge` | a user's computer, through the Local Bridge | see below |
+| Protocol | `ubyss/webhook-workflow` (new), `ubyss/mcp`, `ubyss/openai-compatible` | no module code; a standard protocol | as the endpoint |
+| Remote | `ubyss/remote` | the author's own server, CMP over HTTPS | signed requests and answers; treated as an outside system |
+| Sidecar | `ubyss/sidecar` | a process this server starts, in any language, CMP over stdio | see below |
+| Bridge | `ubyss/bridge` | a user's computer, through the Local Bridge | see below |
 
 **Docked modules.** Testing a remote, sidecar or bridge connection asks its module for its manifest.
 - The ports it provides are stored on the connection, so the role pickers offer only fitting connections.
 - A later test that finds a different module or version, or wider egress, says so (MOD-011).
 
-**Webhook workflow** (MOD-004). Any engine that starts a workflow from a webhook works with no module code: n8n, Zapier, Make, Activepieces, Windmill and others. Conclave POSTs the step's inputs as JSON.
+**Webhook workflow** (MOD-004). Any engine that starts a workflow from a webhook works with no module code: n8n, Zapier, Make, Activepieces, Windmill and others. Ubyss POSTs the step's inputs as JSON.
 - In `wait` mode the webhook's response is the result.
 - In `callback` mode the workflow posts its result to the `callbackUrl` it was sent.
-- With a secret set, requests carry `X-Conclave-Signature: sha256=<HMAC of "timestamp.body">`.
+- With a secret set, requests carry `X-Ubyss-Signature: sha256=<HMAC of "timestamp.body">`.
 
 ### Sidecar security
 
 Starting a process on the server is the server admin's decision, not an org admin's.
 
-- `CONCLAVE_SIDECARS` lists the exact commands that may be started, separated by `;`, or `*` for any. Empty, the default, turns sidecars off.
+- `UBYSS_SIDECARS` lists the exact commands that may be started, separated by `;`, or `*` for any. Empty, the default, turns sidecars off.
 - A sidecar gets a bare environment, with no keys and no database URL, and is started without a shell.
-- Its module's `ctx.fetch` goes through Conclave, which lets through only the hosts listed on the connection.
+- Its module's `ctx.fetch` goes through Ubyss, which lets through only the hosts listed on the connection.
 - For real isolation (MOD-010), make the allowed command a container with no network. stdio still works, and egress still passes the list:
 
 ```
@@ -111,7 +111,7 @@ A plain process can still open sockets itself; only a container or a microVM sto
 
 ### Local Bridge security (SRS 8.8)
 
-`apps/bridge` is a small CLI: `conclave-bridge pair | target add | target list | target remove | run | status`. The Tauri desktop app (SRS 7, 12) can wrap it later.
+`apps/bridge` is a small CLI: `ubyss-bridge pair | target add | target list | target remove | run | status`. The Tauri desktop app (SRS 7, 12) can wrap it later.
 
 - **Pairing.**
   1. The device makes an Ed25519 key pair and shows a one-time code (8 characters, 10 minutes, stored hashed).
@@ -136,7 +136,7 @@ A plain process can still open sockets itself; only a container or a microVM sto
 - **Activity log.** Every call is logged locally (time, target, method; no contents) in `activity.log`.
 
 Not built yet, from the SRS:
-- the device key in the OS keychain or a hardware key store (it is a `0600` file in `~/.conclave-bridge`);
+- the device key in the OS keychain or a hardware key store (it is a `0600` file in `~/.ubyss-bridge`);
 - mTLS with a pinned instance certificate (calls are signed with a pinned key instead; use `https`);
 - OS sandboxing of stdio targets;
 - local OS prompts for sensitive actions;
@@ -155,7 +155,7 @@ As a sidecar:
 1. Start the server with:
 
    ```bash
-   CONCLAVE_SIDECARS="node --import tsx modules/sample-agent/src/serve.ts --stdio" npm start
+   UBYSS_SIDECARS="node --import tsx modules/sample-agent/src/serve.ts --stdio" npm start
    ```
 
 2. Add a **Sidecar module** connection with that command.
@@ -175,15 +175,15 @@ As a remote module:
 Through the Local Bridge:
 
 ```bash
-npx conclave-bridge pair http://127.0.0.1:8787
+npx ubyss-bridge pair http://127.0.0.1:8787
 ```
 
 ```bash
-npx conclave-bridge target add sample --stdio "node --import tsx modules/sample-agent/src/serve.ts --stdio"
+npx ubyss-bridge target add sample --stdio "node --import tsx modules/sample-agent/src/serve.ts --stdio"
 ```
 
 ```bash
-npx conclave-bridge run
+npx ubyss-bridge run
 ```
 
 Then add a **Local Bridge target** connection with the device's name and target `sample`.

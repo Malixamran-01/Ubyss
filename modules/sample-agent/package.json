@@ -1,5 +1,5 @@
 {
-  "name": "@conclave/module-sample-agent",
+  "name": "@ubyss/module-sample-agent",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -12,7 +12,7 @@
     "serve:stdio": "tsx src/serve.ts --stdio"
   },
   "dependencies": {
-    "@conclave/contract": "*",
-    "@conclave/module-sdk": "*"
+    "@ubyss/contract": "*",
+    "@ubyss/module-sdk": "*"
   }
 }

@@ -3,9 +3,9 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { ModuleDto } from "@conclave/contract";
-import { audit, ConclaveError, toModuleDto, type Conclave, type Principal } from "@conclave/core";
-import { cmpInstance, manifestSchema, performFetch, spawnClient, type ConclaveModule, type ModuleManifest } from "@conclave/module-sdk";
+import type { ModuleDto } from "@ubyss/contract";
+import { audit, UbyssError, toModuleDto, type Ubyss, type Principal } from "@ubyss/core";
+import { cmpInstance, manifestSchema, performFetch, spawnClient, type UbyssModule, type ModuleManifest } from "@ubyss/module-sdk";
 import { repoRoot } from "./config";
 
 /**
@@ -18,15 +18,15 @@ import { repoRoot } from "./config";
  * back through the server's egress check. That is a process boundary, not a
  * sandbox: the process still runs as the server's operating-system user. So
  * the whole feature is off unless the server admin turns it on
- * (CONCLAVE_MODULE_UPLOADS), and for code that must be contained, a sidecar
+ * (UBYSS_MODULE_UPLOADS), and for code that must be contained, a sidecar
  * connection to a container with no network is the stronger choice.
  */
 const RUNNER = fileURLToPath(new URL("./module-runner.ts", import.meta.url));
 const MAX_SOURCE = 512 * 1024;
 
-/** What a module process may see of the server's environment: enough to start, nothing of Conclave's own. */
+/** What a module process may see of the server's environment: enough to start, nothing of Ubyss's own. */
 function bareEnv(): Record<string, string> {
-  const env: Record<string, string> = { CONCLAVE_CMP: "1", NODE_ENV: "production" };
+  const env: Record<string, string> = { UBYSS_CMP: "1", CONCLAVE_CMP: "1", NODE_ENV: "production" };
   for (const k of ["PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "HOME", "LANG", "TZ"]) if (process.env[k]) env[k] = process.env[k]!;
   return env;
 }
@@ -40,19 +40,19 @@ function readManifest(file: string): Promise<ModuleManifest> {
     execFile(cmd!, args, { cwd: repoRoot, env: bareEnv(), timeout: 30_000, windowsHide: true, maxBuffer: 2 * 1024 * 1024 }, (err, stdout, stderr) => {
       if (err) {
         const reason = stderr.trim().split("\n").filter(Boolean).at(-1) ?? (err.killed ? "It took too long to load." : err.message);
-        return reject(new ConclaveError(422, "This is not a module Conclave can install", reason.slice(0, 600)));
+        return reject(new UbyssError(422, "This is not a module Ubyss can install", reason.slice(0, 600)));
       }
       try {
         resolve(manifestSchema.parse(JSON.parse(stdout.trim().split("\n").at(-1) ?? "")));
       } catch {
-        reject(new ConclaveError(422, "This is not a module Conclave can install", "The file did not describe itself."));
+        reject(new UbyssError(422, "This is not a module Ubyss can install", "The file did not describe itself."));
       }
     });
   });
 }
 
 /** The module as the server sees it: its own manifest, served by a process per connection. */
-function isolated(file: string, manifest: ModuleManifest): ConclaveModule {
+function isolated(file: string, manifest: ModuleManifest): UbyssModule {
   return {
     manifest,
     create(ctx) {
@@ -81,21 +81,21 @@ export class ModuleUploads {
   private readonly uploaded = new Set<string>();
 
   constructor(
-    private readonly conclave: Conclave,
+    private readonly ubyss: Ubyss,
     private readonly dir: string,
     readonly enabled: boolean,
   ) {}
 
   private ensureOn(): void {
     if (!this.enabled) {
-      throw new ConclaveError(403, "Installing modules from the app is turned off", "The server admin turns it on with CONCLAVE_MODULE_UPLOADS=on. Modules can still be added to the server's modules folder.");
+      throw new UbyssError(403, "Installing modules from the app is turned off", "The server admin turns it on with UBYSS_MODULE_UPLOADS=on. Modules can still be added to the server's modules folder.");
     }
   }
 
   private check(source: string): void {
-    if (typeof source !== "string" || !source.trim()) throw new ConclaveError(422, "The file is empty");
-    if (Buffer.byteLength(source) > MAX_SOURCE) throw new ConclaveError(422, "The file is too large", "A module is one JavaScript file of at most 512 kB.");
-    if (source.includes("\u0000")) throw new ConclaveError(422, "This is not a text file", "Upload the module's JavaScript file (.mjs or .js).");
+    if (typeof source !== "string" || !source.trim()) throw new UbyssError(422, "The file is empty");
+    if (Buffer.byteLength(source) > MAX_SOURCE) throw new UbyssError(422, "The file is too large", "A module is one JavaScript file of at most 512 kB.");
+    if (source.includes("\u0000")) throw new UbyssError(422, "This is not a text file", "Upload the module's JavaScript file (.mjs or .js).");
   }
 
   /** Write the source to a scratch file, read its manifest in a separate process, and clean up. */
@@ -115,7 +115,7 @@ export class ModuleUploads {
     this.ensureOn();
     this.check(source);
     const manifest = await this.describe(source);
-    const existing = this.conclave.registry.has(manifest.id) ? this.conclave.registry.get(manifest.id) : null;
+    const existing = this.ubyss.registry.has(manifest.id) ? this.ubyss.registry.get(manifest.id) : null;
     return {
       module: toModuleDto(manifest, "installed"),
       replaces: existing && this.uploaded.has(manifest.id) ? existing.manifest.version : null,
@@ -127,8 +127,8 @@ export class ModuleUploads {
     this.ensureOn();
     this.check(source);
     const manifest = await this.describe(source);
-    if (this.conclave.registry.has(manifest.id) && !this.uploaded.has(manifest.id)) {
-      throw new ConclaveError(409, "That id is taken", `A module with the id "${manifest.id}" already ships with this server. Give yours another id.`);
+    if (this.ubyss.registry.has(manifest.id) && !this.uploaded.has(manifest.id)) {
+      throw new UbyssError(409, "That id is taken", `A module with the id "${manifest.id}" already ships with this server. Give yours another id.`);
     }
     const file = join(this.dir, fileFor(manifest.id));
     const next = `${file}.next`;
@@ -136,26 +136,26 @@ export class ModuleUploads {
     renameSync(next, file);
     this.register(file, manifest);
     // Connections to an earlier version start the new code on their next call.
-    for (const c of await this.conclave.db.query<{ id: string }>(`select id from connections where module_id = $1`, [manifest.id])) this.conclave.connections.runtime.evict(c.id);
-    await audit(this.conclave.db, p, "module.installed", manifest.id, { version: manifest.version, ports: manifest.ports, egress: manifest.permissions.egress });
+    for (const c of await this.ubyss.db.query<{ id: string }>(`select id from connections where module_id = $1`, [manifest.id])) this.ubyss.connections.runtime.evict(c.id);
+    await audit(this.ubyss.db, p, "module.installed", manifest.id, { version: manifest.version, ports: manifest.ports, egress: manifest.permissions.egress });
     return toModuleDto(manifest, "installed");
   }
 
   async remove(p: Principal, id: string): Promise<void> {
     this.ensureOn();
-    if (!this.uploaded.has(id)) throw new ConclaveError(404, "Module not found", "Only modules installed from the app can be removed here.");
-    const [used] = await this.conclave.db.query<{ n: string }>(`select count(*) as n from connections where module_id = $1`, [id]);
-    if (Number(used?.n) > 0) throw new ConclaveError(409, "This module is in use", `${used!.n} connection${Number(used!.n) === 1 ? " uses" : "s use"} it. Delete those first.`);
-    this.conclave.registry.remove(id);
+    if (!this.uploaded.has(id)) throw new UbyssError(404, "Module not found", "Only modules installed from the app can be removed here.");
+    const [used] = await this.ubyss.db.query<{ n: string }>(`select count(*) as n from connections where module_id = $1`, [id]);
+    if (Number(used?.n) > 0) throw new UbyssError(409, "This module is in use", `${used!.n} connection${Number(used!.n) === 1 ? " uses" : "s use"} it. Delete those first.`);
+    this.ubyss.registry.remove(id);
     this.uploaded.delete(id);
     rmSync(join(this.dir, fileFor(id)), { force: true });
-    await audit(this.conclave.db, p, "module.removed", id, {});
+    await audit(this.ubyss.db, p, "module.removed", id, {});
   }
 
   async list(): Promise<UploadedModuleDto[]> {
-    const counts = await this.conclave.db.query<{ module_id: string; n: string }>(`select module_id, count(*) as n from connections group by module_id`);
+    const counts = await this.ubyss.db.query<{ module_id: string; n: string }>(`select module_id, count(*) as n from connections group by module_id`);
     const used = new Map(counts.map((c) => [c.module_id, Number(c.n)]));
-    return [...this.uploaded].sort().map((id) => ({ module: toModuleDto(this.conclave.registry.get(id).manifest, "installed"), connections: used.get(id) ?? 0 }));
+    return [...this.uploaded].sort().map((id) => ({ module: toModuleDto(this.ubyss.registry.get(id).manifest, "installed"), connections: used.get(id) ?? 0 }));
   }
 
   /** At start: bring back what was installed before. A file that no longer loads is skipped, with the reason. */
@@ -169,18 +169,18 @@ export class ModuleUploads {
         if (!this.enabled) throw new Error("installing modules from the app is turned off, so it was not loaded.");
         if (Buffer.byteLength(readFileSync(file)) > MAX_SOURCE) throw new Error("the file is too large.");
         const manifest = await readManifest(file);
-        if (this.conclave.registry.has(manifest.id)) throw new Error(`a module with the id "${manifest.id}" is already installed.`);
+        if (this.ubyss.registry.has(manifest.id)) throw new Error(`a module with the id "${manifest.id}" is already installed.`);
         this.register(file, manifest);
         out.loaded.push(manifest.id);
       } catch (err) {
-        out.problems.push({ file: name, reason: err instanceof ConclaveError ? (err.detail ?? err.title) : err instanceof Error ? err.message : String(err) });
+        out.problems.push({ file: name, reason: err instanceof UbyssError ? (err.detail ?? err.title) : err instanceof Error ? err.message : String(err) });
       }
     }
     return out;
   }
 
   private register(file: string, manifest: ModuleManifest): void {
-    this.conclave.registry.install(isolated(file, manifest), "installed");
+    this.ubyss.registry.install(isolated(file, manifest), "installed");
     this.uploaded.add(manifest.id);
   }
 }

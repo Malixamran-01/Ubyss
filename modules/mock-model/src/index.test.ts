@@ -1,4 +1,4 @@
-import { runConformance } from "@conclave/module-sdk/conformance";
+import { runConformance } from "@ubyss/module-sdk/conformance";
 import { describe, expect, it } from "vitest";
 import mockModel from "./index";
 

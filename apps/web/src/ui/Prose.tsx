@@ -12,10 +12,20 @@ type Block =
   | { t: "ul" | "ol"; items: string[]; start: number }
   | { t: "code"; text: string }
   | { t: "quote"; text: string }
+  | { t: "table"; head: string[]; align: ("left" | "right" | "center")[]; rows: string[][] }
   | { t: "hr" };
 
 const BULLET = /^\s*[-*+]\s+(.*)$/;
 const NUMBER = /^\s*(\d+)[.)]\s+(.*)$/;
+/** A table's divider row: | --- | :---: | ---: | */
+const DIVIDER = /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$/;
+const cells = (line: string): string[] =>
+  line
+    .trim()
+    .replace(/^\|/, "")
+    .replace(/(?<!\\)\|$/, "")
+    .split(/(?<!\\)\|/)
+    .map((c) => c.trim().replace(/\\\|/g, "|"));
 
 function blocks(src: string): Block[] {
   const lines = src.replace(/\r\n?/g, "\n").trim().split("\n");
@@ -32,6 +42,17 @@ function blocks(src: string): Block[] {
       const body: string[] = [];
       for (i++; i < lines.length && !/^\s*```/.test(lines[i]!); i++) body.push(lines[i]!);
       out.push({ t: "code", text: body.join("\n") });
+      continue;
+    }
+    // A table: a row of cells, then a divider row, then the body rows.
+    if (line.includes("|") && i + 1 < lines.length && DIVIDER.test(lines[i + 1]!)) {
+      flush();
+      const head = cells(line);
+      const align = cells(lines[i + 1]!).map((c) => (c.startsWith(":") && c.endsWith(":") ? "center" : c.endsWith(":") ? "right" : "left") as "left" | "right" | "center");
+      const rows: string[][] = [];
+      for (i += 2; i < lines.length && lines[i]!.includes("|") && lines[i]!.trim(); i++) rows.push(cells(lines[i]!));
+      i--;
+      out.push({ t: "table", head, align, rows });
       continue;
     }
     const h = /^\s*(#{1,6})\s+(.*?)\s*#*\s*$/.exec(line);
@@ -89,7 +110,14 @@ function inline(text: string, key = ""): ReactNode[] {
   let last = 0;
   let m: RegExpExecArray | null;
   let n = 0;
+  const word = /[\p{L}\p{N}]/u;
   while ((m = re.exec(text))) {
+    // Underscores inside a word (snake_case names) are part of the word, as in standard Markdown, never italics.
+    const mark = m[2] ?? m[4];
+    if (mark?.startsWith("_") && (word.test(text[m.index - 1] ?? "") || word.test(text[m.index + m[0].length] ?? ""))) {
+      re.lastIndex = m.index + mark.length;
+      continue;
+    }
     if (m.index > last) out.push(text.slice(last, m.index));
     const k = `${key}-${n++}`;
     if (m[1]) out.push(<code key={k}>{m[1].slice(1, -1)}</code>);
@@ -158,6 +186,33 @@ export function Prose({ text, className }: { text: string; className?: string })
             );
           case "quote":
             return <blockquote key={k}>{lines(b.text, k)}</blockquote>;
+          case "table":
+            return (
+              <div key={k} className="prose-table">
+                <table>
+                  <thead>
+                    <tr>
+                      {b.head.map((c, j) => (
+                        <th key={j} style={{ textAlign: b.align[j] ?? "left" }}>
+                          {inline(c, `${k}-h${j}`)}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {b.rows.map((r, ri) => (
+                      <tr key={ri}>
+                        {b.head.map((_, j) => (
+                          <td key={j} style={{ textAlign: b.align[j] ?? "left" }}>
+                            {inline(r[j] ?? "", `${k}-${ri}-${j}`)}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            );
           case "hr":
             return <hr key={k} />;
         }
@@ -171,6 +226,8 @@ export function plainText(text: string): string {
   return text
     .replace(/```[\s\S]*?```/g, " ")
     .replace(/^\s*#{1,6}\s+/gm, "")
+    .replace(/^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$/gm, "")
+    .replace(/^[ \t]*\|(.*)\|[ \t]*$/gm, (_, row: string) => row.split("|").map((c) => c.trim()).join(" · "))
     .replace(/^\s*[-*+]\s+/gm, "• ")
     .replace(/(\*\*|__|`)/g, "")
     .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")

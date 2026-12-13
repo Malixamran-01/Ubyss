@@ -16,7 +16,7 @@ import {
   type Step,
   type WorkspaceDetailDto,
   type WorkspaceStep,
-} from "@conclave/contract";
+} from "@ubyss/contract";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useRef, useState, type ReactNode } from "react";
 import { api } from "../../../../lib/api";
@@ -265,13 +265,22 @@ export function TaskTypePanel({ draft, onChange }: { draft: Draft; onChange: (d:
         <h3 id={`${keyId}-brief`} className="m-0 text-[13px] font-medium">
           Brief fields
         </h3>
-        <p className="m-0 text-xs text-muted">What someone fills in to start a task. Steps read them as {"{{input.key}}"}.</p>
+        <p className="m-0 text-xs text-muted">What someone fills in to start a task. Steps read them as {"{{input.key}}"}. The first is what people type in the task box; give the others a default, like an audience, and nobody has to fill them in each time.</p>
         {draft.inputFields.map((f, i) => (
           <div key={i} className="flex flex-col gap-1.5 rounded-[10px] border border-line p-2.5">
             <div className="flex gap-2">
               <Input aria-label={`Field ${i + 1} label`} value={f.label} onChange={(e) => setField(i, { label: e.target.value })} className="!h-8 text-[13px]" />
               <Input aria-label={`Field ${i + 1} key`} value={f.key} onChange={(e) => setField(i, { key: toKey(e.target.value) })} className="!h-8 w-32 font-mono text-[12px]" />
             </div>
+            {i > 0 ? (
+              <Input
+                aria-label={`Field ${i + 1} default`}
+                value={f.default ?? ""}
+                onChange={(e) => setField(i, { default: e.target.value || undefined })}
+                placeholder="Default, used when a task leaves it empty"
+                className="!h-8 text-[13px]"
+              />
+            ) : null}
             <div className="flex flex-wrap items-center gap-3 text-xs">
               <label className="flex items-center gap-1.5">
                 <input type="checkbox" checked={f.type === "longtext"} onChange={(e) => setField(i, { type: e.target.checked ? "longtext" : "text" })} /> Long text
@@ -705,7 +714,7 @@ function WriteToolNote({ draft, stepKey, connectionId, ws }: { draft: Draft; ste
           <ClockIcon />
         </span>
         <span>
-          {check.tool} can change things outside Conclave, so every run of this step waits for a person to approve it. Add an Approval step before it,
+          {check.tool} can change things outside Ubyss, so every run of this step waits for a person to approve it. Add an Approval step before it,
           {canEdit ? " or allow the tool in this workspace" : " or ask a workspace admin to allow the tool"}
         </span>
       </span>

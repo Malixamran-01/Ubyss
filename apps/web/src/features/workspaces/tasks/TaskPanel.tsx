@@ -1,7 +1,8 @@
-import { topics, type RunDetailDto, type StepDto } from "@conclave/contract";
+import { topics, type FileDto, type RunDetailDto, type StepDto, type TraceSpanDto } from "@ubyss/contract";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useKept } from "../../../lib/kept";
 import { api } from "../../../lib/api";
 import { clock, money, stepLabel } from "../../../lib/format";
 import { useDelta, useTopics } from "../../../lib/realtime";
@@ -10,6 +11,7 @@ import { useWorkspace } from "../WorkspaceLayout";
 import {
   Loader,
   Button,
+  CloseButton,
   cx,
   ErrorNote,
   Meter,
@@ -160,26 +162,56 @@ function StepRow({ run, step }: { run: RunDetailDto; step: StepDto }) {
   );
 }
 
-/** The selected-task panel from the Tasks mockup: header, the approval box, steps, and the task limit. */
-export function TaskPanel({ taskId }: { taskId: string }) {
+
+type PaneTab = "steps" | "files" | "actions" | "context";
+// Work outside Ubyss: what a task did in other apps, and the decisions people made on it.
+const OUTSIDE = new Set(["tool", "agent", "workflow", "knowledge", "workspace", "person"]);
+const SYSTEM_WORD: Record<string, string> = {
+  tool: "tool",
+  agent: "agent",
+  workflow: "outside workflow",
+  knowledge: "knowledge",
+  workspace: "sub-task",
+  person: "review",
+};
+const fullDate = (iso: string | null) =>
+  iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "—";
+
+/**
+ * An open task, docked beside the list on wide screens and in a drawer on narrow ones:
+ * a header with the step rail, four tabs (steps, files, actions, context), and the cost
+ * of the task with its limit at the foot.
+ */
+export function TaskPanel({ taskId, onClose }: { taskId: string; onClose: () => void }) {
   const qc = useQueryClient();
   const { ws } = useWorkspace();
   const canDecide = useWorkspaceCan(ws.data, "approval:decide");
   const canRun = useWorkspaceCan(ws.data, "task:run");
-  const task = useQuery({
-    queryKey: ["task", taskId],
-    queryFn: () => api.task(taskId),
-  });
+  const [tab, setTab] = useKept<PaneTab>("task:pane:tab", "steps");
+  const task = useQuery({ queryKey: ["task", taskId], queryFn: () => api.task(taskId) });
   const inbox = useQuery({ queryKey: ["inbox"], queryFn: api.inbox });
+  const live = !!task.data && ["queued", "running", "waiting"].includes(task.data.status);
+  const trace = useQuery({
+    queryKey: ["trace", taskId],
+    queryFn: () => api.trace(taskId),
+    enabled: !!task.data,
+    refetchInterval: live ? 4000 : false,
+  });
   useTopics([topics.run(taskId)]);
+  // A task that waits on you opens where you answer it, whichever tab was last open.
+  const waitsOnYou = !!task.data?.steps.some((s) => s.status === "waiting" && (s.kind === "approval" || s.question || s.permission));
+  useEffect(() => {
+    if (waitsOnYou) setTab("steps");
+    // Only when the task opens or starts waiting, so switching tabs afterwards stays free.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [waitsOnYou]);
   const navigate = useNavigate();
   const cancel = useMutation({
     mutationFn: () => api.cancelTask(taskId),
     onSuccess: (run) => qc.setQueryData(["task", run.id], run),
   });
   const again = useMutation({
-    mutationFn: (r: RunDetailDto) =>
-      api.startTask(r.workspaceId, r.taskTypeId, r.brief),
+    mutationFn: (r: RunDetailDto) => api.startTask(r.workspaceId, r.taskTypeId, r.brief),
     onSuccess: (r) => {
       qc.setQueryData(["task", r.id], r);
       void qc.invalidateQueries({ queryKey: ["tasks", r.workspaceId] });
@@ -187,154 +219,203 @@ export function TaskPanel({ taskId }: { taskId: string }) {
     },
   });
 
+  const close = (
+    <CloseButton onClick={onClose} label="Close task" />
+  );
   if (task.isLoading)
     return (
-      <p className="flex items-center gap-2 text-muted">
-        <Loader size={14} />
-        Loading…
-      </p>
+      <div className="flex flex-col gap-4 p-5">
+        <div className="flex justify-end">{close}</div>
+        <p className="m-0 flex items-center gap-2 text-muted">
+          <Loader size={14} />
+          Loading…
+        </p>
+      </div>
     );
   if (task.error || !task.data)
-    return <ErrorNote error={task.error ?? new Error("Task not found.")} />;
+    return (
+      <div className="flex flex-col gap-4 p-5">
+        <div className="flex justify-end">{close}</div>
+        <ErrorNote error={task.error ?? new Error("Task not found.")} />
+      </div>
+    );
   const run = task.data;
-  const approvalId =
-    inbox.data?.find(
-      (i) => i.runId === run.id && i.kind === "approval" && !i.resolved,
-    )?.approvalId ?? null;
-  const waitingStep = run.steps.find(
-    (s) => s.status === "waiting" && s.kind === "approval",
-  );
-  const asking = run.steps.filter((s) => s.status === "waiting" && s.question);
-  const active = ["queued", "running", "waiting"].includes(run.status);
   // Show the live attempt of each step; revised ones collapse behind it.
   const latest = new Map<string, StepDto>();
-  for (const s of run.steps)
-    if (s.status !== "superseded") latest.set(s.key, s);
-  const revised = run.steps.filter((s) => s.status === "superseded").length;
+  for (const s of run.steps) if (s.status !== "superseded") latest.set(s.key, s);
+  const steps = [...latest.values()];
+  const files = filesOf(run, steps);
+  const actions = (trace.data?.spans ?? []).filter((s) => s.type === "step" && OUTSIDE.has(s.system) && !s.hidden);
+  const tabs: { id: PaneTab; label: string; count?: number; dot?: boolean }[] = [
+    { id: "steps", label: "Steps", count: steps.length, dot: waitsOnYou },
+    { id: "files", label: "Files", count: files.length },
+    { id: "actions", label: "Actions", count: trace.data ? actions.length : undefined },
+    { id: "context", label: "Context" },
+  ];
+  const onTabKey = (e: React.KeyboardEvent) => {
+    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+    const i = tabs.findIndex((t) => t.id === tab);
+    const next = tabs[(i + (e.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length]!;
+    setTab(next.id);
+    document.getElementById(`pane-tab-${next.id}`)?.focus();
+  };
 
   return (
-    <div className="flex h-full flex-col gap-4">
-      <div className="flex items-start gap-2.5">
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <span className="text-xs text-muted">
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="flex flex-col gap-3 px-5 pt-4 pb-3">
+        <div className="flex items-center gap-2">
+          <span className="min-w-0 flex-1 truncate text-xs text-muted">
             {run.taskTypeName} · started {clock(run.createdAt)}
-            {run.startedBy
-              ? run.startedBy.kind === "channel" ? ` from the channel “${run.startedBy.name}”` : ` by the ${run.startedBy.kind === "webhook" ? "webhook" : run.startedBy.kind === "event" ? "trigger" : "schedule"} “${run.startedBy.name}”`
-              : ""}
-            {run.parent ? (
-              <>
-                {" "}
-                by a step of{" "}
-                <Link
-                  to={`/workspaces/${run.parent.workspaceId}/tasks/${run.parent.id}`}
-                  className="text-accent-ink"
-                >
-                  {run.parent.title}
-                </Link>
-              </>
-            ) : null}
           </span>
-          <h2 className="m-0 text-lg leading-7 font-medium">{run.title}</h2>
+          <Link
+            to={`/workspaces/${run.workspaceId}/tasks/${run.id}/trace`}
+            className="flex h-8 items-center rounded-lg px-2 text-[13px] text-accent-ink no-underline transition-colors hover:bg-raised hover:text-ink"
+          >
+            Open trace
+          </Link>
+          {close}
         </div>
-        <StatusPill status={run.status} />
+        <div className="flex items-start gap-2.5">
+          <h2 className="m-0 line-clamp-3 min-w-0 flex-1 text-lg leading-7 font-medium" title={run.title}>{run.title}</h2>
+          <StatusPill status={run.status} />
+        </div>
+        <StepRail
+          segs={railOf({
+            status: run.status,
+            stepsDone: steps.filter((x) => x.status === "succeeded" || x.status === "skipped" || x.status === "not_taken").length,
+            stepsTotal: Math.max(1, steps.length),
+          })}
+          max={24}
+        />
       </div>
-      <StepRail
-        segs={railOf({
-          status: run.status,
-          stepsDone: [...latest.values()].filter(
-            (x) =>
-              x.status === "succeeded" ||
-              x.status === "skipped" ||
-              x.status === "not_taken",
-          ).length,
-          stepsTotal: Math.max(1, latest.size),
-        })}
-        max={24}
-      />
 
-      {run.error && run.status === "failed" ? (
-        <ErrorNote error={new Error(run.error)} />
-      ) : null}
+      <div role="tablist" aria-label="Task details" onKeyDown={onTabKey} className="no-scrollbar flex shrink-0 gap-5 overflow-x-auto border-b border-line px-5">
+        {tabs.map((t) => {
+          const on = t.id === tab;
+          return (
+            <button
+              key={t.id}
+              id={`pane-tab-${t.id}`}
+              type="button"
+              role="tab"
+              aria-selected={on}
+              aria-controls="pane-body"
+              tabIndex={on ? 0 : -1}
+              onClick={() => setTab(t.id)}
+              className={cx(
+                "-mb-px flex items-center gap-1.5 border-b-2 pt-1 pb-2.5 text-[13px] whitespace-nowrap transition-colors hover:text-ink",
+                on ? "border-chart text-ink" : "border-transparent text-ink-2",
+              )}
+            >
+              {t.label}
+              {t.count !== undefined && t.count > 0 ? <span className="font-mono text-xs text-muted">{t.count}</span> : null}
+              {t.dot ? <span className="h-1.5 w-1.5 rounded-full bg-warn-strong" aria-label="needs you" /> : null}
+            </button>
+          );
+        })}
+      </div>
+
+      <div id="pane-body" role="tabpanel" aria-labelledby={`pane-tab-${tab}`} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4">
+        {tab === "steps" ? (
+          <StepsTab run={run} steps={steps} inboxApproval={run.steps.find((s) => s.approval)?.approval?.approvalId ?? inbox.data?.find((i) => i.runId === run.id && i.kind === "approval" && !i.resolved)?.approvalId ?? null} canDecide={canDecide} canRun={canRun} again={again} />
+        ) : tab === "files" ? (
+          <FilesTab files={files} />
+        ) : tab === "actions" ? (
+          <ActionsTab loading={trace.isLoading} error={trace.error} spans={actions} />
+        ) : (
+          <ContextTab run={run} steps={steps} spans={trace.data?.spans ?? []} traceId={trace.data?.traceId ?? null} />
+        )}
+      </div>
+
+      <div className="flex shrink-0 flex-col gap-2 border-t border-line px-5 py-3 text-[13px] text-ink-2">
+        <div className="flex items-center gap-3">
+          <span className="flex-1">Cost of this task</span>
+          <span className="font-mono text-xs">
+            <span className="text-ink">{money(run.costUsd)}</span> of {money(run.budgetUsd)} limit
+          </span>
+          {live && canRun ? (
+            <Button variant="danger" size="sm" disabled={cancel.isPending} onClick={() => cancel.mutate()}>
+              Cancel task
+            </Button>
+          ) : null}
+        </div>
+        <Meter used={run.costUsd} of={run.budgetUsd} />
+      </div>
+    </div>
+  );
+}
+
+type Labelled = FileDto & { from: string };
+/** Every file the task made: the result's first, then each step's, newest step first, each once. */
+function filesOf(run: RunDetailDto, steps: StepDto[]): Labelled[] {
+  const seen = new Set<string>();
+  const out: Labelled[] = [];
+  const add = (fs: FileDto[] | undefined, from: string) => {
+    for (const f of fs ?? []) if (!seen.has(f.id)) (seen.add(f.id), out.push({ ...f, from }));
+  };
+  add(run.files, "Result");
+  for (const s of [...steps].reverse()) add(s.files, stepLabel(s.key));
+  return out;
+}
+
+function StepsTab({
+  run,
+  steps,
+  inboxApproval,
+  canDecide,
+  canRun,
+  again,
+}: {
+  run: RunDetailDto;
+  steps: StepDto[];
+  inboxApproval: string | null;
+  canDecide: boolean;
+  canRun: boolean;
+  again: { isPending: boolean; error: Error | null; mutate: (r: RunDetailDto) => void };
+}) {
+  const waitingStep = run.steps.find((s) => s.status === "waiting" && s.kind === "approval");
+  const asking = run.steps.filter((s) => s.status === "waiting" && s.question);
+  const revised = run.steps.filter((s) => s.status === "superseded").length;
+  return (
+    <div className="flex flex-col gap-4">
+      {run.error && run.status === "failed" ? <ErrorNote error={new Error(run.error)} /> : null}
       {(run.status === "failed" || run.status === "cancelled") && canRun ? (
         <div className="flex items-center gap-3">
           <span className="flex-1 text-[13px] text-ink-2">
-            Steps that finished keep their results in the trace. A new run
-            starts from the first step
+            Steps that finished keep their results in the trace. A new run starts from the first step
           </span>
-          <Button
-            variant="primary"
-            size="sm"
-            disabled={again.isPending}
-            onClick={() => again.mutate(run)}
-          >
+          <Button variant="primary" size="sm" disabled={again.isPending} onClick={() => again.mutate(run)}>
             {again.isPending ? "Starting…" : "Run again"}
           </Button>
         </div>
       ) : null}
       <ErrorNote error={again.error} />
 
-      {waitingStep && approvalId ? (
+      {waitingStep && inboxApproval ? (
         <div className="flex flex-col gap-3 rounded-xl border border-line bg-raised p-4">
-          <span className="flex items-center gap-2 text-[13px] text-warn-ink">
-            Ready for your review
-          </span>
+          <span className="flex items-center gap-2 text-[13px] text-warn-ink">Ready for your review</span>
           {/* What there is to review: the files the steps made so far, newest first. */}
-          <Files files={[...latest.values()].reverse().flatMap((s) => s.files ?? [])} />
-          {waitingStep.output ? (
-            <Prose
-              text={waitingStep.output}
-              className="rounded-lg border border-line-soft bg-surface p-3"
-            />
-          ) : null}
-          <ApprovalPanel
-            approvalId={approvalId}
-            runId={run.id}
-            canDecide={canDecide}
-          />
+          <Files files={[...steps].reverse().flatMap((s) => s.files ?? [])} compact />
+          {waitingStep.output ? <Prose text={waitingStep.output} className="rounded-lg border border-line-soft bg-surface p-3" /> : null}
+          <ApprovalPanel approvalId={inboxApproval} runId={run.id} canDecide={canDecide} />
         </div>
       ) : null}
 
       {run.steps
         .filter((s) => s.permission)
         .map((s) => (
-          <div
-            key={s.id}
-            className="flex flex-col gap-3 rounded-xl border border-line bg-raised p-4"
-          >
-            <span className="flex items-center gap-2 text-[13px] text-warn-ink">
-              {stepLabel(s.key)} needs your permission
-            </span>
-            {s.output ? (
-              <Prose
-                text={s.output}
-                className="rounded-lg border border-line-soft bg-surface p-3"
-              />
-            ) : null}
-            <ApprovalPanel
-              approvalId={s.permission!.approvalId}
-              runId={run.id}
-              canDecide={canDecide}
-              mode="permission"
-            />
+          <div key={s.id} className="flex flex-col gap-3 rounded-xl border border-line bg-raised p-4">
+            <span className="flex items-center gap-2 text-[13px] text-warn-ink">{stepLabel(s.key)} needs your permission</span>
+            {s.output ? <Prose text={s.output} className="rounded-lg border border-line-soft bg-surface p-3" /> : null}
+            <ApprovalPanel approvalId={s.permission!.approvalId} runId={run.id} canDecide={canDecide} mode="permission" />
           </div>
         ))}
 
       {asking.map((s) => (
-        <div
-          key={s.id}
-          className="flex flex-col gap-3 rounded-xl border border-line bg-raised p-4"
-        >
-          <span className="flex items-center gap-2 text-[13px] text-warn-ink">
-            {s.nodeLabel?.split(" · ")[0] ?? stepLabel(s.key)} asks
-          </span>
-          <div className="output-text rounded-lg border border-line-soft bg-surface p-3">
-            {s.question!.prompt}
-          </div>
-          <QuestionPanel
-            approvalId={s.question!.approvalId}
-            runId={run.id}
-            canAnswer={canDecide}
-          />
+        <div key={s.id} className="flex flex-col gap-3 rounded-xl border border-line bg-raised p-4">
+          <span className="flex items-center gap-2 text-[13px] text-warn-ink">{s.nodeLabel?.split(" · ")[0] ?? stepLabel(s.key)} asks</span>
+          <div className="output-text rounded-lg border border-line-soft bg-surface p-3">{s.question!.prompt}</div>
+          <QuestionPanel approvalId={s.question!.approvalId} runId={run.id} canAnswer={canDecide} />
         </div>
       ))}
 
@@ -345,90 +426,249 @@ export function TaskPanel({ taskId }: { taskId: string }) {
             <button
               type="button"
               className="text-[13px] text-accent-ink transition-colors hover:text-ink"
-              onClick={() =>
-                void navigator.clipboard.writeText(run.output ?? "")
-              }
+              onClick={() => void navigator.clipboard.writeText(run.output ?? "")}
             >
               Copy
             </button>
           </div>
-          <Files files={run.files} />
-          <Prose
-            text={run.output}
-            className="rounded-lg border border-line bg-surface p-3"
-          />
+          <Prose text={run.output} className="rounded-lg border border-line bg-surface p-3" />
         </div>
       ) : null}
 
-      <div className="mt-1 flex items-center justify-between">
+      <div className="flex flex-col gap-1">
         <h3 className="m-0 text-sm font-medium">Steps</h3>
-        {/* The whole tree, sub-tasks and outside systems included, on one timeline. */}
-        <Link
-          to={`/workspaces/${run.workspaceId}/tasks/${run.id}/trace`}
-          className="text-[13px] text-accent-ink no-underline transition-colors hover:text-ink"
-        >
-          Open trace
-        </Link>
-      </div>
-      <ol className="m-0 flex list-none flex-col gap-0.5 p-0">
-        {[...latest.values()].map((s) => (
-          <StepRow key={s.id} run={run} step={s} />
-        ))}
-        {run.steps.length === 0 ? (
-          <li className="py-2 text-[13px] text-muted">Starting…</li>
+        <ol className="m-0 flex list-none flex-col gap-0.5 p-0">
+          {steps.map((s) => (
+            <StepRow key={s.id} run={run} step={s} />
+          ))}
+          {run.steps.length === 0 ? <li className="py-2 text-[13px] text-muted">Starting…</li> : null}
+        </ol>
+        {revised > 0 ? (
+          <p className="m-0 text-xs text-muted">
+            {revised} earlier version{revised === 1 ? "" : "s"} replaced, by a loop round or your feedback
+          </p>
         ) : null}
-      </ol>
-      {revised > 0 ? (
-        <p className="m-0 text-xs text-muted">
-          {revised} earlier version{revised === 1 ? "" : "s"} replaced, by a
-          loop round or your feedback.
-        </p>
-      ) : null}
+      </div>
+    </div>
+  );
+}
 
-      {Object.keys(run.brief).length ? (
-        <details className="group rounded-lg border border-line-soft">
-          <summary className="flex h-9 cursor-pointer list-none items-center gap-2 px-3 text-[13px] text-ink-2 transition-colors hover:text-ink">
-            <span className="flex transition-transform group-open:rotate-90">
-              <ChevronIcon />
+function FilesTab({ files }: { files: Labelled[] }) {
+  if (!files.length)
+    return (
+      <p className="m-0 text-[13px] text-muted">
+        No files yet. Pictures, documents and recordings the steps make show here, and so do the files of the result
+      </p>
+    );
+  const groups = new Map<string, Labelled[]>();
+  for (const f of files) groups.set(f.from, [...(groups.get(f.from) ?? []), f]);
+  return (
+    <div className="flex flex-col gap-5">
+      {[...groups].map(([from, fs]) => (
+        <section key={from} className="flex flex-col gap-2">
+          <h3 className="m-0 flex items-baseline gap-2 text-[13px] font-medium text-ink">
+            {from}
+            <span className="font-mono text-xs font-normal text-muted">{fs.length}</span>
+          </h3>
+          <Files files={fs} compact />
+        </section>
+      ))}
+    </div>
+  );
+}
+
+function ActionsTab({ loading, error, spans }: { loading: boolean; error: Error | null; spans: TraceSpanDto[] }) {
+  if (loading)
+    return (
+      <p className="m-0 flex items-center gap-2 text-[13px] text-muted">
+        <Loader size={14} />
+        Loading…
+      </p>
+    );
+  if (error) return <ErrorNote error={error} />;
+  if (!spans.length)
+    return (
+      <p className="m-0 text-[13px] text-muted">
+        Nothing outside Ubyss yet. Tools, agents and apps this task calls, the sub-tasks it starts and the reviews people give show here
+      </p>
+    );
+  return (
+    <ol className="m-0 flex list-none flex-col p-0">
+      {spans.map((s, i) => (
+        <li key={s.id} className={cx("flex flex-col gap-1 py-2.5", i > 0 && "border-t border-line-soft")}>
+          <div className="flex items-center gap-3">
+            <StatusPill status={s.status} iconOnly />
+            <span className="min-w-0 flex-1 truncate text-[13px] text-ink">{s.name}</span>
+            <span className="font-mono text-xs text-muted" title={fullDate(s.startedAt)}>
+              {clock(s.startedAt)}
             </span>
-            <span className="flex-1">Brief</span>
-            <span className="font-mono text-xs text-muted">
-              {Object.keys(run.brief).length}
+          </div>
+          <div className="ml-7 flex flex-wrap gap-x-2 text-xs text-muted">
+            <span>{SYSTEM_WORD[s.system] ?? s.system}</span>
+            {s.node?.connectionName ? <span>· {s.node.connectionName}</span> : null}
+            {s.depth > 0 ? <span>· in {s.workspaceName}</span> : null}
+            {s.decision?.decision ? (
+              <span>
+                · {s.decision.decision}
+                {s.decision.by ? ` by ${s.decision.by}` : ""}
+              </span>
+            ) : null}
+            {s.selfCostUsd > 0 ? <span className="font-mono">· {money(s.selfCostUsd)}</span> : null}
+          </div>
+          {s.externalId ? (
+            <span className="ml-7 truncate font-mono text-xs text-muted" title={s.externalId}>
+              {s.externalId}
             </span>
-          </summary>
-          <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 px-3 pb-3 text-[13px]">
-            {Object.entries(run.brief).map(([k, v]) => (
+          ) : null}
+          {s.decision?.note ? <p className="m-0 ml-7 text-xs text-ink-2">{s.decision.note}</p> : null}
+          {s.error ? (
+            <div className="ml-7">
+              <PlainErrorText raw={s.error} compact />
+            </div>
+          ) : null}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function Row({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="contents">
+      <dt className="text-muted">{label}</dt>
+      <dd className="m-0 min-w-0 text-ink-2">{children}</dd>
+    </div>
+  );
+}
+
+function ContextTab({ run, steps, spans, traceId }: { run: RunDetailDto; steps: StepDto[]; spans: TraceSpanDto[]; traceId: string | null }) {
+  // The models the task used, added up per connection.
+  const models = new Map<string, { name: string; calls: number; tin: number; tout: number; cost: number }>();
+  for (const s of spans) {
+    if (s.type !== "step" || s.system !== "model" || s.hidden) continue;
+    const name = s.node?.connectionName ?? s.node?.label ?? "Model";
+    const m = models.get(name) ?? { name, calls: 0, tin: 0, tout: 0, cost: 0 };
+    m.calls += 1;
+    m.tin += s.inputTokens;
+    m.tout += s.outputTokens;
+    m.cost += s.selfCostUsd;
+    models.set(name, m);
+  }
+  const children = steps.flatMap((s) => s.children ?? []);
+  const tin = steps.reduce((a, s) => a + s.inputTokens, 0);
+  const tout = steps.reduce((a, s) => a + s.outputTokens, 0);
+  const brief = Object.entries(run.brief);
+  const startedBy = run.startedBy
+    ? run.startedBy.kind === "channel"
+      ? `The channel “${run.startedBy.name}”`
+      : `The ${run.startedBy.kind === "webhook" ? "webhook" : run.startedBy.kind === "event" ? "trigger" : "schedule"} “${run.startedBy.name}”`
+    : run.parent
+      ? null
+      : "A person";
+  return (
+    <div className="flex flex-col gap-6 text-[13px]">
+      <section className="flex flex-col gap-2">
+        <h3 className="m-0 text-sm font-medium">About</h3>
+        <dl className="m-0 grid grid-cols-[112px_minmax(0,1fr)] gap-x-3 gap-y-1.5">
+          <Row label="Workflow">
+            <Link to={`/workspaces/${run.workspaceId}/workflows/${run.taskTypeId}`} className="text-accent-ink">
+              {run.taskTypeName}
+            </Link>
+          </Row>
+          {startedBy ? <Row label="Started by">{startedBy}</Row> : null}
+          {run.parent ? (
+            <Row label="Part of">
+              <Link to={`/workspaces/${run.parent.workspaceId}/tasks/${run.parent.id}`} className="text-accent-ink">
+                {run.parent.title}
+              </Link>
+              <span className="text-muted"> · {stepLabel(run.parent.stepKey)}</span>
+            </Row>
+          ) : null}
+          <Row label="Started">{fullDate(run.createdAt)}</Row>
+          <Row label="Finished">{run.finishedAt ? fullDate(run.finishedAt) : "Not yet"}</Row>
+          {traceId ? (
+            <Row label="Trace id">
+              <span className="block truncate font-mono text-xs" title={traceId}>
+                {traceId}
+              </span>
+            </Row>
+          ) : null}
+        </dl>
+      </section>
+
+      <section className="flex flex-col gap-2">
+        <h3 className="m-0 flex items-baseline gap-2 text-sm font-medium">
+          Brief
+          <span className="font-mono text-xs font-normal text-muted">{brief.length}</span>
+        </h3>
+        {brief.length ? (
+          <dl className="m-0 grid grid-cols-[112px_minmax(0,1fr)] gap-x-3 gap-y-1.5">
+            {brief.map(([k, v]) => (
               <div key={k} className="contents">
                 <dt className="text-muted capitalize">{k}</dt>
                 <dd className="m-0 whitespace-pre-wrap text-ink-2">{v}</dd>
               </div>
             ))}
           </dl>
-        </details>
-      ) : null}
+        ) : (
+          <p className="m-0 text-muted">This task started without a brief</p>
+        )}
+      </section>
 
-      <div className="mt-auto flex flex-col gap-2 border-t border-line-soft pt-4 text-[13px] text-ink-2">
-        <div className="flex items-baseline justify-between">
-          <span>Cost of this task</span>
-          <span className="font-mono text-xs">
-            <span className="text-ink">{money(run.costUsd)}</span> of{" "}
-            {money(run.budgetUsd)} limit
-          </span>
-        </div>
-        <Meter used={run.costUsd} of={run.budgetUsd} />
-        {active && canRun ? (
-          <div className="flex justify-end pt-1">
-            <Button
-              variant="danger"
-              size="sm"
-              disabled={cancel.isPending}
-              onClick={() => cancel.mutate()}
-            >
-              Cancel task
-            </Button>
-          </div>
-        ) : null}
-      </div>
+      <section className="flex flex-col gap-2">
+        <h3 className="m-0 text-sm font-medium">Models</h3>
+        {models.size ? (
+          <table className="w-full border-collapse text-left">
+            <thead>
+              <tr className="text-xs text-muted">
+                <th className="pb-1.5 font-normal">Connection</th>
+                <th className="pb-1.5 text-right font-normal">Calls</th>
+                <th className="pb-1.5 text-right font-normal">Tokens in / out</th>
+                <th className="pb-1.5 text-right font-normal">Cost</th>
+              </tr>
+            </thead>
+            <tbody className="font-mono text-xs text-ink-2 tabular-nums">
+              {[...models.values()].map((m) => (
+                <tr key={m.name} className="border-t border-line-soft">
+                  <td className="truncate py-1.5 pr-2 font-sans text-[13px] text-ink">{m.name}</td>
+                  <td className="py-1.5 text-right">{m.calls}</td>
+                  <td className="py-1.5 text-right">
+                    {m.tin.toLocaleString()} / {m.tout.toLocaleString()}
+                  </td>
+                  <td className="py-1.5 text-right">{money(m.cost)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          <p className="m-0 text-muted">No model calls yet</p>
+        )}
+        <p className="m-0 text-xs text-muted">
+          <span className="font-mono">{tin.toLocaleString()}</span> tokens in and <span className="font-mono">{tout.toLocaleString()}</span> out across
+          all steps of this task
+        </p>
+      </section>
+
+      {children.length ? (
+        <section className="flex flex-col gap-2">
+          <h3 className="m-0 flex items-baseline gap-2 text-sm font-medium">
+            Sub-tasks
+            <span className="font-mono text-xs font-normal text-muted">{children.length}</span>
+          </h3>
+          <ul className="m-0 flex list-none flex-col gap-1 p-0">
+            {children.map((c) => (
+              <li key={c.id} className="flex items-center gap-2">
+                <StatusPill status={c.status} iconOnly />
+                <Link to={`/workspaces/${c.workspaceId}/tasks/${c.id}`} className="min-w-0 flex-1 truncate">
+                  {c.title}
+                </Link>
+                <span className="text-xs text-muted">{c.workspaceName}</span>
+                <span className="font-mono text-xs text-muted">{money(c.costUsd)}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
     </div>
   );
 }

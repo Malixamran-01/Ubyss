@@ -1,6 +1,6 @@
-import { NodeCallError, type KnowledgeSearchRequest, type WorkflowDefinition } from "@conclave/contract";
-import { cmpInstance, defineModule, httpClient, serveHttp } from "@conclave/module-sdk";
-import { testCallContext } from "@conclave/module-sdk/conformance";
+import { NodeCallError, type KnowledgeSearchRequest, type WorkflowDefinition } from "@ubyss/contract";
+import { cmpInstance, defineModule, httpClient, serveHttp } from "@ubyss/module-sdk";
+import { testCallContext } from "@ubyss/module-sdk/conformance";
 import { afterEach, describe, expect, it } from "vitest";
 import { formatPassages } from "./orchestrator";
 import { harness, type Harness } from "./test-helpers";
@@ -45,10 +45,10 @@ afterEach(async () => {
 /** A workspace whose workflow looks something up, then answers with what it found. */
 async function setup(mod = handbook(), node: string | null = "policies", limit = 2) {
   h = await harness({ modules: [mod] });
-  const conn = await h.conclave.connections.create(h.actor, { moduleId: "test/handbook", name: "Handbook", values: {} });
-  const ws = await h.conclave.workspaces.create(h.actor, { blank: true, name: "Help desk", defaultNode: { connectionId: h.connectionId, model: "mock-small" } });
-  await h.conclave.workspaces.createRole(h.actor, ws.id, { key: "library", name: "Library", port: "knowledge@1" });
-  if (node) await h.conclave.workspaces.assignRole(h.actor, ws.id, "library", { connectionId: conn.id, model: node });
+  const conn = await h.ubyss.connections.create(h.actor, { moduleId: "test/handbook", name: "Handbook", values: {} });
+  const ws = await h.ubyss.workspaces.create(h.actor, { blank: true, name: "Help desk", defaultNode: { connectionId: h.connectionId, model: "mock-small" } });
+  await h.ubyss.workspaces.createRole(h.actor, ws.id, { key: "library", name: "Library", port: "knowledge@1" });
+  if (node) await h.ubyss.workspaces.assignRole(h.actor, ws.id, "library", { connectionId: conn.id, model: node });
   const workflow = {
     version: 1,
     steps: [
@@ -56,7 +56,7 @@ async function setup(mod = handbook(), node: string | null = "policies", limit =
       { kind: "role", key: "answer", role: "assistant", prompt: "Answer from these passages and cite them by number:\n{{steps.find.output}}\n\nQuestion: {{input.request}}", needs: ["find"] },
     ],
   } as unknown as WorkflowDefinition;
-  const saved = await h.conclave.workspaces.saveTaskType(h.actor, ws.id, "custom", {
+  const saved = await h.ubyss.workspaces.saveTaskType(h.actor, ws.id, "custom", {
     key: "custom",
     name: "Custom",
     inputFields: [{ key: "request", label: "Request", type: "text", required: true }],
@@ -64,9 +64,9 @@ async function setup(mod = handbook(), node: string | null = "policies", limit =
   });
   const taskTypeId = saved.taskTypes.find((t) => t.key === "custom")!.id;
   const run = async (request: string) => {
-    const { id } = await h!.conclave.orchestrator.start(h!.actor, { workspaceId: ws.id, taskTypeId, brief: { request } });
+    const { id } = await h!.ubyss.orchestrator.start(h!.actor, { workspaceId: ws.id, taskTypeId, brief: { request } });
     await h!.settle();
-    return h!.conclave.orchestrator.get(h!.actor, id);
+    return h!.ubyss.orchestrator.get(h!.actor, id);
   };
   return { conn, ws, run };
 }
@@ -82,22 +82,22 @@ describe("Look up steps (Knowledge port)", () => {
     expect(find).toMatchObject({ status: "succeeded", nodeLabel: "Library · Handbook · policies", costSource: "estimated" });
     expect(find.costUsd).toBeCloseTo(0.001, 9);
     expect(find.output).toBe("[1] Refund policy (policies/refunds.md)\nRefunds are paid within 14 days.\n\n[2] Billing FAQ\nDuplicate charges are refunded in full.");
-    const [answer] = await h!.conclave.db.query<{ input: { prompt: string } }>(`select input from run_steps where step_key = 'answer'`);
+    const [answer] = await h!.ubyss.db.query<{ input: { prompt: string } }>(`select input from run_steps where step_key = 'answer'`);
     expect(answer!.input.prompt).toContain("[2] Billing FAQ\nDuplicate charges are refunded in full.");
 
     // It is a call like any other: in the ledger, the trace and the connection's sources.
-    const ledger = await h!.conclave.db.query<{ model: string; cost_source: string }>(`select model, cost_source from usage_ledger order by at`);
+    const ledger = await h!.ubyss.db.query<{ model: string; cost_source: string }>(`select model, cost_source from usage_ledger order by at`);
     expect(ledger.map((l) => [l.model, l.cost_source])).toEqual([
       ["policies", "estimated"],
       ["mock-small", "metered"],
     ]);
-    const trace = await h!.conclave.insights.trace(h!.actor, done.id);
+    const trace = await h!.ubyss.insights.trace(h!.actor, done.id);
     const span = trace.spans.find((s) => s.kind === "lookup")!;
     expect(span).toMatchObject({ system: "knowledge", policy: { allowed: true } });
     expect(span.traceparent).toContain(trace.traceId);
     expect(trace.systems.map((s) => s.system).sort()).toEqual(["knowledge", "model"]);
-    expect(await h!.conclave.connections.sources(h!.actor, conn.id)).toEqual([{ id: "policies", name: "Policies" }, { id: "faq", name: "FAQ" }]);
-    expect((await h!.conclave.connections.test(h!.actor, conn.id)).capabilities.sources).toEqual([{ id: "policies", name: "Policies" }, { id: "faq" }]);
+    expect(await h!.ubyss.connections.sources(h!.actor, conn.id)).toEqual([{ id: "policies", name: "Policies" }, { id: "faq", name: "FAQ" }]);
+    expect((await h!.ubyss.connections.test(h!.actor, conn.id)).capabilities.sources).toEqual([{ id: "policies", name: "Policies" }, { id: "faq" }]);
   });
 
   it("searches every source when the role is filled with all of them, and believes a reported cost", async () => {
@@ -125,7 +125,7 @@ describe("Look up steps (Knowledge port)", () => {
 
   it("obeys the rules: a workspace that never uses the connection is refused before any call", async () => {
     const { conn, ws, run } = await setup();
-    await h!.conclave.policies.set(h!.actor, { workspaceId: ws.id, connectionId: conn.id, effect: "deny" });
+    await h!.ubyss.policies.set(h!.actor, { workspaceId: ws.id, connectionId: conn.id, effect: "deny" });
     await expect(run("refunds")).rejects.toThrow(/never lets tasks use the node of Library/);
     expect(asked).toEqual([]);
   });
@@ -134,7 +134,7 @@ describe("Look up steps (Knowledge port)", () => {
     const { ws } = await setup();
     const wrong = { version: 1, steps: [{ kind: "lookup", key: "find", role: "assistant", query: "{{input.request}}" }] } as unknown as WorkflowDefinition;
     await expect(
-      h!.conclave.workspaces.saveTaskType(h!.actor, ws.id, "custom", { key: "custom", name: "Custom", inputFields: [{ key: "request", label: "Request", type: "text", required: true }], workflow: wrong }),
+      h!.ubyss.workspaces.saveTaskType(h!.actor, ws.id, "custom", { key: "custom", name: "Custom", inputFields: [{ key: "request", label: "Request", type: "text", required: true }], workflow: wrong }),
     ).rejects.toThrow(/a knowledge source step, but Assistant is filled by a model/);
   });
 

@@ -2,23 +2,23 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
-import { createConclave, SecretVault, type Conclave, type Principal } from "@conclave/core";
-import { createTestDb } from "@conclave/db";
-import mockModel from "@conclave/module-mock-model";
+import { createUbyss, SecretVault, type Ubyss, type Principal } from "@ubyss/core";
+import { createTestDb } from "@ubyss/db";
+import mockModel from "@ubyss/module-mock-model";
 import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "./app";
 import { BridgeHub } from "./bridge";
 
 /**
- * The Conclave plugin's MCP server (plugins/conclave/mcp), driven over stdio
+ * The Ubyss plugin's MCP server (plugins/ubyss/mcp), driven over stdio
  * the way Claude Code or Codex would, against a real server: it builds a
  * workflow, runs a task to its approval, and is refused what its token may not do.
  */
-const script = fileURLToPath(new URL("../../../plugins/conclave/mcp/conclave-mcp.mjs", import.meta.url));
-const example = fileURLToPath(new URL("../../../plugins/conclave/skills/conclave/examples/research-review.json", import.meta.url));
+const script = fileURLToPath(new URL("../../../plugins/ubyss/mcp/ubyss-mcp.mjs", import.meta.url));
+const example = fileURLToPath(new URL("../../../plugins/ubyss/skills/ubyss/examples/research-review.json", import.meta.url));
 
-let conclave: Conclave;
+let ubyss: Ubyss;
 let app: FastifyInstance;
 let base = "";
 let owner: Principal;
@@ -29,7 +29,7 @@ class Client {
   private next = 1;
   private readonly waiting = new Map<number, (msg: { result?: unknown; error?: { message: string } }) => void>();
   constructor(token: string) {
-    this.proc = spawn(process.execPath, [script], { env: { ...process.env, CONCLAVE_URL: "", CONCLAVE_TOKEN: "", CONCLAVE_PLUGIN_URL: base, CONCLAVE_PLUGIN_TOKEN: token } });
+    this.proc = spawn(process.execPath, [script], { env: { ...process.env, UBYSS_URL: "", UBYSS_TOKEN: "", UBYSS_PLUGIN_URL: base, UBYSS_PLUGIN_TOKEN: token } });
     createInterface({ input: this.proc.stdout }).on("line", (line) => {
       const msg = JSON.parse(line) as { id: number; result?: unknown; error?: { message: string } };
       this.waiting.get(msg.id)?.(msg);
@@ -53,14 +53,14 @@ class Client {
 }
 
 beforeAll(async () => {
-  conclave = await createConclave({ db: await createTestDb(), modules: [mockModel], masterKey: SecretVault.generateMasterKey() });
-  const actor = await conclave.bootstrapOwner();
+  ubyss = await createUbyss({ db: await createTestDb(), modules: [mockModel], masterKey: SecretVault.generateMasterKey() });
+  const actor = await ubyss.bootstrapOwner();
   owner = { ...actor, role: "owner", scopes: null, via: "session" };
-  app = await buildApp({ conclave, bridge: new BridgeHub() });
+  app = await buildApp({ ubyss, bridge: new BridgeHub() });
   await app.listen({ host: "127.0.0.1", port: 0 });
   const addr = app.server.address();
   base = `http://127.0.0.1:${typeof addr === "object" && addr ? addr.port : 0}`;
-  worker = conclave.startBackground({ pollMs: 20, healthCheckMs: 0 });
+  worker = ubyss.startBackground({ pollMs: 20, healthCheckMs: 0 });
 });
 
 afterAll(async () => {
@@ -68,9 +68,9 @@ afterAll(async () => {
   await app.close();
 });
 
-describe("Conclave MCP server", () => {
+describe("Ubyss MCP server", () => {
   it("builds a workflow, runs it to its approval, and stays inside its token", async () => {
-    const { token } = await conclave.accounts.createToken(owner, {
+    const { token } = await ubyss.accounts.createToken(owner, {
       name: "Agent",
       scopes: ["workspace:read", "workspace:edit", "task:run", "connection:read", "connection:manage"],
     });
@@ -81,29 +81,29 @@ describe("Conclave MCP server", () => {
         capabilities: {},
         clientInfo: { name: "test", version: "1" },
       });
-      expect(init.serverInfo.name).toBe("conclave");
+      expect(init.serverInfo.name).toBe("ubyss");
       const { tools } = await mcp.rpc<{ tools: { name: string }[] }>("tools/list");
-      expect(tools.map((t) => t.name)).toContain("conclave_save_task_type");
+      expect(tools.map((t) => t.name)).toContain("ubyss_save_task_type");
 
-      expect((await mcp.call("conclave_guide", { topic: "skill" })).text).toMatch(/^---\r?\nname: conclave/);
-      expect((await mcp.call("conclave_me")).json().permissions).toContain("task:run");
+      expect((await mcp.call("ubyss_guide", { topic: "skill" })).text).toMatch(/^---\r?\nname: ubyss/);
+      expect((await mcp.call("ubyss_me")).json().permissions).toContain("task:run");
 
       // A workspace with one model role, filled by the mock model.
-      const ws = (await mcp.call("conclave_request", { method: "POST", path: "/v1/workspaces", body: { blank: true, name: "Agent built" } })).json();
-      const conn = (await mcp.call("conclave_request", { method: "POST", path: "/v1/connections", body: { moduleId: "conclave/mock-model", name: "Mock", values: {} } })).json();
-      expect((await mcp.call("conclave_list_connections", { connectionId: conn.id, offers: "models" })).text).toContain("mock-small");
-      await mcp.call("conclave_request", { method: "POST", path: `/v1/workspaces/${ws.id}/roles`, body: { name: "Writer", key: "writer", port: "model@1" } });
-      await mcp.call("conclave_request", { method: "PUT", path: `/v1/workspaces/${ws.id}/roles/writer`, body: { connectionId: conn.id, model: "mock-small" } });
+      const ws = (await mcp.call("ubyss_request", { method: "POST", path: "/v1/workspaces", body: { blank: true, name: "Agent built" } })).json();
+      const conn = (await mcp.call("ubyss_request", { method: "POST", path: "/v1/connections", body: { moduleId: "ubyss/mock-model", name: "Mock", values: {} } })).json();
+      expect((await mcp.call("ubyss_list_connections", { connectionId: conn.id, offers: "models" })).text).toContain("mock-small");
+      await mcp.call("ubyss_request", { method: "POST", path: `/v1/workspaces/${ws.id}/roles`, body: { name: "Writer", key: "writer", port: "model@1" } });
+      await mcp.call("ubyss_request", { method: "PUT", path: `/v1/workspaces/${ws.id}/roles/writer`, body: { connectionId: conn.id, model: "mock-small" } });
 
       // A bad workflow is refused with a message naming the step.
-      const bad = await mcp.call("conclave_save_task_type", {
+      const bad = await mcp.call("ubyss_save_task_type", {
         workspaceId: ws.id,
         taskType: { key: "note", name: "Note", inputFields: [{ key: "topic", label: "Topic" }], workflow: { version: 1, steps: [{ key: "draft", kind: "role", role: "writer", prompt: "{{steps.nope.output}}" }] } },
       });
       expect(bad.isError).toBe(true);
       expect(bad.text).toMatch(/nope/);
 
-      const saved = await mcp.call("conclave_save_task_type", {
+      const saved = await mcp.call("ubyss_save_task_type", {
         workspaceId: ws.id,
         taskType: {
           key: "note",
@@ -121,27 +121,27 @@ describe("Conclave MCP server", () => {
       expect(saved.isError, saved.text).toBe(false);
       const taskTypeId = saved.json().taskTypes.find((t: { key: string }) => t.key === "note").id as string;
 
-      expect((await mcp.call("conclave_estimate", { workspaceId: ws.id, taskTypeId, brief: { topic: "tides" } })).isError).toBe(false);
-      const task = (await mcp.call("conclave_start_task", { workspaceId: ws.id, taskTypeId, brief: { topic: "tides" } })).json();
+      expect((await mcp.call("ubyss_estimate", { workspaceId: ws.id, taskTypeId, brief: { topic: "tides" } })).isError).toBe(false);
+      const task = (await mcp.call("ubyss_start_task", { workspaceId: ws.id, taskTypeId, brief: { topic: "tides" } })).json();
       let status = "";
       for (let i = 0; i < 100 && status !== "waiting"; i++) {
-        status = (await mcp.call("conclave_get_task", { taskId: task.id })).json().status;
+        status = (await mcp.call("ubyss_get_task", { taskId: task.id })).json().status;
         if (status !== "waiting") await new Promise((r) => setTimeout(r, 100));
       }
       expect(status).toBe("waiting");
-      const inbox = (await mcp.call("conclave_inbox")).text;
+      const inbox = (await mcp.call("ubyss_inbox")).text;
       const approvalId = /"approvalId":\s*"([^"]+)"/.exec(inbox)?.[1];
       expect(approvalId, inbox).toBeTruthy();
 
       // This token was not given approval:decide, so deciding is refused and the task still waits.
-      const decided = await mcp.call("conclave_decide", { approvalId, decision: "approve" });
+      const decided = await mcp.call("ubyss_decide", { approvalId, decision: "approve" });
       expect(decided.isError).toBe(true);
       expect(decided.text).toMatch(/^403/);
-      expect((await mcp.call("conclave_get_task", { taskId: task.id, trace: true })).isError).toBe(false);
-      expect((await mcp.call("conclave_cancel_task", { taskId: task.id })).isError).toBe(false);
+      expect((await mcp.call("ubyss_get_task", { taskId: task.id, trace: true })).isError).toBe(false);
+      expect((await mcp.call("ubyss_cancel_task", { taskId: task.id })).isError).toBe(false);
 
       // Routes outside the API are refused before anything is sent.
-      expect((await mcp.call("conclave_request", { method: "GET", path: "/admin" })).text).toMatch(/start with \/v1\//);
+      expect((await mcp.call("ubyss_request", { method: "GET", path: "/admin" })).text).toMatch(/start with \/v1\//);
     } finally {
       mcp.close();
     }
@@ -150,9 +150,9 @@ describe("Conclave MCP server", () => {
   it("explains a missing token instead of calling", async () => {
     const mcp = new Client("");
     try {
-      const r = await mcp.call("conclave_me");
+      const r = await mcp.call("ubyss_me");
       expect(r.isError).toBe(true);
-      expect(r.text).toMatch(/No Conclave token/);
+      expect(r.text).toMatch(/No Ubyss token/);
       expect(JSON.parse(readFileSync(example, "utf8")).key).toBe("trend-report");
     } finally {
       mcp.close();

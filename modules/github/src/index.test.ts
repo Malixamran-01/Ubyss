@@ -21,14 +21,14 @@ describe("GitHub events", () => {
         action: "created",
         repository: { full_name: "acme/site", name: "site", owner: { login: "acme" }, html_url: "https://github.com/acme/site", hooks_url: "x" },
         issue: { number: 42, title: "Login fails", labels: [{ name: "bug" }], html_url: "https://github.com/acme/site/issues/42" },
-        comment: { body: "@conclave please look", html_url: "https://github.com/acme/site/issues/42#c1" },
-        sender: { login: "conclave-bot", id: 9, type: "User" },
+        comment: { body: "@ubyss please look", html_url: "https://github.com/acme/site/issues/42#c1" },
+        sender: { login: "ubyss-bot", id: 9, type: "User" },
         installation: { id: 1 },
       },
-      "Conclave-Bot",
+      "Ubyss-Bot",
     );
-    expect(e).toMatchObject({ id: "d-1", type: "issue_comment.created", subject: "acme/site#42", summary: "conclave-bot commented on #42: Login fails", link: "https://github.com/acme/site/issues/42#c1", actor: { name: "conclave-bot", self: true } });
-    expect(e.data).toMatchObject({ text: "@conclave please look", labels: ["bug"], repository: { full_name: "acme/site" } });
+    expect(e).toMatchObject({ id: "d-1", type: "issue_comment.created", subject: "acme/site#42", summary: "ubyss-bot commented on #42: Login fails", link: "https://github.com/acme/site/issues/42#c1", actor: { name: "ubyss-bot", self: true } });
+    expect(e.data).toMatchObject({ text: "@ubyss please look", labels: ["bug"], repository: { full_name: "acme/site" } });
     expect((e.data as Record<string, unknown>).installation).toBeUndefined();
     expect(((e.data as Record<string, Record<string, unknown>>).repository!).hooks_url).toBeUndefined();
     const bot = toEvent("push", "d-2", { ref: "refs/heads/main", commits: [{}, {}], repository: { full_name: "acme/site" }, sender: { login: "dependabot[bot]", type: "Bot" } });

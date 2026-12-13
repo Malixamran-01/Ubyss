@@ -1,4 +1,4 @@
-import type { Conclave } from "@conclave/core";
+import type { Ubyss } from "@ubyss/core";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { param, principal } from "../auth/guard";
@@ -21,9 +21,9 @@ const subscription = z.object({
 });
 
 /** Each person's own notification settings (NOTE-003, NOTE-004). */
-export function notificationRoutes(app: FastifyInstance, conclave: Conclave) {
+export function notificationRoutes(app: FastifyInstance, ubyss: Ubyss) {
   const USER = { config: { guard: { auth: "user" as const } } };
-  const n = conclave.notifier;
+  const n = ubyss.notifier;
 
   app.get("/v1/me/notifications", USER, async (req) => n.settings(principal(req)));
   app.patch("/v1/me/notifications", USER, async (req) => n.updatePrefs(principal(req), prefs.parse(req.body) as Parameters<typeof n.updatePrefs>[1]));

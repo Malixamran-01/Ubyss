@@ -1,0 +1,177 @@
+{
+  "$comment": "A task type body for POST /v1/workspaces/:id/task-types. Save vet-library.json in the same workspace first. Needs roles: router and summarizer (model@1, a small local model is enough), search (tool@1, Exa web_search_exa), analyst and reviewer (model@1, strong), builder (agent@1, Claude Code, with Write, Edit and Bash allowed on its connection so it can install and test; it works in a new empty folder each run), counter (workflow@1, optional). An outside step holds its price per minute times its timeout, so keep timeouts short and maxCostUsd low enough to fit the workspace budget per task. Shows classify routing, stop steps, parallel searches and a merge, a branch, a sub-task repeated for each item in parallel, error fallbacks, an agent that builds and tests code, a review loop and an approval that revises.",
+  "key": "pick-library",
+  "name": "Pick a library",
+  "description": "Finds open-source libraries for a job, vets each one in parallel, compares them, builds a tested starter with the winner and asks you before adopting it",
+  "inputFields": [
+    { "key": "need", "label": "What should the library do?", "type": "text", "placeholder": "A Postgres-backed job queue with retries and cron" },
+    { "key": "stack", "label": "Stack", "type": "text", "default": "TypeScript on Node 22" },
+    { "key": "constraints", "label": "Hard rules", "type": "longtext", "default": "MIT, Apache-2.0 or BSD licence; a release in the last 12 months; no native build step" },
+    { "key": "count", "label": "Candidates to vet", "type": "text", "default": "3" }
+  ],
+  "workflow": {
+    "version": 1,
+    "steps": [
+      {
+        "key": "triage",
+        "kind": "classify",
+        "role": "router",
+        "value": "{{input.need}}",
+        "other": true,
+        "maxTokens": 20,
+        "retry": { "maxAttempts": 2, "backoffMs": 1000, "factor": 2 },
+        "timeoutMs": 180000,
+        "categories": [
+          { "key": "library", "label": "Library", "description": "Names a concrete job for code to do inside a program, so an open-source library, package or framework could do it (for example parsing files, queues, auth, charts)" },
+          { "key": "service", "label": "Hosted service", "description": "Asks for a paid product, SaaS, vendor, hosted API or app to sign up for, rather than code to install" },
+          { "key": "unclear", "label": "Unclear", "description": "Too vague to tell what the code should do: placeholder words like stuff, thing or something, or no job named at all" }
+        ]
+      },
+      {
+        "key": "is_service",
+        "kind": "stop",
+        "outcome": "fail",
+        "needs": [{ "step": "triage", "port": "service", "label": "Hosted service" }],
+        "message": "This desk compares open-source libraries, and \"{{input.need}}\" reads like a hosted service. Say what the code should do instead, like \"a Postgres-backed job queue with retries\""
+      },
+      {
+        "key": "unclear",
+        "kind": "stop",
+        "outcome": "fail",
+        "needs": [{ "step": "triage", "port": "unclear", "label": "Unclear" }],
+        "message": "\"{{input.need}}\" does not say what a library should do. Describe the job, like \"parse and validate CSV files with a schema\""
+      },
+      {
+        "key": "no_category",
+        "kind": "stop",
+        "outcome": "fail",
+        "needs": [{ "step": "triage", "port": "other", "label": "No category" }],
+        "message": "The router could not place \"{{input.need}}\". Describe the job the code should do, like \"parse and validate CSV files with a schema\""
+      },
+      {
+        "key": "search",
+        "kind": "tool",
+        "role": "search",
+        "needs": [{ "step": "triage", "port": "library", "label": "Library" }],
+        "retry": { "maxAttempts": 3, "backoffMs": 1500, "factor": 2 },
+        "args": {
+          "query": "most popular, widely used open-source {{input.stack}} libraries for {{input.need}}, with GitHub repositories and weekly npm downloads",
+          "objective": "List the established open-source libraries for this job, each with its GitHub owner/repo, stars or downloads and licence. Rank the official repositories and package pages first. Exclude paid products, forks and projects with only a handful of users."
+        }
+      },
+      {
+        "key": "search_compare",
+        "kind": "tool",
+        "role": "search",
+        "needs": [{ "step": "triage", "port": "library", "label": "Library" }],
+        "retry": { "maxAttempts": 3, "backoffMs": 1500, "factor": 2 },
+        "args": {
+          "query": "blog post or benchmark comparing {{input.stack}} libraries for {{input.need}}: which one to choose and why",
+          "objective": "Find comparisons written by practitioners that name several libraries for this job and their trade-offs. Exclude vendor marketing."
+        }
+      },
+      { "key": "results", "kind": "merge", "needs": ["search", "search_compare"], "mode": "concat", "separator": "\n\n=== second search ===\n\n" },
+      {
+        "key": "shortlist",
+        "kind": "role",
+        "role": "analyst",
+        "output": "json",
+        "maxTokens": 1200,
+        "needs": ["results"],
+        "prompt": "Need: {{input.need}}\nStack: {{input.stack}}\nHard rules: {{input.constraints}}\n\nFrom these search results, pick the {{input.count}} strongest candidates (never more than 5) that plausibly meet the hard rules. Prefer established projects that many teams use (high stars or downloads, several maintainers, years of releases) over new or single-author ones; include at most one newer project, and only if it is clearly better for this need. Use only repositories that appear in the results, as GitHub owner/repo.\n\nAnswer with a JSON array only: [{\"repo\": \"owner/repo\", \"name\": \"\", \"why\": \"one line\"}]. Answer [] if nothing fits.\n\nSearch results:\n{{steps.results.output}}"
+      },
+      {
+        "key": "found",
+        "kind": "branch",
+        "value": "{{steps.shortlist.output}}",
+        "cases": [{ "key": "none", "label": "Nothing found", "when": { "rules": [{ "field": "", "op": "not_contains", "value": "/" }] } }]
+      },
+      {
+        "key": "nothing",
+        "kind": "stop",
+        "outcome": "fail",
+        "needs": [{ "step": "found", "port": "none" }],
+        "message": "The search found no open-source library for \"{{input.need}}\" in {{input.stack}}. Try wider words or another stack"
+      },
+      {
+        "key": "vet",
+        "kind": "workspace",
+        "workspace": "self",
+        "taskType": "vet-library",
+        "needs": [{ "step": "found", "port": "else", "label": "Candidates" }],
+        "timeoutMs": 1800000,
+        "inputs": { "repo": "{{loop.item.repo}}", "need": "{{input.need}}", "stack": "{{input.stack}}", "constraints": "{{input.constraints}}" },
+        "repeat": { "mode": "each", "items": "{{steps.shortlist.output}}", "max": 5, "parallel": 3 }
+      },
+      {
+        "key": "compare",
+        "kind": "role",
+        "role": "analyst",
+        "output": "json",
+        "maxTokens": 2000,
+        "prompt": "Need: {{input.need}}\nStack: {{input.stack}}\nHard rules: {{input.constraints}}\n\nEach candidate was vetted separately. Compare them and pick the one a careful team should adopt.\nHow to weigh them: a library must meet every hard rule. Among those that do, evidence and adoption count as much as fit: when two are within 2 points of fit, pick the lower risk one. A candidate whose code could not be read, or with few users and a single maintainer, wins only if no established candidate meets the rules; say what the team would have to build around the winner.\n\nAnswer with JSON only:\n{\"winner\": \"owner/repo, or empty if none meets the hard rules\", \"ranking\": [{\"repo\": \"\", \"fit\": 0, \"risk\": 0, \"verdict\": \"\", \"why\": \"\"}], \"tradeoffs\": \"two sentences\", \"confidence\": \"high, medium or low\"}\n\nVetting results:\n{{steps.vet.output}}"
+      },
+      {
+        "key": "tldr",
+        "kind": "role",
+        "role": "summarizer",
+        "maxTokens": 120,
+        "retry": { "maxAttempts": 2, "backoffMs": 1000, "factor": 2 },
+        "timeoutMs": 240000,
+        "prompt": "In one sentence of at most 30 words, say which library to use and the main reason. If the winner is empty, say none fits. Text only.\n\n{{steps.compare.output}}"
+      },
+      { "key": "tldr_skip", "kind": "text", "needs": [{ "step": "tldr", "type": "error", "label": "Summary failed" }], "template": "(No one-line summary: the local model did not answer.)" },
+      {
+        "key": "has_winner",
+        "kind": "branch",
+        "needs": ["tldr", "tldr_skip"],
+        "value": "{{steps.compare.output}}",
+        "cases": [{ "key": "none", "label": "None fits", "when": { "rules": [{ "field": "winner", "op": "empty" }] } }]
+      },
+      {
+        "key": "starter",
+        "kind": "agent",
+        "role": "builder",
+        "needs": [{ "step": "has_winner", "port": "else", "label": "Winner" }],
+        "onQuestion": "fail",
+        "maxCostUsd": 0.5,
+        "timeoutMs": 1200000,
+        "prompt": "You are in an empty folder. Build the smallest working {{input.stack}} example that uses the winning library from the comparison below for: {{input.need}}.\n1. Create package.json and install the library with npm.\n2. Write one example file and one test with node:test that shows it doing the job. If it needs a database or server that is not available here, use its in-memory or test mode, or test the part that runs without one.\n3. Run the test.\nThen report: each file you wrote with its full contents, the exact command you ran, and its output. Say plainly if anything failed and why. Do not touch anything outside this folder. End with one line on its own: RESULT: PASSED if the test ran and passed, RESULT: FAILED if it ran and failed, or RESULT: NOT RUN if it could not run, with the reason.\n\nComparison:\n{{steps.compare.output}}"
+      },
+      {
+        "key": "starter_failed",
+        "kind": "text",
+        "needs": [{ "step": "starter", "type": "error", "label": "Build failed" }],
+        "template": "Claude Code could not build the starter, so the winner is untested. Check that the bridge is running on the computer with Claude Code."
+      },
+      {
+        "key": "report",
+        "kind": "role",
+        "role": "analyst",
+        "maxTokens": 3000,
+        "needs": ["starter", "starter_failed", { "step": "has_winner", "port": "none", "label": "None fits" }],
+        "prompt": "Need: {{input.need}}\nStack: {{input.stack}}\nHard rules: {{input.constraints}}\n\nWrite the decision memo in Markdown, under 700 words:\n## Recommendation (the library, or that none fits and what to do instead)\n## Ranking (a table: repo, fit, risk, verdict, why)\n## Why this one\n## Risks and how to handle them\n## Starter (start with the starter's RESULT line in bold. If it is not PASSED, say the winner is untested and why, and what would let it run. Otherwise give the test command and quote its output; keep code to the essentials)\n## Check before adopting (three items)\nUse only what is below. Do not invent versions or numbers.\n\nComparison:\n{{steps.compare.output}}\n\nVetting:\n{{steps.vet.output}}\n\nStarter:\n{{steps.starter.output}}{{steps.starter_failed.output}}"
+      },
+      {
+        "key": "review",
+        "kind": "role",
+        "role": "reviewer",
+        "output": "json",
+        "maxTokens": 800,
+        "prompt": "Check this decision memo against its evidence. Judge only what matters to the decision. Flag any claim the evidence does not support, any contradiction with the ranking, and any missing section.\nAnswer with JSON only: {\"verdict\": \"pass\" or \"revise\", \"problems\": [\"specific fixes\"]}\n\nMemo:\n{{steps.report.output}}\n\nEvidence:\nComparison: {{steps.compare.output}}\n\nVetting of each candidate: {{steps.vet.output}}\n\nStarter: {{steps.starter.output}}{{steps.starter_failed.output}}",
+        "loop": { "to": "report", "until": { "rules": [{ "field": "verdict", "op": "equals", "value": "pass" }] }, "max": 2, "onMax": "continue", "carry": true }
+      },
+      { "key": "words", "kind": "automation", "role": "counter", "optional": true, "timeoutMs": 60000, "inputs": { "text": "{{steps.report.output}}" } },
+      { "key": "words_skip", "kind": "text", "needs": [{ "step": "words", "type": "error", "label": "Count failed" }], "template": "not counted" },
+      {
+        "key": "approve",
+        "kind": "approval",
+        "needs": ["words", "words_skip"],
+        "title": "Adopt this library",
+        "show": "{{steps.tldr.output}}{{steps.tldr_skip.output}}\n\n{{steps.report.output}}\n\nReview: {{steps.review.output}} · Length: {{steps.words.output}}{{steps.words_skip.output}}",
+        "revises": ["report"]
+      }
+    ],
+    "output": "report"
+  }
+}

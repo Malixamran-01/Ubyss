@@ -2,7 +2,7 @@ import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, writeFi
 import { createPrivateKey, createPublicKey, generateKeyPairSync, sign, verify, type KeyObject } from "node:crypto";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { NodeCallError } from "@conclave/contract";
+import { NodeCallError } from "@ubyss/contract";
 import {
   BRIDGE_FEATURES,
   BRIDGE_INSTANCE,
@@ -18,7 +18,7 @@ import {
   type BridgeServerMessage,
   type BridgeTargetInfo,
   type CmpClient,
-} from "@conclave/module-sdk";
+} from "@ubyss/module-sdk";
 
 /**
  * The Local Bridge (SRS 8.8). It is default-deny: the server can reach only
@@ -43,13 +43,21 @@ export type Target =
   | { name: string; kind: "http"; url: string; secretEnv?: string };
 
 export interface BridgeOptions {
-  /** Where the device key, targets and activity log live. Default ~/.conclave-bridge (or CONCLAVE_BRIDGE_HOME). */
+  /** Where the device key, targets and activity log live. Default ~/.ubyss-bridge (or UBYSS_BRIDGE_HOME). */
   home?: string;
   log?: (line: string) => void;
   fetch?: typeof fetch;
 }
 
-export const bridgeHome = (home?: string) => home ?? process.env.CONCLAVE_BRIDGE_HOME ?? join(homedir(), ".conclave-bridge");
+export const bridgeHome = (home?: string) => {
+  if (home) return home;
+  const set = process.env.UBYSS_BRIDGE_HOME ?? process.env.CONCLAVE_BRIDGE_HOME;
+  if (set) return set;
+  // A computer paired before the rename from Conclave keeps its key and targets in the old folder.
+  const current = join(homedir(), ".ubyss-bridge");
+  const legacy = join(homedir(), ".conclave-bridge");
+  return !existsSync(current) && existsSync(legacy) ? legacy : current;
+};
 
 function writePrivate(path: string, text: string) {
   writeFileSync(path, text, { mode: 0o600 });
@@ -67,7 +75,13 @@ export function loadDevice(home?: string): DeviceFile | null {
 
 export function loadTargets(home?: string): Target[] {
   const file = join(bridgeHome(home), "targets.json");
-  return existsSync(file) ? ((JSON.parse(readFileSync(file, "utf8")) as { targets: Target[] }).targets ?? []) : [];
+  const targets = existsSync(file) ? ((JSON.parse(readFileSync(file, "utf8")) as { targets: Target[] }).targets ?? []) : [];
+  // Plan targets added before the rename start the bridge's old file name, which no longer exists.
+  return targets.map((t) =>
+    "command" in t && typeof t.command === "string" && t.command.includes("conclave-bridge.mjs")
+      ? { ...t, command: t.command.replaceAll("conclave-bridge.mjs", "ubyss-bridge.mjs") }
+      : t,
+  );
 }
 
 function saveTargets(targets: Target[], home?: string) {
@@ -107,7 +121,7 @@ function checkServer(server: string): string {
 async function api<T>(fetcher: typeof fetch, url: string, init?: { method?: string; body?: unknown }): Promise<T> {
   const res = await fetcher(url, {
     method: init?.method ?? "GET",
-    headers: { "content-type": "application/json", "x-requested-with": "conclave-bridge" },
+    headers: { "content-type": "application/json", "x-requested-with": "ubyss-bridge" },
     ...(init?.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
   });
   const text = await res.text();
@@ -125,7 +139,7 @@ const sleep = (ms: number, signal?: AbortSignal) =>
   });
 
 /**
- * Pair this computer: show a code to enter in Conclave, then confirm here who
+ * Pair this computer: show a code to enter in Ubyss, then confirm here who
  * claimed it. The device key is made here and its private half stays here.
  */
 export async function pair(
@@ -186,7 +200,7 @@ function targetFetch(target: Extract<Target, { kind: "stdio" }>, base: typeof fe
 }
 
 function localEnv(): Record<string, string> {
-  const env: Record<string, string> = { CONCLAVE_CMP: "1" };
+  const env: Record<string, string> = { UBYSS_CMP: "1", CONCLAVE_CMP: "1" };
   // Enough for a target to find and start the programs installed here (on Windows, PATHEXT turns "claude" into claude.cmd),
   // and nothing else of this computer's environment: no keys or tokens.
   const keep = ["PATH", "PATHEXT", "SYSTEMROOT", "WINDIR", "COMSPEC", "TEMP", "TMP", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "LANG", "TZ", "XDG_CONFIG_HOME", "XDG_DATA_HOME"];
@@ -200,7 +214,7 @@ function localEnv(): Record<string, string> {
  */
 export async function runBridge(opts: BridgeOptions & { signal?: AbortSignal; onReady?: () => void } = {}): Promise<void> {
   const device = loadDevice(opts.home);
-  if (!device) throw new Error("This computer is not paired yet. Run: conclave-bridge pair <server-url>");
+  if (!device) throw new Error("This computer is not paired yet. Run: ubyss-bridge pair <server-url>");
   const log = opts.log ?? ((line: string) => console.log(line));
   const fetcher = opts.fetch ?? fetch;
   const privateKey = createPrivateKey(device.privateKey);
@@ -265,7 +279,7 @@ export async function runBridge(opts: BridgeOptions & { signal?: AbortSignal; on
         if (msg.instance !== undefined && !BRIDGE_INSTANCE.test(msg.instance)) return refuse("refused", "The call names its connection in a way this bridge does not accept.");
         // Read from disk on every call: targets added or removed here apply at once.
         const target = loadTargets(opts.home).find((t) => t.name === msg.target);
-        if (!target) return refuse("not_found", `This computer has no target called "${msg.target}". Add it there with: conclave-bridge target add`);
+        if (!target) return refuse("not_found", `This computer has no target called "${msg.target}". Add it there with: ubyss-bridge target add`);
         const controller = new AbortController();
         inflight.set(msg.id, controller);
         try {

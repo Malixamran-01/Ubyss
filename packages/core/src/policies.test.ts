@@ -1,5 +1,5 @@
-import { NodeCallError, type WorkflowDefinition } from "@conclave/contract";
-import { defineModule } from "@conclave/module-sdk";
+import { NodeCallError, type WorkflowDefinition } from "@ubyss/contract";
+import { defineModule } from "@ubyss/module-sdk";
 import { afterEach, describe, expect, it } from "vitest";
 import { decide, type PolicyQuestion, type PolicyRule } from "./policies";
 import { harness, type Harness } from "./test-helpers";
@@ -70,48 +70,48 @@ afterEach(async () => {
 });
 
 const start = async (workspaceId: string, taskTypeId: string, brief: Record<string, string>) => {
-  const { id } = await h!.conclave.orchestrator.start(h!.actor, { workspaceId, taskTypeId, brief });
+  const { id } = await h!.ubyss.orchestrator.start(h!.actor, { workspaceId, taskTypeId, brief });
   await h!.settle();
-  return h!.conclave.orchestrator.get(h!.actor, id);
+  return h!.ubyss.orchestrator.get(h!.actor, id);
 };
 
 describe("policies on a running task (SRS 4.12)", () => {
   it("refuses a connection a workspace never uses, before any money is held, and says so in the trace", async () => {
     h = await harness();
     // The rule arrives after the task was started, so it is the step that meets it.
-    const started = await h.conclave.orchestrator.start(h.actor, { workspaceId: h.workspaceId, taskTypeId: h.taskTypeId, brief: { topic: "Tide pools" } });
-    await h.conclave.policies.set(h.actor, { workspaceId: h.workspaceId, connectionId: h.connectionId, effect: "deny" });
+    const started = await h.ubyss.orchestrator.start(h.actor, { workspaceId: h.workspaceId, taskTypeId: h.taskTypeId, brief: { topic: "Tide pools" } });
+    await h.ubyss.policies.set(h.actor, { workspaceId: h.workspaceId, connectionId: h.connectionId, effect: "deny" });
     await h.settle();
-    const run = await h.conclave.orchestrator.get(h.actor, started.id);
+    const run = await h.ubyss.orchestrator.get(h.actor, started.id);
     expect(run.status).toBe("failed");
     expect(run.error).toMatch(/never lets tasks use Mock/);
     // With the rule in place, a new task is refused before it exists.
     await expect(start(h.workspaceId, h.taskTypeId, { topic: "Tide pools" })).rejects.toThrow(/never lets tasks use the node of Researcher/);
-    const [step] = await h.conclave.db.query<{ error_code: string }>(`select error_code from run_steps where status = 'failed'`);
+    const [step] = await h.ubyss.db.query<{ error_code: string }>(`select error_code from run_steps where status = 'failed'`);
     expect(step!.error_code).toBe("forbidden");
-    expect(await h.conclave.db.query(`select 1 from budget_reservations`)).toHaveLength(0);
-    expect(await h.conclave.db.query(`select 1 from usage_ledger`)).toHaveLength(0);
+    expect(await h.ubyss.db.query(`select 1 from budget_reservations`)).toHaveLength(0);
+    expect(await h.ubyss.db.query(`select 1 from usage_ledger`)).toHaveLength(0);
 
-    const trace = await h.conclave.insights.trace(h.actor, run.id);
+    const trace = await h.ubyss.insights.trace(h.actor, run.id);
     const refused = trace.spans.find((s) => s.status === "failed" && s.type === "step")!;
     expect(refused.policy).toMatchObject({ allowed: false, effect: "deny" });
     expect(refused.errorCode).toBe("forbidden");
 
     // Clearing the rule lets the next task through, and records why it was allowed.
-    await h.conclave.policies.set(h.actor, { workspaceId: h.workspaceId, connectionId: h.connectionId, effect: "default" });
+    await h.ubyss.policies.set(h.actor, { workspaceId: h.workspaceId, connectionId: h.connectionId, effect: "default" });
     const next = await start(h.workspaceId, h.taskTypeId, { topic: "Tide pools" });
     expect(next.status).toBe("waiting");
-    const ok = (await h.conclave.insights.trace(h.actor, next.id)).spans.find((s) => s.system === "model")!;
+    const ok = (await h.ubyss.insights.trace(h.actor, next.id)).spans.find((s) => s.system === "model")!;
     expect(ok.policy).toMatchObject({ allowed: true, effect: "allow" });
   });
 
   it("an organisation rule holds in every workspace, and a workspace cannot loosen it", async () => {
     h = await harness();
-    await h.conclave.policies.set(h.actor, { workspaceId: null, connectionId: h.connectionId, effect: "deny" });
-    await h.conclave.policies.set(h.actor, { workspaceId: h.workspaceId, connectionId: h.connectionId, effect: "allow" });
+    await h.ubyss.policies.set(h.actor, { workspaceId: null, connectionId: h.connectionId, effect: "deny" });
+    await h.ubyss.policies.set(h.actor, { workspaceId: h.workspaceId, connectionId: h.connectionId, effect: "allow" });
     await expect(start(h.workspaceId, h.taskTypeId, { topic: "Tide pools" })).rejects.toThrow(/Your organisation never lets tasks use the node of Researcher/);
-    expect(await h.conclave.db.query(`select 1 from runs`)).toHaveLength(0);
-    const view = await h.conclave.policies.forWorkspace(h.actor, h.workspaceId);
+    expect(await h.ubyss.db.query(`select 1 from runs`)).toHaveLength(0);
+    const view = await h.ubyss.policies.forWorkspace(h.actor, h.workspaceId);
     expect(view.rules.map((r) => [r.scope, r.effect]).sort()).toEqual([
       ["org", "deny"],
       ["workspace", "allow"],
@@ -121,12 +121,12 @@ describe("policies on a running task (SRS 4.12)", () => {
 
   it("hands a workspace's limits down to the sub-tasks it starts: a nest only gets stricter", async () => {
     h = await harness();
-    const caller = await h.conclave.workspaces.create(h.actor, { blank: true, name: "Caller", defaultNode: { connectionId: h.connectionId, model: "mock-small" } });
+    const caller = await h.ubyss.workspaces.create(h.actor, { blank: true, name: "Caller", defaultNode: { connectionId: h.connectionId, model: "mock-small" } });
     const workflow = {
       version: 1,
       steps: [{ kind: "workspace", key: "delegate", workspace: h.workspaceId, taskType: "research-brief", inputs: { topic: "{{input.request}}" }, until: "draft", optional: false, timeoutMs: 3_600_000 }],
     } as unknown as WorkflowDefinition;
-    const saved = await h.conclave.workspaces.saveTaskType(h.actor, caller.id, "custom", {
+    const saved = await h.ubyss.workspaces.saveTaskType(h.actor, caller.id, "custom", {
       key: "custom",
       name: "Custom",
       inputFields: [{ key: "request", label: "Request", type: "text", required: true }],
@@ -135,13 +135,13 @@ describe("policies on a running task (SRS 4.12)", () => {
     const taskTypeId = saved.taskTypes.find((t) => t.key === "custom")!.id;
 
     // The workspace being called is happy to use the connection. The one calling it is not.
-    await h.conclave.policies.set(h.actor, { workspaceId: caller.id, connectionId: h.connectionId, effect: "deny" });
+    await h.ubyss.policies.set(h.actor, { workspaceId: caller.id, connectionId: h.connectionId, effect: "deny" });
     const run = await start(caller.id, taskTypeId, { request: "Tide pools" });
     expect(run.status).toBe("failed");
     expect(run.error).toMatch(/The workspace Caller never lets tasks use Mock/);
-    const [child] = await h.conclave.db.query<{ id: string; inherited: { rules: { effect: string; source: string }[] } }>(`select id, inherited from runs where parent_run_id = $1`, [run.id]);
+    const [child] = await h.ubyss.db.query<{ id: string; inherited: { rules: { effect: string; source: string }[] } }>(`select id, inherited from runs where parent_run_id = $1`, [run.id]);
     expect(child!.inherited.rules).toEqual([expect.objectContaining({ effect: "deny", source: "The workspace Caller" })]);
-    expect(await h.conclave.db.query(`select 1 from usage_ledger`)).toHaveLength(0);
+    expect(await h.ubyss.db.query(`select 1 from usage_ledger`)).toHaveLength(0);
 
     // Run on its own, the called workspace is not limited by its caller.
     const alone = await start(h.workspaceId, h.taskTypeId, { topic: "Tide pools" });
@@ -150,56 +150,59 @@ describe("policies on a running task (SRS 4.12)", () => {
 
   it("asks for a person before a tool that changes things outside, unless the tool was reviewed", async () => {
     h = await harness({ modules: [outbox] });
-    const conn = await h.conclave.connections.create(h.actor, { moduleId: "test/outbox", name: "Outbox", values: {} });
-    await h.conclave.workspaces.assignRole(h.actor, h.workspaceId, "searcher", { connectionId: conn.id, model: "post" });
+    const conn = await h.ubyss.connections.create(h.actor, { moduleId: "test/outbox", name: "Outbox", values: {} });
+    await h.ubyss.workspaces.assignRole(h.actor, h.workspaceId, "searcher", { connectionId: conn.id, model: "post" });
 
     // "Ask first" pauses the step and asks in the inbox; nothing is posted until a person allows it.
     const asking = await start(h.workspaceId, h.taskTypeId, { topic: "Heat pumps" });
     expect(asking.status).toBe("waiting");
     expect(posted).toEqual([]);
-    const [rule] = await h.conclave.db.query<{ id: string; title: string; body: string }>(`select id, title, body from approvals where run_id = $1 and kind = 'rule'`, [asking.id]);
-    expect(rule!.body).toMatch(/can change things outside Conclave, so a person approves first/);
-    const [item] = await h.conclave.db.query<{ action: string }>(`select action from inbox_items where approval_id = $1`, [rule!.id]);
+    const [rule] = await h.ubyss.db.query<{ id: string; title: string; body: string }>(`select id, title, body from approvals where run_id = $1 and kind = 'rule'`, [asking.id]);
+    expect(rule!.body).toMatch(/can change things outside Ubyss, so a person approves first/);
+    // The waiting tool step names the approval, so the task can show Allow on the step itself.
+    const searchStep = (await h.ubyss.orchestrator.get(h.actor, asking.id)).steps.find((s) => s.permission);
+    expect(searchStep?.permission).toEqual({ approvalId: rule!.id });
+    const [item] = await h.ubyss.db.query<{ action: string }>(`select action from inbox_items where approval_id = $1`, [rule!.id]);
     expect(item!.action).toBe("approve");
     // Rejecting it fails the step with the person's reason, and still posts nothing.
-    await h.conclave.orchestrator.decide(h.actor, rule!.id, { decision: "reject", note: "Not this week" });
+    await h.ubyss.orchestrator.decide(h.actor, rule!.id, { decision: "reject", note: "Not this week" });
     await h.settle();
-    const refused = await h.conclave.orchestrator.get(h.actor, asking.id);
+    const refused = await h.ubyss.orchestrator.get(h.actor, asking.id);
     expect(refused.status).toBe("failed");
     expect(refused.error).toMatch(/Not allowed by a person: Not this week/);
     expect(posted).toEqual([]);
 
     // Allowing it runs the step, and the trace records why it was allowed.
     const second = await start(h.workspaceId, h.taskTypeId, { topic: "Heat pumps" });
-    const [again] = await h.conclave.db.query<{ id: string }>(`select id from approvals where run_id = $1 and kind = 'rule'`, [second.id]);
-    await h.conclave.orchestrator.decide(h.actor, again!.id, { decision: "approve" });
+    const [again] = await h.ubyss.db.query<{ id: string }>(`select id from approvals where run_id = $1 and kind = 'rule'`, [second.id]);
+    await h.ubyss.orchestrator.decide(h.actor, again!.id, { decision: "approve" });
     await h.settle();
     expect(posted.map((p) => p.name)).toEqual(["post"]);
-    const allowed = (await h.conclave.insights.trace(h.actor, second.id)).spans.find((s) => s.kind === "tool")!;
+    const allowed = (await h.ubyss.insights.trace(h.actor, second.id)).spans.find((s) => s.kind === "tool")!;
     expect(allowed.policy!.reason).toMatch(/A person allowed it for this step/);
     posted.length = 0;
 
     // The same connection's read-only tool needs nothing.
-    await h.conclave.workspaces.assignRole(h.actor, h.workspaceId, "searcher", { connectionId: conn.id, model: "search" });
+    await h.ubyss.workspaces.assignRole(h.actor, h.workspaceId, "searcher", { connectionId: conn.id, model: "search" });
     expect((await start(h.workspaceId, h.taskTypeId, { topic: "Heat pumps" })).status).toBe("waiting");
     expect(posted.map((p) => p.name)).toEqual(["search"]);
 
     // Reviewing the tool in this workspace lets it run.
-    await h.conclave.workspaces.assignRole(h.actor, h.workspaceId, "searcher", { connectionId: conn.id, model: "post" });
-    await h.conclave.policies.set(h.actor, { workspaceId: h.workspaceId, connectionId: conn.id, tool: "post", effect: "allow" });
+    await h.ubyss.workspaces.assignRole(h.actor, h.workspaceId, "searcher", { connectionId: conn.id, model: "post" });
+    await h.ubyss.policies.set(h.actor, { workspaceId: h.workspaceId, connectionId: conn.id, tool: "post", effect: "allow" });
     expect((await start(h.workspaceId, h.taskTypeId, { topic: "Heat pumps" })).status).toBe("waiting");
     expect(posted.map((p) => p.name)).toEqual(["search", "post"]);
-    expect((await h.conclave.insights.audit(h.actor, { area: "policy" })).entries).toHaveLength(1);
+    expect((await h.ubyss.insights.audit(h.actor, { area: "policy" })).entries).toHaveLength(1);
     // What the write sent only repeats the brief, so the write journal keeps nothing to match echoes against.
-    expect(await h.conclave.db.query(`select 1 from outbound_writes`)).toEqual([]);
+    expect(await h.ubyss.db.query(`select 1 from outbound_writes`)).toEqual([]);
   });
 
   it("lets a sensitive tool run after a person approved an earlier step of the task", async () => {
     h = await harness({ modules: [outbox] });
-    const conn = await h.conclave.connections.create(h.actor, { moduleId: "test/outbox", name: "Outbox", values: {} });
-    const ws = await h.conclave.workspaces.create(h.actor, { blank: true, name: "Publisher", defaultNode: { connectionId: h.connectionId, model: "mock-small" } });
-    await h.conclave.workspaces.createRole(h.actor, ws.id, { key: "poster", name: "Poster", port: "tool@1" });
-    await h.conclave.workspaces.assignRole(h.actor, ws.id, "poster", { connectionId: conn.id, model: "post" });
+    const conn = await h.ubyss.connections.create(h.actor, { moduleId: "test/outbox", name: "Outbox", values: {} });
+    const ws = await h.ubyss.workspaces.create(h.actor, { blank: true, name: "Publisher", defaultNode: { connectionId: h.connectionId, model: "mock-small" } });
+    await h.ubyss.workspaces.createRole(h.actor, ws.id, { key: "poster", name: "Poster", port: "tool@1" });
+    await h.ubyss.workspaces.assignRole(h.actor, ws.id, "poster", { connectionId: conn.id, model: "post" });
     const workflow = {
       version: 1,
       steps: [
@@ -207,7 +210,7 @@ describe("policies on a running task (SRS 4.12)", () => {
         { kind: "tool", key: "publish", role: "poster", args: { query: "{{input.request}}" }, needs: ["check"] },
       ],
     } as unknown as WorkflowDefinition;
-    const saved = await h.conclave.workspaces.saveTaskType(h.actor, ws.id, "custom", {
+    const saved = await h.ubyss.workspaces.saveTaskType(h.actor, ws.id, "custom", {
       key: "custom",
       name: "Custom",
       inputFields: [{ key: "request", label: "Request", type: "text", required: true }],
@@ -217,13 +220,13 @@ describe("policies on a running task (SRS 4.12)", () => {
     expect(waiting.status).toBe("waiting");
     expect(posted).toEqual([]);
 
-    const [approval] = await h.conclave.db.query<{ id: string }>(`select id from approvals where run_id = $1`, [waiting.id]);
-    await h.conclave.orchestrator.decide(h.actor, approval!.id, { decision: "approve" });
+    const [approval] = await h.ubyss.db.query<{ id: string }>(`select id from approvals where run_id = $1`, [waiting.id]);
+    await h.ubyss.orchestrator.decide(h.actor, approval!.id, { decision: "approve" });
     await h.settle();
-    const done = await h.conclave.orchestrator.get(h.actor, waiting.id);
+    const done = await h.ubyss.orchestrator.get(h.actor, waiting.id);
     expect(done.status).toBe("succeeded");
     expect(posted).toEqual([{ name: "post", query: "Launch note" }]);
-    const publish = (await h.conclave.insights.trace(h.actor, done.id)).spans.find((s) => s.kind === "tool")!;
+    const publish = (await h.ubyss.insights.trace(h.actor, done.id)).spans.find((s) => s.kind === "tool")!;
     expect(publish.policy).toMatchObject({ allowed: true, effect: "ask" });
     expect(publish.policy!.reason).toMatch(/A person approved an earlier step/);
   });
@@ -232,10 +235,10 @@ describe("policies on a running task (SRS 4.12)", () => {
 describe("loop guards (MESH-012)", () => {
   it("stops a node that is asked exactly the same thing again and again", async () => {
     h = await harness({ orchestrator: { maxIdenticalCalls: 2 } });
-    const ws = await h.conclave.workspaces.create(h.actor, { blank: true, name: "Echoes", defaultNode: { connectionId: h.connectionId, model: "mock-small" } });
+    const ws = await h.ubyss.workspaces.create(h.actor, { blank: true, name: "Echoes", defaultNode: { connectionId: h.connectionId, model: "mock-small" } });
     const say = (key: string, needs: string[]) => ({ kind: "role", key, role: "assistant", prompt: "Say hello.", maxTokens: 200, output: "text", timeoutMs: 60_000, optional: false, needs });
     const workflow = { version: 1, steps: [say("one", []), say("two", ["one"]), say("three", ["two"])] } as unknown as WorkflowDefinition;
-    const saved = await h.conclave.workspaces.saveTaskType(h.actor, ws.id, "custom", {
+    const saved = await h.ubyss.workspaces.saveTaskType(h.actor, ws.id, "custom", {
       key: "custom",
       name: "Custom",
       inputFields: [{ key: "request", label: "Request", type: "text", required: true }],
@@ -244,7 +247,7 @@ describe("loop guards (MESH-012)", () => {
     const run = await start(ws.id, saved.taskTypes.find((t) => t.key === "custom")!.id, { request: "x" });
     expect(run.status).toBe("failed");
     expect(run.error).toMatch(/already answered exactly this input 2 times/);
-    const codes = await h.conclave.db.query<{ step_key: string; status: string; error_code: string | null }>(`select step_key, status, error_code from run_steps order by created_at`);
+    const codes = await h.ubyss.db.query<{ step_key: string; status: string; error_code: string | null }>(`select step_key, status, error_code from run_steps order by created_at`);
     expect(codes.map((c) => [c.step_key, c.status, c.error_code])).toEqual([
       ["one", "succeeded", null],
       ["two", "succeeded", null],

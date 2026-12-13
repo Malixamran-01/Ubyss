@@ -663,7 +663,7 @@ create table if not exists channels (
 create index if not exists channels_ws on channels (workspace_id);
 create unique index if not exists channels_address on channels (connection_id, address);
 
--- A person's account in a chat app, linked to their Conclave account with a one-time code.
+-- A person's account in a chat app, linked to their Ubyss account with a one-time code.
 create table if not exists channel_identities (
   connection_id uuid not null references connections(id) on delete cascade,
   external_id text not null,
@@ -794,7 +794,7 @@ create index if not exists trigger_matches_trigger on trigger_matches (trigger_i
     id: "0018_write_journal",
     sql: `
 -- What tasks wrote to outside apps (a comment, a chat message, an email), kept for a day as
--- hashes of the text. Most apps drop Conclave's cause header, so an event that comes back
+-- hashes of the text. Most apps drop Ubyss's cause header, so an event that comes back
 -- repeating a task's own words is linked to that task this way instead.
 create table if not exists outbound_writes (
   id uuid primary key,
@@ -816,6 +816,38 @@ alter table trigger_events add column if not exists echo_of text;
 -- An approval decided with an access token (an agent acting for a person) names that token,
 -- so the history says the agent decided, not the person who owns the token.
 alter table approvals add column if not exists decided_token_id uuid references api_tokens(id) on delete set null;
+`,
+  },
+  {
+    id: "0020_search",
+    sql: `
+-- Search across every workspace a person can see. Each task keeps a weighted word index that
+-- Postgres updates itself: the title counts most, then the brief, then the result and any error.
+-- Results are cut at 200,000 characters, well under the index's own limit, so a long answer
+-- can never stop a task from saving.
+alter table runs add column if not exists search tsvector generated always as (
+  setweight(to_tsvector('english', coalesce(title, '')), 'A') ||
+  setweight(to_tsvector('english', brief), 'B') ||
+  setweight(to_tsvector('english', left(coalesce(output, ''), 200000)), 'C') ||
+  setweight(to_tsvector('english', left(coalesce(error, ''), 2000)), 'D')
+) stored;
+create index if not exists runs_search on runs using gin (search);
+
+-- Typo matching on titles ("refil" finds "Refill"). pg_trgm ships with Postgres; where it cannot
+-- be installed, search still works, only without typo matching.
+-- Each block stays on one line: the migration runner splits statements at a semicolon that ends a line.
+do $$ begin create extension if not exists pg_trgm with schema public; exception when others then raise notice 'pg_trgm is not available, so search will not match typos'; end $$;
+do $$ begin create index if not exists runs_title_trgm on runs using gin (title public.gin_trgm_ops); create index if not exists task_types_name_trgm on task_types using gin (name public.gin_trgm_ops); exception when others then raise notice 'search runs without trigram indexes'; end $$;
+`,
+  },
+  {
+    id: "0021_ubyss",
+    sql: `
+-- The platform was renamed from Conclave to Ubyss, and its own modules with it: conclave/anthropic
+-- is now ubyss/anthropic. Saved connections and spend rows move to the new ids; the module
+-- registry still reads an old id it meets anywhere else.
+update connections set module_id = 'ubyss/' || substr(module_id, 10) where module_id like 'conclave/%';
+update usage_ledger set module_id = 'ubyss/' || substr(module_id, 10) where module_id like 'conclave/%';
 `,
   },
 ];
