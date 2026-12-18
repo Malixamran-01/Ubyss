@@ -1,0 +1,31 @@
+# Ubyss on a server of its own, with HTTPS. Add this file to the usual one:
+#   docker compose -f compose.yaml -f compose.hosted.yaml up -d
+# Needs UBYSS_DOMAIN in .env (see .env.example) and its DNS pointing at this server, with ports 80 and 443 open.
+# Caddy gets and renews the certificate; Ubyss itself is reachable only through Caddy.
+services:
+  ubyss:
+    # Not published on the host any more: only Caddy reaches it.
+    ports: !reset []
+    environment:
+      UBYSS_PUBLIC_URL: https://${UBYSS_DOMAIN:?Set UBYSS_DOMAIN in .env, e.g. ubyss.example.com}
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      UBYSS_DOMAIN: ${UBYSS_DOMAIN}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - ubyss
+    mem_limit: 256m
+
+volumes:
+  caddy-data:
+  caddy-config:

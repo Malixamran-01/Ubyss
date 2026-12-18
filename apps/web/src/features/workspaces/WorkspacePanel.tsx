@@ -3,6 +3,8 @@ import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { ago, money } from "../../lib/format";
 import { cx, Meter, railOf, StatusPill, StepRail } from "../../ui";
+import { useMe } from "../../lib/auth";
+import { isMine } from "../../lib/waiting";
 import {
   ActivityIcon,
   ApproveIcon,
@@ -97,7 +99,8 @@ const newest = (a: RunSummaryDto, b: RunSummaryDto) => b.createdAt.localeCompare
  */
 export function WorkspaceOverview({ ws, tasks }: { ws: WorkspaceDetailDto; tasks: RunSummaryDto[] }) {
   const base = `/workspaces/${ws.id}`;
-  const waiting = tasks.filter((t) => t.status === "waiting").sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const me = useMe().user.id;
+  const waiting = tasks.filter((t) => t.status === "waiting" && isMine(t, me)).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   const running = tasks.filter((t) => t.status === "running" || t.status === "queued").sort(newest);
   const results = tasks.filter((t) => t.status === "succeeded").sort(newest);
   const left = Math.max(0, ws.budgetMonthUsd - ws.monthSpendUsd);
@@ -183,7 +186,8 @@ export function WorkspaceOverview({ ws, tasks }: { ws: WorkspaceDetailDto; tasks
  */
 export function PaneLauncher({ ws, tasks, onOverview }: { ws: WorkspaceDetailDto; tasks: RunSummaryDto[]; onOverview: () => void }) {
   const base = `/workspaces/${ws.id}`;
-  const waiting = tasks.filter((t) => t.status === "waiting").sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const me = useMe().user.id;
+  const waiting = tasks.filter((t) => t.status === "waiting" && isMine(t, me)).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   const running = tasks.filter((t) => t.status === "running" || t.status === "queued").sort(newest)[0];
   const result = tasks.filter((t) => t.status === "succeeded").sort(newest)[0];
   const stopped = tasks.filter((t) => t.status === "failed").sort(newest)[0];

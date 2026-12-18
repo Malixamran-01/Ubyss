@@ -59,8 +59,8 @@ interface Preset {
 export const AGENT_TOOLS = [
   { value: "WebSearch", label: "Search the web" },
   { value: "WebFetch", label: "Read web pages" },
-  { value: "Edit", label: "Change files in its folder" },
-  { value: "Write", label: "Create files in its folder" },
+  { value: "Edit", label: "Change files in its folders" },
+  { value: "Write", label: "Create files in its folders" },
   { value: "Bash", label: "Run commands", help: "Any command on the computer it runs on. Give it only to an agent you trust with that computer" },
 ];
 
@@ -71,6 +71,8 @@ interface Settings {
   allowedTools: string[];
   maxTurns: number;
   withKey: boolean;
+  /** Folders beyond its own it may use (Claude Code's and Copilot's --add-dir). */
+  folders: string[];
   /** For taskFile tools: the folder holding TASK.md. */
   taskDir?: string;
 }
@@ -109,6 +111,7 @@ export const PRESETS: Record<string, Preset> = {
       ...(c.maxTurns ? ["--max-turns", String(c.maxTurns)] : []),
       ...(c.mode ? ["--permission-mode", c.mode] : []),
       ...(c.allowedTools.length ? ["--allowedTools", c.allowedTools.join(",")] : []),
+      ...c.folders.flatMap((f) => ["--add-dir", f]),
     ],
     parse(stdout) {
       const obj = lastJsonLine(stdout);
@@ -146,6 +149,7 @@ export const PRESETS: Record<string, Preset> = {
       "-p",
       "Do the task written in TASK.md in the folder added with add-dir, then report what you did and found.",
       ...(c.taskDir ? ["--add-dir", c.taskDir] : []),
+      ...c.folders.flatMap((f) => ["--add-dir", f]),
       ...(c.model ? ["--model", c.model] : []),
     ],
     parse: (stdout) => ({ text: stdout.trim() }),
@@ -177,6 +181,16 @@ export function allowedToolsOf(raw: unknown): string[] {
     .split(",")
     .map((v) => v.trim())
     .filter((v) => known.has(v));
+}
+
+/** The folders a connection lists, one per line or separated by semicolons, each once. */
+export function foldersOf(raw: unknown): string[] {
+  const out: string[] = [];
+  for (const f of String(raw ?? "").split(/[;\r\n]+/)) {
+    const folder = f.trim().replace(/^"(.*)"$/, "$1").trim();
+    if (folder && !out.includes(folder)) out.push(folder);
+  }
+  return out;
 }
 
 /** Split a command line into words; quotes group, nothing else is interpreted. */
@@ -241,9 +255,15 @@ export function cliAgent(opts: CliAgentOptions = {}): UbyssModule {
           label: "Allowed tools",
           type: "choices",
           options: AGENT_TOOLS,
-          help: "Claude Code only. What it may use without asking; anything not ticked is refused. Reading files in its folder is always allowed.",
+          help: "Claude Code only. What it may use without asking; anything not ticked is refused. Reading files in its folders is always allowed.",
         },
         { key: "workdir", label: "Folder to work in", type: "string", help: "A folder that exists on the machine running the tool. Empty: a new empty folder for each run, removed afterwards." },
+        {
+          key: "folders",
+          label: "Folders it may use",
+          type: "string",
+          help: "Claude Code and Copilot. More folders it may read, and change if Edit or Write is ticked, such as where it keeps a running document. One per line or separated by semicolons; each must exist on the machine running the tool.",
+        },
         { key: "maxTurns", label: "Most turns", type: "number", placeholder: String(DEFAULT_TURNS), help: "Claude Code only. Stops an agent that goes round in circles. Blank means 30; 0 means no limit." },
         { key: "timeoutMinutes", label: "Most minutes per run", type: "number", default: 30 },
         { key: "command", label: "Command", type: "string", help: "For custom: the command to run. For the others: where the tool is, if it is not on the PATH." },
@@ -277,7 +297,9 @@ export function cliAgent(opts: CliAgentOptions = {}): UbyssModule {
           throw new NodeCallError("refused", "Only the server admin can point this at another command.", false);
         }
         const words = override ? splitWords(override) : [preset.command];
-        const settings: Settings = { model: String(ctx.config.model ?? "").trim(), mode: String(ctx.config.mode ?? "").trim(), allowedTools: allowedToolsOf(ctx.config.allowedTools), maxTurns: Math.max(0, Math.floor(Number(ctx.config.maxTurns ?? DEFAULT_TURNS) || 0)), withKey: !!key };
+        const settings: Settings = { model: String(ctx.config.model ?? "").trim(), mode: String(ctx.config.mode ?? "").trim(), allowedTools: allowedToolsOf(ctx.config.allowedTools), maxTurns: Math.max(0, Math.floor(Number(ctx.config.maxTurns ?? DEFAULT_TURNS) || 0)), withKey: !!key, folders: foldersOf(ctx.config.folders) };
+        const missing = settings.folders.find((f) => !existsSync(f) || !statSync(f).isDirectory());
+        if (missing) throw new NodeCallError("not_found", `There is no folder "${missing}" on this machine. Check Folders it may use.`, false);
         const argvFor = (taskDir?: string) => {
           const argv = [...words, ...preset.args({ ...settings, ...(taskDir ? { taskDir } : {}) }), ...splitWords(String(ctx.config.extraArgs ?? ""))];
           // Nothing the shell would read as more than a word; the task itself is never here.

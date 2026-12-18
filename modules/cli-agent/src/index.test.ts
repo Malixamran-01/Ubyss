@@ -78,6 +78,25 @@ describe("command-line agent", () => {
     expect(seen().args).not.toContain("--allowedTools");
   });
 
+  it("lets Claude Code use the folders the connection lists, each once, and refuses one that is not there", async () => {
+    const docs = mkdtempSync(join(tmpdir(), "ubyss-docs "));
+    try {
+      await runTask(make({ preset: "claude-code", command, allowedTools: "Write,Edit", folders: `${docs}; "${dir}"\n${docs}` }), "Update the list");
+      const args = seen().args;
+      expect(args.slice(args.indexOf("--add-dir"))).toEqual(["--add-dir", docs, "--add-dir", dir]);
+      // Still its own empty folder to work in.
+      expect(seen().cwd).toMatch(/ubyss-cli-/);
+      await expect(make({ preset: "claude-code", command, folders: join(dir, "missing") }).ports.agent!.startRun({ text: "x" }, testCallContext())).rejects.toMatchObject({
+        code: "not_found",
+        message: expect.stringContaining("Folders it may use"),
+      });
+      await runTask(make({ preset: "claude-code", command, folders: " ; " }), "x");
+      expect(seen().args).not.toContain("--add-dir");
+    } finally {
+      rmSync(docs, { recursive: true, force: true });
+    }
+  });
+
   it("on a person's own computer, runs the tool as it is signed in there and charges nothing", async () => {
     const instance = make({ preset: "claude-code", command });
     expect(await instance.health()).toMatchObject({ status: "working", detail: expect.stringContaining("as it is signed in on this computer") });

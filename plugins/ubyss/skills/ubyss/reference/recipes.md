@@ -17,6 +17,14 @@ What a connection offers, by port: `GET /v1/connections/:id/models` (model@1), `
 `/skills` (agent@1), `/workflows` (workflow@1), `/sources` (knowledge@1). The name you get back is what goes
 in a role's `model` field. `POST /v1/connections/:id/test` checks it still answers.
 
+Let a Claude Code connection search the web and keep a document in one folder on its computer (ask the
+person first: it can then change files there without asking):
+
+```json
+PATCH /v1/connections/$CONN
+{ "values": { "allowedTools": "WebSearch,WebFetch,Write,Edit", "folders": "C:\\Users\\me\\Documents" } }
+```
+
 ## Make a workspace
 
 `POST /v1/workspaces` with exactly one of:
@@ -230,3 +238,15 @@ workflow. Rate a finished text step: `PUT /v1/tasks/$TASK/steps/$STEP/rating { "
 ## Gmail approvals
 
 Use a signed-in personal `ubyss/gmail` connection. Choose the address returned by channel setup and `sends: ["approvals"]`. Leave the task type unset. The account owner replies directly with `okay` or `reject`. Never reply on their behalf. For a no-model test import `demo/pencil-test.ubyss.json`, link the channel before starting Compare two pencil packs, estimate with guess B, then run and check for waiting status and a sent approval. After approval the final step reports ₹4 in savings.
+
+## Feedback and errors
+
+Read what testers sent and the errors Ubyss caught (owners, `org:manage`): `GET /v1/feedback` (open ones),
+`?kind=feedback` or `?kind=errors`, `?all=true` to include ones dealt with, paged with `before=<createdAt>|<id>`.
+Mark one dealt with: `PATCH /v1/feedback/<id>` with `{"resolved": true}`. Send feedback the user dictated:
+`POST /v1/feedback` with `{"message": "…"}`.
+
+## Password reset links
+
+Only when the user asks for a named member and the server has no email: `POST /v1/org/members/<userId>/password-reset`
+returns `{url, expiresAt}` (single use, a day). Give the link to the user, not to the member.

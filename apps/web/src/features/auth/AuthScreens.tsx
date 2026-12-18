@@ -1,4 +1,5 @@
 import type { AuthStateDto, MfaChallengeDto } from "@ubyss/contract";
+import { usePageTitle } from "../../lib/page-title";
 import { Brand } from "../../ui/brand";
 import { browserSupportsWebAuthn, startAuthentication, type PublicKeyCredentialRequestOptionsJSON } from "@simplewebauthn/browser";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -9,7 +10,7 @@ import { Button, ErrorNote, Field, Input } from "../../ui";
 /** Centered card on the warm background, with the Ubyss mark. */
 function AuthCard({ title, subtitle, children }: { title: string; subtitle?: ReactNode; children: ReactNode }) {
   return (
-    <main className="flex min-h-screen items-center justify-center bg-bg px-4 py-10">
+    <main className="flex min-h-[var(--app-h)] items-center justify-center bg-bg px-4 py-10">
       <div className="flex w-full max-w-[420px] flex-col gap-6">
         <Brand height={36} className="justify-center" />
         <section className="flex flex-col gap-5 rounded-2xl border border-line bg-surface p-7">
@@ -30,6 +31,7 @@ const useRefreshAuth = () => {
 };
 
 export function SetupPage({ state }: { state: AuthStateDto }) {
+  usePageTitle("Set up");
   const refresh = useRefreshAuth();
   const [form, setForm] = useState({ name: "", email: "", password: "", orgName: "", setupCode: "" });
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) => setForm((f) => ({ ...f, [k]: e.target.value }));
@@ -101,10 +103,12 @@ function Providers({ state }: { state: AuthStateDto }) {
 }
 
 export function SignInPage({ state }: { state: AuthStateDto }) {
+  usePageTitle("Sign in");
   const refresh = useRefreshAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [second, setSecond] = useState<MfaChallengeDto | null>(null);
+  const [forgot, setForgot] = useState(false);
   const providerError = new URLSearchParams(location.search).get("error");
   const signIn = useMutation({
     mutationFn: () => api.signIn({ email, password }),
@@ -123,6 +127,7 @@ export function SignInPage({ state }: { state: AuthStateDto }) {
   });
 
   if (second) return <SecondStep challenge={second} onBack={() => setSecond(null)} onDone={refresh} />;
+  if (forgot) return <ForgotPassword state={state} email={email} onBack={() => setForgot(false)} />;
 
   return (
     <AuthCard title="Sign in" subtitle="Welcome back.">
@@ -151,7 +156,15 @@ export function SignInPage({ state }: { state: AuthStateDto }) {
         <Field label="Email" htmlFor="signin-email">
           <Input id="signin-email" type="email" autoComplete="username webauthn" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus />
         </Field>
-        <Field label="Password" htmlFor="signin-password">
+        <Field
+          label="Password"
+          htmlFor="signin-password"
+          help={
+            <button type="button" onClick={() => setForgot(true)} className="text-accent-ink hover:underline">
+              Forgot your password?
+            </button>
+          }
+        >
           <Input id="signin-password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
         </Field>
         <ErrorNote error={signIn.error} />
@@ -160,6 +173,109 @@ export function SignInPage({ state }: { state: AuthStateDto }) {
         </Button>
       </form>
       <p className="m-0 text-center text-xs text-muted">New here? Ask an owner of this instance for an invite link.</p>
+    </AuthCard>
+  );
+}
+
+/** "Forgot password": emails a link when the server can send email; otherwise says who can make one. */
+function ForgotPassword({ state, email: initial, onBack }: { state: AuthStateDto; email: string; onBack: () => void }) {
+  usePageTitle("Reset your password");
+  const [email, setEmail] = useState(initial);
+  const send = useMutation({ mutationFn: () => api.requestPasswordReset(email) });
+  if (!state.passwordResetByEmail) {
+    return (
+      <AuthCard title="Reset your password" subtitle="This server does not send email.">
+        <p className="m-0 text-sm text-ink-2">
+          Ask an owner of your organisation for a reset link. They create one in Settings, Members, from the ⋯ menu beside
+          your name. It works once, for a day.
+        </p>
+        <Button size="lg" onClick={onBack}>Back to sign in</Button>
+      </AuthCard>
+    );
+  }
+  if (send.isSuccess) {
+    return (
+      <AuthCard title="Check your email" subtitle={email}>
+        <p className="m-0 text-sm text-ink-2">
+          If this address has an account, a link to choose a new password is on its way. It works once, for 30 minutes.
+          Nothing arrived? Check spam, or ask an owner of your organisation for a link.
+        </p>
+        <Button size="lg" onClick={onBack}>Back to sign in</Button>
+      </AuthCard>
+    );
+  }
+  return (
+    <AuthCard title="Reset your password" subtitle="We will email you a link to choose a new one.">
+      <form
+        className="flex flex-col gap-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          send.mutate();
+        }}
+      >
+        <Field label="Email" htmlFor="forgot-email">
+          <Input id="forgot-email" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus />
+        </Field>
+        <ErrorNote error={send.error} />
+        <Button type="submit" variant="primary" size="lg" disabled={send.isPending}>
+          {send.isPending ? "Sending…" : "Email me a link"}
+        </Button>
+        <Button size="lg" onClick={onBack}>Back to sign in</Button>
+      </form>
+    </AuthCard>
+  );
+}
+
+/** The page a reset link opens: choose a new password, then sign in with it. */
+export function ResetPasswordPage({ token }: { token: string }) {
+  usePageTitle("Choose a new password");
+  const qc = useQueryClient();
+  const link = useQuery({ queryKey: ["password-reset", token], queryFn: () => api.checkPasswordReset(token), retry: false });
+  const [password, setPassword] = useState("");
+  const [again, setAgain] = useState("");
+  const save = useMutation({ mutationFn: () => api.completePasswordReset(token, password) });
+  const toSignIn = () => {
+    history.replaceState(null, "", "/");
+    void qc.invalidateQueries();
+  };
+  if (link.isLoading) return null;
+  if (link.error) {
+    return (
+      <AuthCard title="This link has expired" subtitle="Reset links work once and expire.">
+        <Button size="lg" variant="primary" onClick={toSignIn}>Ask for a new one</Button>
+      </AuthCard>
+    );
+  }
+  if (save.isSuccess) {
+    return (
+      <AuthCard title="Password changed" subtitle={save.data.email}>
+        <p className="m-0 text-sm text-ink-2">You are signed out everywhere. Sign in with the new password.</p>
+        <Button size="lg" variant="primary" onClick={toSignIn}>Sign in</Button>
+      </AuthCard>
+    );
+  }
+  const mismatch = !!again && again !== password;
+  return (
+    <AuthCard title="Choose a new password" subtitle={link.data?.email}>
+      <form
+        className="flex flex-col gap-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!mismatch) save.mutate();
+        }}
+      >
+        <input type="email" autoComplete="username" value={link.data?.email ?? ""} readOnly hidden />
+        <Field label="New password" htmlFor="reset-password" help="At least 10 characters.">
+          <Input id="reset-password" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={10} autoFocus />
+        </Field>
+        <Field label="The same again" htmlFor="reset-again" help={mismatch ? "The two passwords are different" : undefined}>
+          <Input id="reset-again" type="password" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} required />
+        </Field>
+        <ErrorNote error={save.error} />
+        <Button type="submit" variant="primary" size="lg" disabled={save.isPending || mismatch}>
+          {save.isPending ? "Saving…" : "Set the new password"}
+        </Button>
+      </form>
     </AuthCard>
   );
 }
@@ -237,6 +353,7 @@ function SecondStep({ challenge, onBack, onDone }: { challenge: MfaChallengeDto;
 }
 
 export function InvitePage({ token, state }: { token: string; state: AuthStateDto }) {
+  usePageTitle("Join");
   const refresh = useRefreshAuth();
   const info = useQuery({ queryKey: ["invite", token], queryFn: () => api.inviteInfo(token), retry: false });
   const [form, setForm] = useState({ name: "", email: "", password: "" });

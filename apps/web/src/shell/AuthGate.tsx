@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouterState } from "@tanstack/react-router";
 import { useEffect } from "react";
-import { InvitePage, SetupPage, SignInPage } from "../features/auth/AuthScreens";
+import { InvitePage, ResetPasswordPage, SetupPage, SignInPage } from "../features/auth/AuthScreens";
 import { api, setSignedOutHandler } from "../lib/api";
 import { authKey } from "../lib/auth";
 import { realtime } from "../lib/realtime";
@@ -33,6 +33,9 @@ export function AuthGate() {
       </main>
     );
   }
+  // A reset link opens its page whether or not someone is signed in on this browser.
+  const reset = /^\/reset\/([^/]+)/.exec(pathname)?.[1];
+  if (reset) return <ResetPasswordPage token={decodeURIComponent(reset)} />;
   const invite = /^\/invite\/([^/]+)/.exec(pathname)?.[1];
   if (invite) return <InvitePage token={decodeURIComponent(invite)} state={state.data} />;
   if (state.data.setupRequired) return <SetupPage state={state.data} />;

@@ -26,3 +26,4 @@ await build({
 });
 // A sandboxed preload must be CommonJS.
 await build({ ...common, entryPoints: [join(here, "src/preload.ts")], outfile: join(here, "dist/preload.cjs"), format: "cjs" });
+await build({ ...common, entryPoints: [join(here, "src/page-preload.ts")], outfile: join(here, "dist/page-preload.cjs"), format: "cjs" });

@@ -1,4 +1,5 @@
 import * as Icons from "../../ui/icons";
+import { desktop } from "../../lib/desktop";
 import { useQuery } from "@tanstack/react-query";
 import {
   Link,
@@ -119,14 +120,14 @@ export function WorkspaceLayout() {
   const paneWidth = Math.min(paneMax, Math.max(360, paneW));
 
   return (
-    <div className={split ? "relative flex h-screen min-h-0 overflow-hidden" : "contents"}>
+    <div className={split ? "relative flex h-[var(--app-h)] min-h-0 overflow-hidden" : "contents"}>
     <div
       className={
         split
           ? "relative flex min-w-0 flex-1 flex-col overflow-hidden"
           : editing
-            ? "flex min-h-screen flex-col lg:h-screen lg:min-h-0 lg:overflow-hidden"
-            : "flex min-h-screen flex-col"
+            ? "flex min-h-[var(--app-h)] flex-col lg:h-[var(--app-h)] lg:min-h-0 lg:overflow-hidden"
+            : "flex min-h-[var(--app-h)] flex-col"
       }
     >
       {/* One quiet row, like a window's title bar: the workspace and its menu, the tabs, and the
@@ -138,6 +139,8 @@ export function WorkspaceLayout() {
           !editing && !split && "sticky top-14 md:top-0",
         )}
       >
+        {/* In the desktop app the name and this menu live in the title bar instead (DesktopBar). */}
+        {desktop ? <h1 className="sr-only">{w.name}</h1> : <>
         <h1 className="m-0 max-w-[40%] min-w-0 truncate text-[15px] leading-6 font-medium">
           {w.name}
         </h1>
@@ -165,6 +168,7 @@ export function WorkspaceLayout() {
           <Icons.MoreIcon size={16} />
         </MenuButton>
         <span className="mx-2 h-5 w-px shrink-0 bg-line max-sm:hidden" aria-hidden />
+        </>}
         {/* The tabs scroll sideways on narrow screens instead of wrapping. */}
         <nav aria-label="Workspace sections" className="no-scrollbar flex h-full min-w-0 flex-1 gap-5 overflow-x-auto whitespace-nowrap">
           {tabs.map((t) => {

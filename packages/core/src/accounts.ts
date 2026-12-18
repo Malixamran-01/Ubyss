@@ -41,7 +41,7 @@ const newSecret = (prefix: string) => `${prefix}${randomBytes(32).toString("base
 const normEmail = (email: string) => email.trim().toLowerCase();
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-function checkPassword(password: string): string[] {
+export function checkPassword(password: string): string[] {
   if (typeof password !== "string" || password.length < MIN_PASSWORD) return [`The password must be at least ${MIN_PASSWORD} characters.`];
   if (password.length > 512) return ["The password is too long."];
   return [];

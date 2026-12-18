@@ -1,4 +1,6 @@
 import * as Icons from "../ui/icons";
+import { openFeedback } from "../lib/feedback";
+import type { ShellActions } from "./DesktopBar";
 import { forgetKept } from "../lib/kept";
 import { WorkspaceAvatar } from "../ui/WorkspaceAvatar";
 import { Brand } from "../ui/brand";
@@ -191,10 +193,16 @@ export function Sidebar({
   onOpenPalette,
   open = false,
   onClose,
+  actions,
+  hidden = false,
 }: {
   onOpenPalette: () => void;
   open?: boolean;
   onClose?: () => void;
+  /** Filled with this sidebar's workspace menu and "new task", for the desktop app's bar. */
+  actions?: ShellActions;
+  /** Hidden on wide screens from the desktop app's bar; still there on a phone and for its dialogs. */
+  hidden?: boolean;
 }) {
   const navigate = useNavigate();
   const me = useMe();
@@ -242,16 +250,21 @@ export function Sidebar({
     setTimeout(() => document.getElementById("brief-main")?.focus(), 80);
   };
 
-  const wsMenu = (w: WorkspaceDto): { title: string; items: MenuItem[] } => ({
+  // On the workspace's own page (the desktop bar's menu) Open and Workflows are already in view, so they go.
+  const wsMenu = (w: WorkspaceDto, here = false): { title: string; items: MenuItem[] } => ({
     title: w.name,
     items: [
-      { label: "Open", to: `/workspaces/${w.id}`, hint: "Enter" },
-      { label: "New task here", onSelect: () => newTask(w.id), hint: "N" },
-      { label: "Workflows", to: `/workspaces/${w.id}/workflows` },
+      ...(here
+        ? []
+        : [
+            { label: "Open", to: `/workspaces/${w.id}`, hint: "Enter" },
+            { label: "New task here", onSelect: () => newTask(w.id), hint: "N" },
+            { label: "Workflows", to: `/workspaces/${w.id}/workflows` },
+          ]),
       {
         label: "Team and access",
         to: `/workspaces/${w.id}/team`,
-        divider: true,
+        divider: !here,
       },
       {
         label: "Settings, rules and triggers",
@@ -276,7 +289,11 @@ export function Sidebar({
         : []),
     ],
   });
-  const ctx = useContextMenu(wsMenu);
+  const ctx = useContextMenu((w: WorkspaceDto) => wsMenu(w));
+  if (actions) {
+    actions.wsMenu = wsMenu;
+    actions.newTask = newTask;
+  }
 
   const toggle = () => {
     setClosed((c) => {
@@ -291,11 +308,12 @@ export function Sidebar({
       data-scroll-lock-allow={open ? "" : undefined}
       aria-label="Main navigation"
       className={cx(
-        "flex h-screen w-[248px] md:w-[var(--sidebar-w,248px)] shrink-0 flex-col overflow-hidden border-r border-line bg-sunken px-3 py-4",
-        "fixed inset-y-0 left-0 z-40 transition-transform md:sticky md:top-0 md:translate-x-0",
+        "flex h-[var(--app-h)] w-[248px] md:w-[var(--sidebar-w,248px)] shrink-0 flex-col overflow-hidden border-r border-line bg-sunken px-3 py-4",
+        "fixed bottom-0 top-[var(--bar-h)] left-0 z-40 transition-transform md:sticky md:top-0 md:translate-x-0",
         open
           ? "translate-x-0 shadow-xl"
           : "invisible -translate-x-full md:visible",
+        hidden && "md:hidden",
       )}
     >
       <div className="mb-4 flex h-10 items-center gap-2 px-2">
@@ -477,6 +495,7 @@ export function Sidebar({
           title={me.user.email}
           items={[
             { label: "Your settings", to: "/settings" },
+            { label: "Send feedback", onSelect: openFeedback },
             {
               label: "Dark theme",
               checked: theme === "dark",

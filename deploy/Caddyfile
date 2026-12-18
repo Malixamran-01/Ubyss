@@ -1,0 +1,23 @@
+# Ubyss behind Caddy: HTTPS certificates from Let's Encrypt, renewed by Caddy, and HTTP sent on to HTTPS.
+# UBYSS_DOMAIN comes from .env, e.g. ubyss.example.com. Its DNS A (and AAAA) record must point at this server.
+{$UBYSS_DOMAIN} {
+	encode zstd gzip
+
+	# Live updates use a WebSocket on /v1/realtime; Caddy passes it through as it is.
+	reverse_proxy ubyss:8787 {
+		# Long-running streams (live task updates, the bridge) stay open.
+		flush_interval -1
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+
+	# Uploads and module packages are checked by Ubyss itself; this only stops runaway bodies.
+	request_body {
+		max_size 200MB
+	}
+}

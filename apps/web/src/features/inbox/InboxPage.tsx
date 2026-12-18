@@ -86,6 +86,14 @@ function Row({ item, first }: { item: InboxItemDto; first: boolean }) {
   const [changing, setChanging] = useState(false);
   const canDecide = useCan("approval:decide");
   const decide = useDecide(item.approvalId ?? "", item.runId);
+  // A rule asking before a step uses something is allowed or not; there is nothing to change.
+  const run = useQuery({
+    queryKey: ["task", item.runId],
+    queryFn: () => api.task(item.runId!),
+    staleTime: 30_000,
+    enabled: item.kind === "approval" && !item.resolved && !!item.runId,
+  });
+  const permission = !!run.data?.steps.some((s) => s.permission?.approvalId === item.approvalId);
   const read = useMutation({
     mutationFn: () => api.markRead(item.id),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ["inbox"] }),
@@ -169,6 +177,30 @@ function Row({ item, first }: { item: InboxItemDto; first: boolean }) {
         </span>
         {item.kind === "question" && !item.resolved ? (
           openLink("Open", taskLink)
+        ) : isNeeds(item) && item.approvalId && canDecide && permission ? (
+          <>
+            {openLink("Open", taskLink)}
+            <Button
+              size="sm"
+              className="!h-[34px]"
+              disabled={decide.isPending}
+              onClick={() => {
+                if (confirm("Don't allow it? This step fails, and the task stops unless a step catches the failure."))
+                  decide.mutate({ decision: "reject" });
+              }}
+            >
+              Don't allow
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              className="!h-[34px]"
+              disabled={decide.isPending}
+              onClick={() => decide.mutate({ decision: "approve" })}
+            >
+              Allow
+            </Button>
+          </>
         ) : isNeeds(item) && item.approvalId && canDecide ? (
           <>
             {openLink("Open", taskLink)}

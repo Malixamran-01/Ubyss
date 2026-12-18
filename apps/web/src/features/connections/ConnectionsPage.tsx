@@ -545,7 +545,7 @@ function OllamaModels({
     },
   });
   return (
-    <div className="flex max-h-[min(720px,calc(90vh-32px))] flex-col">
+    <div className="flex max-h-[720px] min-h-0 shrink flex-col">
       <div className="flex items-center gap-3 border-b border-line py-4 pr-4 pl-6">
         <h2 className="m-0 flex-1 truncate text-base font-medium">
           Models on {conn.name}
@@ -674,7 +674,7 @@ function ToolPermissions({
     },
   });
   return (
-    <div className="flex max-h-[min(720px,calc(90vh-32px))] flex-col">
+    <div className="flex max-h-[720px] min-h-0 shrink flex-col">
       <div className="flex items-center gap-3 border-b border-line py-4 pr-4 pl-6">
         <h2 className="m-0 flex-1 truncate text-base font-medium">
           Tool permissions on {conn.name}
@@ -814,7 +814,7 @@ function AddConnection({
   });
 
   return (
-    <div className="flex max-h-[min(720px,calc(90vh-32px))] flex-col">
+    <div className="flex max-h-[720px] min-h-0 shrink flex-col">
       <div className="flex items-center gap-3 border-b border-line py-4 pr-4 pl-6">
         <h2 className="m-0 flex-1 text-base font-medium">
           Set up a module by hand

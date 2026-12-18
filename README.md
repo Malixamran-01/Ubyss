@@ -36,6 +36,53 @@ Open http://localhost:8787. Because the container listens beyond localhost, firs
 docker compose logs ubyss
 ```
 
+### On a server, for a team (HTTPS)
+
+For testers and teams: one small Linux server (2 vCPU and 4 GB is enough for about 20 people) with Docker, a domain
+name, and ports 80 and 443 open. [Caddy](https://caddyserver.com) in front gets and renews the HTTPS certificate,
+which passkeys, browser notifications and secure cookies need.
+
+1. Point the domain's DNS A record (and AAAA, if the server has IPv6) at the server.
+2. Copy `.env.example` to `.env` and fill in `UBYSS_DOMAIN`, a long `POSTGRES_PASSWORD` and, for email, `UBYSS_SMTP_URL`
+   and `UBYSS_MAIL_FROM` (any SMTP service: Postmark, Resend, Amazon SES, Mailgun). Without email, owners hand out
+   invite and password reset links themselves.
+3. Start it with the hosted overlay, which adds Caddy and keeps Ubyss reachable only through it:
+
+```bash
+docker compose -f compose.yaml -f compose.hosted.yaml up -d
+```
+
+4. Open `https://<your domain>`, enter the setup code from `docker compose logs ubyss`, and invite people from
+   **Settings → Members**.
+
+To update, pull the new code and run the same `up -d --build`. Open apps notice the new version: the desktop app
+reloads by itself when nothing is being typed, and a browser tab offers **Reload**.
+
+**People who forget their password** use **Forgot your password?** on the sign-in page (emailed link, single use,
+30 minutes). Without email, an owner creates a link from **Settings → Members → ⋯ → Create a password reset link**
+(single use, a day). Either way every session of that person is signed out.
+
+**Feedback and errors.** Everyone has **Send feedback** in the account menu, the ☰ menu of the desktop app and the
+command palette. Owners read it in **Settings → Feedback**, with the errors the app and the server caught (repeats of
+one error count on one entry), and get an email for each piece of feedback when email is set up.
+
+### Backups
+
+The `backup` service dumps the database once a day (03:15 UTC by default) into `./backups`, keeps 14 days, and copies
+the master key beside the dumps; without that key the saved connection secrets in a dump cannot be read. A backup on
+the same disk does not survive the disk, so copy `./backups` somewhere else too (for example with `rclone sync` from
+cron, or your provider's volume snapshots). Take one now with:
+
+```bash
+docker compose exec backup sh /backup.sh now
+```
+
+Restore one (it asks before replacing the database):
+
+```bash
+sh deploy/restore.sh backups/ubyss-20261218-031500.dump
+```
+
 ### With Node only (PGlite, no Postgres server)
 
 Needs Node 22 or newer. PGlite (Postgres compiled to WebAssembly) keeps the data in `./data`.

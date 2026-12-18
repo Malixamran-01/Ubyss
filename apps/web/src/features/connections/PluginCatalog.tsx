@@ -1049,7 +1049,7 @@ export function PluginCatalog({
 
   if (adding) {
     return (
-      <div className="flex h-[min(760px,calc(90vh-32px))] flex-col">
+      <div className="flex h-[760px] min-h-0 shrink flex-col">
         {header}
         <AddOwn
           onBack={() => setAdding(false)}
@@ -1064,7 +1064,7 @@ export function PluginCatalog({
   }
   if (open) {
     return (
-      <div className="flex h-[min(760px,calc(90vh-32px))] flex-col">
+      <div className="flex h-[760px] min-h-0 shrink flex-col">
         {header}
         <Connect
           key={open.id}
@@ -1083,7 +1083,7 @@ export function PluginCatalog({
     );
   }
 
-  if (speechOnly) return <div className="flex max-h-[80dvh] flex-col">
+  if (speechOnly) return <div className="flex max-h-[80dvh] min-h-0 shrink flex-col">
     {header}
     <div className="min-h-0 space-y-4 overflow-y-auto overscroll-contain p-6">
       <p className="text-[13px] text-ink-2">Whisper Small stays local by default. Connect a provider here, then select it under Voice model in dictation settings.</p>
@@ -1097,7 +1097,7 @@ export function PluginCatalog({
   </div>;
   const empty = !list.isFetching && plugins.length === 0;
   return (
-    <div className="flex h-[min(760px,calc(90vh-32px))] flex-col">
+    <div className="flex h-[760px] min-h-0 shrink flex-col">
       {header}
       <div className="flex shrink-0 flex-col gap-3 border-b border-line px-6 py-4">
         <div className="flex flex-wrap items-center gap-3">

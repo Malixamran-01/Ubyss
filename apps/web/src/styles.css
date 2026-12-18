@@ -222,6 +222,32 @@
     height: 100%;
   }
 
+  /* The height the app has to fill: the window, less the desktop app's title bar when there is one. */
+  :root {
+    --bar-h: 0px;
+    --app-h: 100vh;
+  }
+
+  /*
+   * In the desktop app Ubyss draws its own title bar (DesktopBar). The page then scrolls in the area below it,
+   * so pinned headers and the sidebar stick under the bar rather than behind it.
+   */
+  html[data-desktop] {
+    --bar-h: 36px;
+    --app-h: calc(100vh - var(--bar-h));
+  }
+  html[data-desktop] body {
+    overflow: hidden;
+  }
+  html[data-desktop] #root {
+    position: fixed;
+    top: var(--bar-h);
+    left: 0;
+    right: 0;
+    height: var(--app-h);
+    overflow-y: auto;
+  }
+
   body {
     margin: 0;
     background: var(--bg);

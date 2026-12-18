@@ -24,6 +24,11 @@ not as a new file.
   tray instead of the command line.
 - The rest of the Local Bridge's protections, with a desktop app: keys in the system keychain, sandboxed targets,
   local prompts, rate limits.
+- **After the closed beta: the rest of hosting.** Built for the beta (December 2026): HTTPS behind Caddy
+  (`compose.hosted.yaml`), daily database dumps with the master key (`deploy/backup.sh`, `deploy/restore.sh`), password
+  reset by email or an owner's link, and feedback with caught errors in Settings, Feedback. Left: copying backups off
+  the server on their own (S3 or rclone from the backup service), point-in-time recovery, an alert to owners when one
+  error repeats often, source maps so app errors name the original file, and deleting an account with its data.
 - Running local-model inference in a separate process.
 - Hermes and OpenClaw modules.
 - **A2A beyond the demo agent.** Proven against `demo/a2a-agent` on the official SDKs (December 2026), streamed and polled. Left: one third-party public agent per version, push notifications, files in and out (`Part.url` / `raw`), and A2A's auth schemes beyond a bearer key.

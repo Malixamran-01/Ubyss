@@ -26,6 +26,7 @@ class Realtime {
 
   private running = false;
   private reconnectTimer: ReturnType<typeof setTimeout> | undefined;
+  private opened = false;
 
   /** Opens an app path; the shell sets it so clicking a notification uses the router. */
   navigate: (path: string) => void = (path) => location.assign(path);
@@ -57,6 +58,9 @@ class Realtime {
     const ws = new WebSocket(`${proto}://${location.host}/v1/realtime`);
     this.ws = ws;
     ws.onopen = () => {
+      // Back after a drop: the server may have been updated (see useUpdateWatch).
+      if (this.opened) window.dispatchEvent(new Event("ubyss:reconnected"));
+      this.opened = true;
       this.retry = 0;
       this.setConnected(true);
       this.send(ws, [...this.counts.keys()]);

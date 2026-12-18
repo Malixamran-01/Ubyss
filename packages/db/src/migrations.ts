@@ -994,4 +994,42 @@ create index if not exists runs_workspace_settled on runs (workspace_id, created
 create index if not exists trigger_events_received on trigger_events (received_at desc, id desc);
 `,
   },
+  {
+    id: "0034_password_resets",
+    sql: `
+-- Single-use links to choose a new password (ACC-007), stored as hashes only.
+create table if not exists password_resets (
+  id uuid primary key,
+  user_id uuid not null references users(id) on delete cascade,
+  token_hash text not null unique,
+  created_by uuid,
+  created_at timestamptz not null default now(),
+  expires_at timestamptz not null,
+  used_at timestamptz
+);
+create index if not exists password_resets_user on password_resets (user_id) where used_at is null;
+`,
+  },
+  {
+    id: "0035_feedback",
+    sql: `
+-- What testers send from "Send feedback", and errors the app and server catch, for owners to read.
+create table if not exists feedback (
+  id uuid primary key,
+  org_id uuid references orgs(id) on delete cascade,
+  user_id uuid references users(id) on delete set null,
+  kind text not null,
+  message text not null,
+  page text,
+  detail jsonb not null default '{}',
+  fingerprint text,
+  count integer not null default 1,
+  created_at timestamptz not null default now(),
+  last_seen_at timestamptz not null default now(),
+  resolved_at timestamptz
+);
+create index if not exists feedback_org_created on feedback (org_id, created_at desc, id desc);
+create index if not exists feedback_fingerprint on feedback (fingerprint, last_seen_at desc) where fingerprint is not null;
+`,
+  },
 ];

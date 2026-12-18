@@ -723,7 +723,7 @@ export function Drawer({ open, onClose, label, children, width = 520 }: { open: 
   const ref = useDialog(open, onClose);
   if (!open) return null;
   return createPortal(
-    <div className="fixed inset-0 z-50">
+    <div className="fixed inset-x-0 bottom-0 top-[var(--bar-h)] z-50">
       <div className="absolute inset-0 bg-black/50" onClick={onClose} aria-hidden />
       <div
         ref={ref}
@@ -745,8 +745,8 @@ export function Modal({ open, onClose, label, children, width = 480 }: { open: b
   const ref = useDialog(open, onClose);
   if (!open) return null;
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-hidden p-4 pt-[10dvh]">
-      <div className="fixed inset-0 bg-black/60" onClick={onClose} aria-hidden />
+    <div className="fixed inset-x-0 bottom-0 top-[var(--bar-h)] z-50 flex items-start justify-center overflow-hidden p-4 pt-[10dvh]">
+      <div className="fixed inset-x-0 bottom-0 top-[var(--bar-h)] bg-black/60" onClick={onClose} aria-hidden />
       <div
         ref={ref}
         role="dialog"

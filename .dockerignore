@@ -15,3 +15,4 @@ demo/.demo-account.txt
 .env
 .env.*
 apps/web/public/speech
+backups

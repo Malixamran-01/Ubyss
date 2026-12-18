@@ -605,7 +605,7 @@ export function WorkflowEditor() {
       data-scroll-lock-allow={full ? "" : undefined}
       className={
         full
-          ? "fixed inset-0 z-40 flex flex-col overflow-y-auto overscroll-contain bg-bg lg:overflow-hidden"
+          ? "fixed inset-x-0 bottom-0 top-[var(--bar-h)] z-40 flex flex-col overflow-y-auto overscroll-contain bg-bg lg:overflow-hidden"
           : "flex flex-1 flex-col lg:min-h-0"
       }
     >

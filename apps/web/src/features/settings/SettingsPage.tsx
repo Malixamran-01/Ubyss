@@ -5,11 +5,15 @@ import { api } from "../../lib/api";
 import { authKey, replaceSession, useCan, useMe } from "../../lib/auth";
 import { DevicesSection } from "./DevicesSection";
 import { DictationSection } from "./DictationSection";
+import { FeedbackSection } from "./FeedbackSection";
 import { SsoSection } from "./SsoSection";
 import { ago } from "../../lib/format";
 import { initials } from "../../lib/palette";
 import {
   Button,
+  CloseButton,
+  Modal,
+  MoreButton,
   Card,
   cx,
   ErrorNote,
@@ -52,7 +56,8 @@ type Tab =
   | "tokens"
   | "devices"
   | "sso"
-  | "dictation";
+  | "dictation"
+  | "feedback";
 
 function AccountSection() {
   const me = useMe();
@@ -279,6 +284,12 @@ function MembersSection() {
     mutationFn: (id: string) => api.revokeInvite(id),
     onSettled: refresh,
   });
+  // A single-use link to choose a new password, for the owner to hand over (ACC-007).
+  const [resetFor, setResetFor] = useState<{ name: string; url: string; expiresAt: string } | null>(null);
+  const resetLink = useMutation({
+    mutationFn: (m: { userId: string; name: string }) => api.memberPasswordReset(m.userId).then((r) => ({ name: m.name, ...r })),
+    onSuccess: setResetFor,
+  });
 
   return (
     <div className="flex flex-wrap items-start gap-6">
@@ -355,20 +366,28 @@ function MembersSection() {
                   </td>
                   <td className="px-4 py-3 text-right">
                     {canManage && !m.you ? (
-                      <button
-                        type="button"
-                        className="text-xs font-semibold text-bad hover:underline"
-                        onClick={() => {
-                          if (
-                            confirm(
-                              `Remove ${m.name}? Their sessions and access tokens stop working.`,
-                            )
-                          )
-                            remove.mutate(m.userId);
-                        }}
-                      >
-                        Remove
-                      </button>
+                      <span className="inline-flex">
+                        <MoreButton
+                          label={`Actions for ${m.name}`}
+                          title={m.name}
+                          items={[
+                            {
+                              label: "Create a password reset link",
+                              description: "Works once, for a day. You hand it over",
+                              disabled: m.role === "owner" && me.role !== "owner",
+                              onSelect: () => resetLink.mutate({ userId: m.userId, name: m.name }),
+                            },
+                            {
+                              label: "Remove…",
+                              danger: true,
+                              divider: true,
+                              onSelect: () => {
+                                if (confirm(`Remove ${m.name}? Their sessions and access tokens stop working.`)) remove.mutate(m.userId);
+                              },
+                            },
+                          ]}
+                        />
+                      </span>
                     ) : null}
                   </td>
                 </tr>
@@ -376,7 +395,26 @@ function MembersSection() {
             </tbody>
           </table>
         </div>
-        <ErrorNote error={setMemberRole.error ?? remove.error} />
+        <ErrorNote error={setMemberRole.error ?? remove.error ?? resetLink.error} />
+        <Modal open={!!resetFor} onClose={() => setResetFor(null)} label="Password reset link">
+          {resetFor ? (
+            <div className="flex flex-col gap-4 p-6">
+              <div className="flex items-start justify-between gap-3">
+                <h2 className="m-0 text-[17px] font-medium">A reset link for {resetFor.name}</h2>
+                <CloseButton onClick={() => setResetFor(null)} />
+              </div>
+              <p className="m-0 text-sm text-ink-2">
+                Send it to them yourself. It works once, until {new Date(resetFor.expiresAt).toLocaleString()}, and signs
+                them out everywhere when they use it. Anyone with the link can set the password, so send it privately.
+              </p>
+              <Input readOnly value={resetFor.url} className="font-mono text-xs" onFocus={(e) => e.currentTarget.select()} />
+              <div className="flex justify-end gap-2">
+                <Button onClick={() => setResetFor(null)}>Done</Button>
+                <Button variant="primary" onClick={() => void navigator.clipboard.writeText(resetFor.url)}>Copy link</Button>
+              </div>
+            </div>
+          ) : null}
+        </Modal>
         <ul className="m-0 grid list-none grid-cols-2 gap-2 p-0 text-xs text-muted">
           {(Object.keys(ROLE_HELP) as RoleName[]).map((r) => (
             <li key={r}>
@@ -664,7 +702,9 @@ function TokensSection() {
 export function SettingsPage() {
   const [kept, setTab] = useKept<Tab>("settings:tab", "account");
   // A pairing code from the desktop app's tray opens on Devices, with the code filled in.
-  const tab: Tab = new URLSearchParams(location.search).has("pair") && kept === "account" ? "devices" : kept;
+  // ?tab=feedback (the link in a feedback email) opens that tab; a pairing code opens Devices.
+  const asked = new URLSearchParams(location.search).get("tab") as Tab | null;
+  const tab: Tab = asked ?? (new URLSearchParams(location.search).has("pair") && kept === "account" ? "devices" : kept);
   const me = useMe();
   const canManageOrg = useCan("org:manage");
   const tabs: { key: Tab; label: string }[] = [
@@ -678,6 +718,8 @@ export function SettingsPage() {
     ...(canManageOrg ? [{ key: "sso" as const, label: "Single sign-on" }] : []),
     // Only owners download or remove on-device speech for the server.
     ...(canManageOrg ? [{ key: "dictation" as const, label: "Dictation" }] : []),
+    // Owners read what testers send and the errors Ubyss caught.
+    ...(canManageOrg ? [{ key: "feedback" as const, label: "Feedback" }] : []),
   ];
   return (
     <main className="flex flex-col gap-5 px-4 py-5 md:px-9 md:py-7">
@@ -694,7 +736,10 @@ export function SettingsPage() {
             key={t.key}
             type="button"
             aria-current={tab === t.key ? "page" : undefined}
-            onClick={() => setTab(t.key)}
+            onClick={() => {
+              if (asked) history.replaceState(null, "", location.pathname);
+              setTab(t.key);
+            }}
             className={cx(
               "-mb-px border-b-2 px-0.5 py-2.5 text-sm",
               tab === t.key
@@ -720,6 +765,8 @@ export function SettingsPage() {
         <DevicesSection />
       ) : tab === "dictation" ? (
         <DictationSection />
+      ) : tab === "feedback" && canManageOrg ? (
+        <FeedbackSection />
       ) : (
         <TokensSection />
       )}

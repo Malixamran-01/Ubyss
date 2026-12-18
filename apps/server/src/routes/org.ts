@@ -1,7 +1,7 @@
-import { isRole, type Ubyss } from "@ubyss/core";
+import { isRole, parseListCursor, UbyssError, type Ubyss } from "@ubyss/core";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { param, principal } from "../auth/guard";
+import { param, principal, RateLimiter } from "../auth/guard";
 
 const role = z.string().refine(isRole, "Unknown role.");
 const uuid = z.string().uuid();
@@ -9,6 +9,8 @@ const uuid = z.string().uuid();
 /** Members, invites and per-workspace role overrides (ACC-003, ACC-004). */
 export function orgRoutes(app: FastifyInstance, ubyss: Ubyss, publicUrl: string) {
   const a = ubyss.accounts;
+  const limiter = new RateLimiter(10, 10 * 60_000);
+  const errorLimiter = new RateLimiter(30, 5 * 60_000);
 
   app.get("/v1/org/members", { config: { guard: { auth: "user" } } }, async (req) => a.members(principal(req)));
 
@@ -19,6 +21,45 @@ export function orgRoutes(app: FastifyInstance, ubyss: Ubyss, publicUrl: string)
 
   app.delete("/v1/org/members/:userId", { config: { guard: { auth: "user", perm: "member:manage" } } }, async (req, reply) => {
     await a.removeMember(principal(req), uuid.parse(param("userId")(req)));
+    return reply.code(204).send();
+  });
+
+  // A link a member can use once to choose a new password, for an owner to hand over (no email needed).
+  app.post("/v1/org/members/:userId/password-reset", { config: { guard: { auth: "user", perm: "member:manage" } } }, async (req, reply) =>
+    reply.code(201).send(await ubyss.passwordResets.createFor(principal(req), uuid.parse(param("userId")(req)))),
+  );
+
+  // Send feedback from the app; owners read it in Settings.
+  app.post("/v1/feedback", { config: { guard: { auth: "user" } } }, async (req, reply) => {
+    const body = z.object({ message: z.string().max(4000), page: z.string().max(500).nullable().optional(), detail: z.record(z.string(), z.unknown()).optional() }).parse(req.body);
+    limiter.check(`feedback:${principal(req).userId}`);
+    return reply.code(201).send(await ubyss.feedback.send(principal(req), body));
+  });
+
+  // An error the app caught in the browser. Repeats of one error count on one entry.
+  app.post("/v1/feedback/errors", { config: { guard: { auth: "user" } } }, async (req, reply) => {
+    const body = z.object({ message: z.string().max(4000), stack: z.string().max(20000).optional(), page: z.string().max(500).optional(), detail: z.record(z.string(), z.unknown()).optional() }).parse(req.body);
+    errorLimiter.check(`errors:${principal(req).userId}`);
+    await ubyss.feedback.appError(principal(req), body);
+    return reply.code(202).send({ ok: true });
+  });
+
+  // Feedback and errors, newest first; open ones unless all=true. kind is feedback or errors.
+  app.get("/v1/feedback", { config: { guard: { auth: "user", perm: "org:manage" } } }, async (req) => {
+    const q = z.object({
+      kind: z.enum(["feedback", "errors"]).optional(),
+      all: z.enum(["true", "false"]).optional(),
+      limit: z.coerce.number().int().min(1).max(100).optional(),
+      before: z.string().max(80).optional(),
+    }).parse(req.query);
+    const before = q.before ? parseListCursor(q.before) : undefined;
+    if (q.before && !before) throw new UbyssError(422, "The request is not valid", "before is not a list cursor");
+    return ubyss.feedback.list(principal(req), { ...(q.kind ? { kind: q.kind } : {}), all: q.all === "true", ...(q.limit ? { limit: q.limit } : {}), ...(before ? { before } : {}) });
+  });
+
+  // Mark feedback or an error as dealt with, or open again.
+  app.patch("/v1/feedback/:feedbackId", { config: { guard: { auth: "user", perm: "org:manage" } } }, async (req, reply) => {
+    await ubyss.feedback.resolve(principal(req), uuid.parse(param("feedbackId")(req)), z.object({ resolved: z.boolean() }).parse(req.body).resolved);
     return reply.code(204).send();
   });
 

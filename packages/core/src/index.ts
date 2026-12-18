@@ -42,3 +42,5 @@ export { DEFAULT_REGISTRY, FEATURED, fromRegistry, guessCategory, Logos, McpDire
 export { OAuthFlows, parseState, type OAuthState } from "./oauth";
 export { MARK_END, MARK_START, Search, searchTerms } from "./search";
 export { currentModuleId, KEY_SALT } from "./legacy";
+export { Feedback } from "./feedback";
+export { PasswordResets, type PasswordResetLink } from "./password-resets";

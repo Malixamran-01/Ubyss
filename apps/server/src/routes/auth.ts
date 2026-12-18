@@ -40,6 +40,7 @@ export function authRoutes(app: FastifyInstance, opts: AuthRouteOptions) {
     setupRequired: await ubyss.accounts.setupRequired(),
     setupCodeRequired: !!opts.setupCode,
     providers: [...providers.list(), ...(saml ? [saml.provider()] : [])],
+    passwordResetByEmail: ubyss.passwordResets.emailEnabled,
     me: req.principal ? await ubyss.accounts.me(req.principal) : null,
   }));
 
@@ -79,6 +80,27 @@ export function authRoutes(app: FastifyInstance, opts: AuthRouteOptions) {
   app.post("/v1/auth/passkey", { config: PUBLIC }, async (req, reply) => {
     const body = z.object({ challengeId: z.string().uuid(), response: z.record(z.string(), z.unknown()) }).parse(req.body);
     return signedIn(reply, await ubyss.accounts.signInWithPasskey(body, meta(req)));
+  });
+
+  // Emails a single-use link to choose a new password. Answers the same whether or not the address has an account.
+  app.post("/v1/auth/password-reset", { config: PUBLIC }, async (req, reply) => {
+    const body = z.object({ email: z.string().max(320) }).parse(req.body);
+    limiter.check(`reset:${req.ip}`);
+    limiter.check(`reset:${body.email.trim().toLowerCase()}`);
+    await ubyss.passwordResets.request(body.email);
+    return reply.code(202).send({ sent: true });
+  });
+
+  // Whether a password reset link still works, and whose password it sets.
+  app.get("/v1/auth/password-reset/:token", { config: PUBLIC }, async (req) => {
+    limiter.check(`reset-check:${req.ip}`);
+    return ubyss.passwordResets.check(param("token")(req)!);
+  });
+
+  // Sets a new password from a reset link, then signs the person out everywhere.
+  app.post("/v1/auth/password-reset/:token", { config: PUBLIC }, async (req) => {
+    limiter.check(`reset-use:${req.ip}`);
+    return ubyss.passwordResets.complete(param("token")(req)!, z.object({ password: z.string() }).parse(req.body).password);
   });
 
   app.post("/v1/auth/sign-out", { config: PUBLIC }, async (req, reply) => {

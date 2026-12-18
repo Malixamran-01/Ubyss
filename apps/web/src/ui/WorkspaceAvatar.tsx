@@ -88,7 +88,7 @@ function AvatarDialog({ id, value, onClose, onChange }: {
   const upload = useRef<HTMLInputElement>(null);
   return (
     <Modal open label="Workspace avatar" onClose={onClose} width={496}>
-      <div className="flex max-h-[min(640px,calc(90dvh-32px))] flex-col">
+      <div className="flex max-h-[640px] min-h-0 shrink flex-col">
         <div className="flex shrink-0 items-center gap-3 border-b border-line px-4 py-3">
           <WorkspaceAvatar id={id} value={draft} size={40} />
           <div className="flex-1">

@@ -477,7 +477,7 @@ export function HomePage() {
                   );
                 })}
                 {wsList.length > HOME_WORKSPACES ? (
-                  <MoreRow hidden={wsList.length - HOME_WORKSPACES} open={allWorkspaces} onToggle={() => setAllWorkspaces((o) => !o)} noun="workspaces" />
+                  <MoreRow hidden={wsList.length - HOME_WORKSPACES} open={allWorkspaces} onToggle={() => setAllWorkspaces((o) => !o)} noun={wsList.length - HOME_WORKSPACES === 1 ? "workspace" : "workspaces"} />
                 ) : null}
               </ul>
             </Card>

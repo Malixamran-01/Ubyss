@@ -28,6 +28,9 @@ role in that workspace. Errors are RFC 9457 problem JSON: `{ title, detail, stat
 | GET | `/v1/auth/oidc/:provider/start` | anyone | Outside identity providers. Errors come back to the sign-in page as a message. |
 | POST | `/v1/auth/passkey` | anyone |  |
 | POST | `/v1/auth/passkey/options` | anyone | Passwordless sign-in with a passkey (ACC-002). |
+| POST | `/v1/auth/password-reset` | anyone | Emails a single-use link to choose a new password. Answers the same whether or not the address has an account. |
+| GET | `/v1/auth/password-reset/:token` | anyone | Whether a password reset link still works, and whose password it sets. |
+| POST | `/v1/auth/password-reset/:token` | anyone | Sets a new password from a reset link, then signs the person out everywhere. |
 | POST | `/v1/auth/saml/acs` | anyone |  |
 | GET | `/v1/auth/saml/metadata` | anyone |  |
 | GET | `/v1/auth/saml/start` | anyone |  |
@@ -89,6 +92,15 @@ role in that workspace. Errors are RFC 9457 problem JSON: `{ title, detail, stat
 |---|---|---|---|
 | GET | `/v1/devices` | signed in |  |
 | DELETE | `/v1/devices/:id` | signed in |  |
+
+## /v1/feedback
+
+| Method | Path | Who may call | What it does |
+|---|---|---|---|
+| GET | `/v1/feedback` | signed in, `org:manage` | Feedback and errors, newest first; open ones unless all=true. kind is feedback or errors. |
+| POST | `/v1/feedback` | signed in | Send feedback from the app; owners read it in Settings. |
+| PATCH | `/v1/feedback/:feedbackId` | signed in, `org:manage` | Mark feedback or an error as dealt with, or open again. |
+| POST | `/v1/feedback/errors` | signed in | An error the app caught in the browser. Repeats of one error count on one entry. |
 
 ## /v1/files
 
@@ -205,6 +217,7 @@ role in that workspace. Errors are RFC 9457 problem JSON: `{ title, detail, stat
 | GET | `/v1/org/members` | signed in |  |
 | PATCH | `/v1/org/members/:userId` | signed in, `member:manage` |  |
 | DELETE | `/v1/org/members/:userId` | signed in, `member:manage` |  |
+| POST | `/v1/org/members/:userId/password-reset` | signed in, `member:manage` | A link a member can use once to choose a new password, for an owner to hand over (no email needed). |
 | GET | `/v1/org/policies` | signed in, `connection:read` |  |
 | PUT | `/v1/org/policies` | signed in, `org:manage` |  |
 | GET | `/v1/org/sso` | signed in, `org:manage` | Owners see how single sign-on is set up, to hand the right values to the IdP. |

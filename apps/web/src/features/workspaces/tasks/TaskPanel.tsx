@@ -8,7 +8,8 @@ import { useKept } from "../../../lib/kept";
 import { api } from "../../../lib/api";
 import { clock, money, stepLabel } from "../../../lib/format";
 import { useDelta, useTopics } from "../../../lib/realtime";
-import { useWorkspaceCan } from "../../../lib/auth";
+import { useMe, useWorkspaceCan } from "../../../lib/auth";
+import { waiterOf, waitingLabel } from "../../../lib/waiting";
 import { useWorkspace } from "../WorkspaceLayout";
 import {
   Loader,
@@ -28,11 +29,12 @@ import { Prose } from "../../../ui/Prose";
 import { Files } from "../../../ui/Files";
 import { QuestionPanel } from "../../inbox/QuestionPanel";
 
-export function StepMarker({ step }: { step: StepDto }) {
+export function StepMarker({ step, run }: { step: StepDto; run: Pick<RunDetailDto, "createdBy"> }) {
+  const waiter = waiterOf(run, useMe().user.id);
   const label =
     step.status === "waiting"
       ? step.kind === "approval"
-        ? "Waiting on you"
+        ? `Waiting on ${waiter}`
         : "Waiting"
       : undefined;
   return <StatusPill status={step.status} iconOnly label={label} />;
@@ -124,6 +126,7 @@ function StepRow({ run, step, canRun }: { canRun: boolean; run: RunDetailDto; st
   const role = step.nodeLabel?.split(" · ")[0];
   const node = step.nodeLabel?.split(" · ").slice(1).join(" · ");
   const highlight = step.status === "waiting" || step.status === "running";
+  const waiter = waiterOf(run, useMe().user.id);
 
   return (
     <li
@@ -139,7 +142,7 @@ function StepRow({ run, step, canRun }: { canRun: boolean; run: RunDetailDto; st
         disabled={!text && !step.error && !working}
         className="flex min-h-9 w-full items-center gap-3 py-2 text-left disabled:cursor-default"
       >
-        <StepMarker step={step} />
+        <StepMarker step={step} run={run} />
         <span className="min-w-0 flex-1 text-[13px]">
           <span className="text-ink">
             {step.kind === "approval" ? "Review" : stepLabel(step.key)}
@@ -148,7 +151,7 @@ function StepRow({ run, step, canRun }: { canRun: boolean; run: RunDetailDto; st
             {step.kind === "approval"
               ? step.decider && step.decider.state !== "unsure"
                 ? ` · ${step.decider.role}`
-                : " · you"
+                : ` · ${waiter}`
               : role
                 ? ` · ${role}${node ? ` (${node})` : ""}`
                 : ""}
@@ -312,6 +315,7 @@ export function TaskPanel({ taskId, onClose }: { taskId: string; onClose: () => 
   const close = (
     <CloseButton onClick={onClose} label="Close task" />
   );
+  const me = useMe();
   if (task.isLoading)
     return (
       <div className="flex flex-col gap-4 p-5">
@@ -369,7 +373,7 @@ export function TaskPanel({ taskId, onClose }: { taskId: string; onClose: () => 
         </div>
         <div className="flex items-start gap-2.5">
           <h2 className="m-0 line-clamp-3 min-w-0 flex-1 text-lg leading-7 font-medium" title={run.title}>{run.title}</h2>
-          <StatusPill status={run.status} />
+          <StatusPill status={run.status} label={run.status === "waiting" ? waitingLabel(run, me.user.id) : undefined} />
         </div>
         <StepRail
           segs={railOf({
@@ -444,8 +448,8 @@ export function TaskPanel({ taskId, onClose }: { taskId: string; onClose: () => 
 }
 
 /** Who does a step: the role, then the model or tool in brackets. */
-export function whoOf(step: StepDto): string {
-  if (step.kind === "approval") return step.decider && step.decider.state !== "unsure" ? step.decider.role : "you";
+export function whoOf(step: StepDto, waiter = "you"): string {
+  if (step.kind === "approval") return step.decider && step.decider.state !== "unsure" ? step.decider.role : waiter;
   const [role, ...rest] = (step.nodeLabel ?? "").split(" · ");
   return role ? `${role}${rest.length ? ` (${rest.join(" · ")})` : ""}` : "";
 }
@@ -454,7 +458,7 @@ export function whoOf(step: StepDto): string {
 function StepDetail({ run, step, onBack, canDecide, canRun }: { canRun: boolean; run: RunDetailDto; step: StepDto; onBack: () => void; canDecide: boolean }) {
   const live = useDelta(run.id, step.key);
   const text = step.status === "running" ? live : step.output;
-  const who = whoOf(step);
+  const who = whoOf(step, waiterOf(run, useMe().user.id));
   return (
     <div className="flex flex-col gap-4">
       <button
@@ -466,7 +470,7 @@ function StepDetail({ run, step, onBack, canDecide, canRun }: { canRun: boolean;
         All steps
       </button>
       <div className="flex items-start gap-3">
-        <StepMarker step={step} />
+        <StepMarker step={step} run={run} />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <h3 className="m-0 text-base font-medium">{step.kind === "approval" ? "Review" : stepLabel(step.key)}</h3>
           <span className="text-[13px] text-muted">

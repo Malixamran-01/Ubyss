@@ -83,7 +83,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   await app.register(cors, { origin: [/^http:\/\/localhost(:\d+)?$/, /^http:\/\/127\.0\.0\.1(:\d+)?$/], credentials: true });
   await app.register(websocket);
 
-  app.setErrorHandler((err, _req, reply) => {
+  app.setErrorHandler((err, req, reply) => {
     if (err instanceof UbyssError) {
       return problem(reply, {
         type: "about:blank",
@@ -103,6 +103,10 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     const status = (err as { statusCode?: number }).statusCode;
     if (status && status < 500) return problem(reply, { type: "about:blank", title: (err as Error).message, status });
     app.log.error(err);
+    // Kept for the organisation's owners to see in Settings, Feedback (ACC-008).
+    void ubyss.feedback
+      .serverError(req.principal ?? null, { message: (err as Error).message ?? String(err), ...((err as Error).stack ? { stack: (err as Error).stack! } : {}), method: req.method, url: req.url })
+      .catch(() => undefined);
     return problem(reply, { type: "about:blank", title: "Something went wrong", status: 500 });
   });
 

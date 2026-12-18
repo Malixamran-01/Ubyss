@@ -14,6 +14,9 @@ services:
       # install from before the rename from Conclave keeps its data. They are internal only.
       UBYSS_DATABASE_URL: postgres://conclave:${POSTGRES_PASSWORD:-conclave}@postgres:5432/conclave
       UBYSS_PUBLIC_URL: ${UBYSS_PUBLIC_URL:-http://localhost:8787}
+      # Email for password resets, invites, feedback and digests: smtp://user:pass@host:587 or smtps://…
+      UBYSS_SMTP_URL: ${UBYSS_SMTP_URL:-}
+      UBYSS_MAIL_FROM: ${UBYSS_MAIL_FROM:-}
       # Optional sign-in providers; see README.
       UBYSS_SPEECH_URL: ${UBYSS_SPEECH_URL:-}
       UBYSS_SPEECH_MODEL: ${UBYSS_SPEECH_MODEL:-}
@@ -46,6 +49,28 @@ services:
       timeout: 5s
       retries: 20
     mem_limit: 2g
+
+  # A dump of the database and a copy of the master key every day, kept in ./backups (deploy/backup.sh).
+  # Restore with: sh deploy/restore.sh backups/ubyss-<date>.dump
+  backup:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    entrypoint: ["sh", "/backup.sh"]
+    environment:
+      PGHOST: postgres
+      PGUSER: conclave
+      PGPASSWORD: ${POSTGRES_PASSWORD:-conclave}
+      PGDATABASE: conclave
+      UBYSS_BACKUP_KEEP_DAYS: ${UBYSS_BACKUP_KEEP_DAYS:-14}
+      UBYSS_BACKUP_AT: ${UBYSS_BACKUP_AT:-03:15}
+    volumes:
+      - ./deploy/backup.sh:/backup.sh:ro
+      - ./backups:/backups
+      - conclave-data:/data:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    mem_limit: 512m
 
 volumes:
   conclave-data:

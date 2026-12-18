@@ -1,5 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, shell, Tray, type MenuItemConstructorOptions } from "electron";
 import { bridgeHome, loadDevice, loadTargets, pair, runBridge, type BridgeState } from "@ubyss/bridge";
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { dirname, join } from "node:path";
@@ -62,39 +63,86 @@ const serverUrl = () => (settings.server || LOCAL_URL).replace(/\/+$/, "");
 
 // ------------------------------------------------------------------ window
 
+const APP_ID = "app.ubyss.desktop";
+
+/**
+ * Windows names a notification after the app ID's Start-menu shortcut. Run from the repo there is none, so it
+ * falls back to electron.exe and says "Electron". Registering the ID's name and icon for this user fixes that.
+ */
+function registerAppId() {
+  if (process.platform !== "win32") return;
+  const key = `HKCU\\Software\\Classes\\AppUserModelId\\${APP_ID}`;
+  // Full path: a PATH without System32 must not stop it.
+  const reg = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "reg.exe");
+  try {
+    execFileSync(reg, ["add", key, "/v", "DisplayName", "/t", "REG_SZ", "/d", "Ubyss", "/f"], { stdio: "ignore", windowsHide: true });
+    execFileSync(reg, ["add", key, "/v", "IconUri", "/t", "REG_SZ", "/d", asset("icon.png"), "/f"], { stdio: "ignore", windowsHide: true });
+  } catch {
+    /* notifications still work, under Electron's name */
+  }
+}
+
 function windowIcon() {
   return nativeImage.createFromPath(asset("icon.png"));
 }
 
+/** The height of the bar Ubyss draws in place of the system title bar (it matches the web app's --bar-h). */
+const BAR_HEIGHT = 36;
+
+ipcMain.on("page:reload", () => win?.webContents.reload());
+ipcMain.on("page:zoom", (_e, step: unknown) => {
+  const contents = win?.webContents;
+  if (!contents) return;
+  contents.setZoomLevel(step === 0 ? 0 : Math.max(-3, Math.min(4, contents.getZoomLevel() + (step === 1 ? 0.5 : -0.5))));
+});
+ipcMain.on("app:quit", () => void quit());
+
 function openWindow(path = "") {
   if (server.kind === "unreachable") return openChooser();
   if (!win) {
+    const mac = process.platform === "darwin";
     win = new BrowserWindow({
       width: 1320,
       height: 860,
       minWidth: 420,
       minHeight: 520,
       show: false,
-      backgroundColor: "#0B0B0C",
-      autoHideMenuBar: true,
+      backgroundColor: "#070708",
       title: "Ubyss",
       icon: windowIcon(),
-      webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
+      // No system title bar: Ubyss draws its own, like Claude's and Discord's, and Windows and Linux keep their
+      // window buttons on top of it in the bar's colours. On a Mac the traffic lights sit in the bar instead.
+      titleBarStyle: "hidden",
+      ...(mac ? { trafficLightPosition: { x: 14, y: 11 } } : { titleBarOverlay: { color: "#070708", symbolColor: "#A1A1A6", height: BAR_HEIGHT } }),
+      webPreferences: { preload: join(here, "page-preload.cjs"), sandbox: true, contextIsolation: true, nodeIntegration: false },
     });
     win.removeMenu();
+    const contents = win.webContents;
+    // Alt+Left and Alt+Right go back and forward, Ctrl+R reloads, as in a browser.
+    contents.on("before-input-event", (e, input) => {
+      if (input.type !== "keyDown") return;
+      if (input.alt && !input.control && !input.meta && input.key === "ArrowLeft") contents.navigationHistory.goBack();
+      else if (input.alt && !input.control && !input.meta && input.key === "ArrowRight") contents.navigationHistory.goForward();
+      else if ((input.control || input.meta) && !input.alt && input.key.toLowerCase() === "r") contents.reload();
+      else return;
+      e.preventDefault();
+    });
     // Links to other sites open in the browser; Ubyss's own pages stay here.
-    win.webContents.setWindowOpenHandler(({ url }) => {
-      if (new URL(url).origin === new URL(serverUrl()).origin) return { action: "allow" };
+    contents.setWindowOpenHandler(({ url }) => {
+      if (new URL(url).origin === new URL(serverUrl()).origin) {
+        void contents.loadURL(url);
+        return { action: "deny" };
+      }
       if (/^https?:/.test(url)) void shell.openExternal(url);
       return { action: "deny" };
     });
-    win.webContents.on("will-navigate", (e, url) => {
+    contents.on("will-navigate", (e, url) => {
       if (new URL(url).origin !== new URL(serverUrl()).origin) {
         e.preventDefault();
         if (/^https?:/.test(url)) void shell.openExternal(url);
       }
     });
-    // Closing the window keeps Ubyss in the tray, like a chat app; Quit is in the tray's menu.
+    // Closing the window keeps Ubyss in the tray, like a chat app; Quit is in the tray's menu and the bar's.
     win.on("close", (e) => {
       if (quitting) return;
       e.preventDefault();
@@ -348,7 +396,8 @@ if (!app.requestSingleInstanceLock()) {
   app.on("activate", () => openWindow());
 
   void app.whenReady().then(async () => {
-    app.setAppUserModelId("app.ubyss.desktop");
+    app.setAppUserModelId(APP_ID);
+    registerAppId();
     settings = loadSettings();
     local = new LocalServer(repoRoot, join(app.getPath("userData"), "server.log"), process.execPath);
     // First run: start with the computer, like the chat apps in the tray. The setting can be turned off there.

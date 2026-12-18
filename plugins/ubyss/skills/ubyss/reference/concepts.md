@@ -29,6 +29,10 @@ switch, and egress limited to the hosts the module declares.
   be used without the sign-in leaving the computer. Each connection on a bridge gets its own worker.
 - Some connections have **choices** options, such as Claude Code's "Tool permissions" (search the web, read
   pages, change files, run commands). Anything not ticked is refused.
+- A command-line agent works in a new empty folder each run, removed afterwards, and cannot read or write
+  anywhere else. To let it keep a running document, set the connection's **Folders it may use** (`folders`,
+  one per line or separated by semicolons; Claude Code and Copilot) and tick change or create files. Each
+  folder must exist on the computer it runs on, or the run is refused.
 - **Your plan** connections belong to one person: only tasks they start may use them.
 
 ## Workspaces, roles and task types
@@ -47,6 +51,9 @@ switch, and egress limited to the hosts the module declares.
   `cancelled`. Steps can also be `skipped` or `not_taken` (no connector led to them).
 - Approvals and agents' questions reach the inbox and, when set, people's notifications and the workspace's
   channels. Urgent approvals reach people even in quiet hours.
+- A task's approvals reach the inbox of the person who started it (`createdBy` on a task); anyone with
+  `approval:decide` in the workspace may still answer them. A task a schedule, webhook, channel or event started
+  has no `createdBy`.
 - The **trace** shows every attempt: node, prompt size, tokens, cost, time, what the rules said, and who
   decided each approval.
 - **Approvals a model decides.** An approval step with a `decider`, and "Ask first" rules when the workspace has
@@ -112,3 +119,10 @@ minutes or once an hour's spend passes a quarter of its monthly budget; a webhoo
 Calls that change the outside world (tools marked as writing, agents, automations) are journalled before they
 are sent, so a restart never sends one twice. The workflow editor warns when a writing step has no approval
 before it.
+
+## Accounts: resets and feedback
+
+A forgotten password is reset from an emailed link (single use, 30 minutes) or, without email, a link an owner
+creates (single use, a day). Using one signs the person out everywhere; a second factor still applies at sign-in.
+Feedback people send and errors the app and server catch are kept in Ubyss for owners (Settings, Feedback); repeats of
+one error within a day count on one entry.

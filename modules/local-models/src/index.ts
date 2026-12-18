@@ -114,7 +114,12 @@ export function localModels(runtime: LocalModels): UbyssModule {
           .filter((m) => ids.includes(m.id) && !m.problem)
           .map((m) => ({ id: m.id, kind: m.kind, parametersB: parametersOf(m.parameters ?? m.id), loaded: loaded.has(m.id), fits: m.fits !== "too-large" }));
         const pick = pickModel(task, candidates, named);
-        if (!pick) throw new NodeCallError("not_found", "No local model here can answer this request. Add a chat model to the connection.", false);
+        if (!pick) {
+          // The connection names models that were deleted from this machine: say which, not "add one".
+          const gone = ids.filter((id) => !models.some((m) => m.id === id));
+          if (gone.length) throw new NodeCallError("not_found", `Not on this machine any more: ${gone.join(", ")}. Download ${gone.length === 1 ? "it" : "them"} again in Connections, or choose other models for this connection.`, false);
+          throw new NodeCallError("not_found", "No local model here can answer this request. Add a chat model to the connection.", false);
+        }
         return { model: pick };
       };
 

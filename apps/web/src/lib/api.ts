@@ -1,5 +1,7 @@
 import type { SpeechChoice } from "@ubyss/contract";
 import type {
+  FeedbackDto,
+  PasswordResetLinkDto,
   InboxCountsDto,
   TaskTotalsDto,
   LocalSpeechDto,
@@ -208,6 +210,20 @@ export const api = {
   removePasskey: (id: string) =>
     request<void>("DELETE", `/v1/me/passkeys/${encodeURIComponent(id)}`),
   signOut: () => request<void>("POST", "/v1/auth/sign-out"),
+  /** Emails a reset link; the answer is the same whether or not the address has an account (ACC-007). */
+  requestPasswordReset: (email: string) => request<{ sent: true }>("POST", "/v1/auth/password-reset", { email }),
+  checkPasswordReset: (token: string) => request<{ email: string }>("GET", `/v1/auth/password-reset/${encodeURIComponent(token)}`),
+  completePasswordReset: (token: string, password: string) =>
+    request<{ email: string }>("POST", `/v1/auth/password-reset/${encodeURIComponent(token)}`, { password }),
+  memberPasswordReset: (userId: string) => request<PasswordResetLinkDto>("POST", `/v1/org/members/${userId}/password-reset`),
+  /** Feedback and caught errors (ACC-008). */
+  sendFeedback: (body: { message: string; page?: string | null; detail?: Record<string, string | number | boolean> }) =>
+    request<{ id: string }>("POST", "/v1/feedback", body),
+  reportError: (body: { message: string; stack?: string; page?: string; detail?: Record<string, string | number | boolean> }) =>
+    request<{ ok: true }>("POST", "/v1/feedback/errors", body),
+  feedback: (opts: { kind?: "feedback" | "errors"; all?: boolean; before?: string }) =>
+    request<FeedbackDto[]>("GET", `/v1/feedback?${new URLSearchParams({ limit: "50", ...(opts.kind ? { kind: opts.kind } : {}), ...(opts.all ? { all: "true" } : {}), ...(opts.before ? { before: opts.before } : {}) })}`),
+  resolveFeedback: (id: string, resolved: boolean) => request<void>("PATCH", `/v1/feedback/${id}`, { resolved }),
   inviteInfo: (token: string) =>
     request<{ orgName: string; role: RoleName; email: string | null }>(
       "GET",

@@ -1,4 +1,6 @@
 import { Search } from "./search";
+import { Feedback } from "./feedback";
+import { PasswordResets } from "./password-resets";
 import { KEY_SALT } from "./legacy";
 import { newId } from "@ubyss/contract";
 import { migrate, type Db } from "@ubyss/db";
@@ -72,6 +74,10 @@ export interface Ubyss {
   accounts: Accounts;
   access: Access;
   notifier: Notifier;
+  /** "Forgot password" links (ACC-007). */
+  passwordResets: PasswordResets;
+  /** Feedback people send and errors the app and server catch (ACC-008). */
+  feedback: Feedback;
   mfa: SecondFactors;
   /** Local Bridge devices (SRS 8.8). */
   devices: Devices;
@@ -137,6 +143,8 @@ export async function createUbyss(opts: UbyssOptions): Promise<Ubyss> {
     accounts,
     access,
     notifier,
+    passwordResets: new PasswordResets(opts.db, { mailer: opts.notifications?.mailer, publicUrl }),
+    feedback: new Feedback(opts.db, { mailer: opts.notifications?.mailer, publicUrl }),
     mfa,
     devices,
     plugins,

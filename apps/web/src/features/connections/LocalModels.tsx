@@ -2534,7 +2534,7 @@ export function LocalModelsWindow({
     current && chosen.includes(current) ? current : (chosen[0] ?? null);
 
   return (
-    <div className="flex max-h-[min(760px,calc(90vh-32px))] flex-col">
+    <div className="flex max-h-[760px] min-h-0 shrink flex-col">
       <div className="flex items-center gap-3 border-b border-line py-4 pr-4 pl-6">
         <div className="flex min-w-0 flex-1 flex-col">
           <h2 className="m-0 truncate text-base font-medium">{conn.name}</h2>

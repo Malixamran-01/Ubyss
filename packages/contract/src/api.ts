@@ -406,6 +406,8 @@ export interface RunSummaryDto {
   currentStep: string | null;
   /** How many times it was resumed after failing or being cancelled. */
   resumes?: number;
+  /** The person who started it; absent when a schedule, webhook, channel or event did. Its approvals wait on them. */
+  createdBy?: { id: string; name: string };
 }
 
 export interface RunDetailDto extends RunSummaryDto {
@@ -652,6 +654,8 @@ export interface AuthStateDto {
   setupCodeRequired: boolean;
   /** Outside sign-in: OIDC, GitHub and SAML. `startUrl` is where the button goes. */
   providers: { id: string; name: string; startUrl: string }[];
+  /** "Forgot password" can email a link; without email an owner creates one (ACC-007). */
+  passwordResetByEmail: boolean;
   me: MeDto | null;
 }
 
@@ -1668,4 +1672,27 @@ export interface RunnerStatusDto {
     family: string | null;
   }[];
   detail: string;
+}
+
+/** Something a person sent from "Send feedback", or an error the app or server caught (ACC-008). */
+export interface FeedbackDto {
+  id: string;
+  kind: "feedback" | "app_error" | "server_error";
+  message: string;
+  /** The page it came from, like /workspaces/…/tasks. */
+  page: string | null;
+  /** For errors: the stack, browser and version; for feedback, only what the person chose to include. */
+  detail: Record<string, unknown>;
+  /** How many times the same error was seen. */
+  count: number;
+  from: { name: string; email: string } | null;
+  createdAt: string;
+  lastSeenAt: string;
+  resolvedAt: string | null;
+}
+
+/** A link to choose a new password, created by an owner to hand over (ACC-007). */
+export interface PasswordResetLinkDto {
+  url: string;
+  expiresAt: string;
 }

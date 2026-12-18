@@ -80,5 +80,9 @@ Worked workflows: [examples/](examples/).
 - **Resume a failed task; don't start it again.** Read why it failed, fix the cause (the workflow, a role, a
   rule, the budget) and resume it (`ubyss_resume_task`): finished steps are kept and not paid for twice. Start
   over only when the brief itself was wrong.
+- **Never touch passwords.** Password reset links (`POST /v1/org/members/:userId/password-reset`) are for
+  an owner to hand over themselves; never create one unless the user asks for that person, never send it
+  anywhere yourself, and never call the public reset routes for someone else.
+- **Feedback is the user's voice.** Send `POST /v1/feedback` only with words the user gave you for it.
 - **Report plainly.** Give task ids as links `<base>/workspaces/<wsId>/tasks/<taskId>`, costs with their period,
   and who a task is waiting on.

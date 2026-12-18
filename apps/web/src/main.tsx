@@ -1,4 +1,5 @@
 import "./lib/legacy-storage";
+import { reportError } from "./lib/feedback";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createRootRoute,
@@ -24,6 +25,7 @@ import { realtime } from "./lib/realtime";
 import "./lib/theme";
 import { AuthGate } from "./shell/AuthGate";
 import "./styles.css";
+import { markDesktop } from "./lib/desktop";
 import { Loader } from "./ui";
 
 /**
@@ -118,6 +120,11 @@ const routeTree = root.addChildren([
     path: "/invite/$token",
     component: () => <Navigate to="/" />,
   }),
+  createRoute({
+    getParentRoute: () => root,
+    path: "/reset/$token",
+    component: () => <Navigate to="/" />,
+  }),
   workspace.addChildren([
     createRoute({
       getParentRoute: () => workspace,
@@ -175,7 +182,13 @@ const router = createRouter({
   routeTree,
   defaultPreload: "intent",
   scrollRestoration: true,
+  // In the desktop app the page scrolls in #root (below the title bar), not the window.
+  scrollToTopSelectors: ["#root"],
+  // A page that fails to draw is reported to the owners (ACC-008), then shows the router's error view.
+  defaultOnCatch: (error) => reportError(error),
 });
+
+markDesktop();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

@@ -310,6 +310,12 @@ export function bridgeDock(hub: BridgeHub): UbyssModule {
           options: AGENT_TOOLS,
           help: "For Claude Code on your plan: what it may use without asking. Anything not ticked is refused.",
         },
+        {
+          key: "folders",
+          label: "Folders it may use",
+          type: "string",
+          help: "For Claude Code or Copilot on your plan: folders on that computer it may read, and change if Edit or Write is ticked, such as where it keeps a running document. One per line or separated by semicolons.",
+        },
         { key: "timeoutMinutes", label: "Most minutes per run", type: "number" },
       ],
       permissions: { egress: [], secrets: [] },
@@ -330,7 +336,7 @@ export function bridgeDock(hub: BridgeHub): UbyssModule {
       };
       // Settings meant for the module on that computer travel with the first message; where it runs is ours.
       const passed: Record<string, unknown> = {};
-      for (const k of ["model", "mode", "allowedTools", "timeoutMinutes"]) if (ctx.config[k] !== undefined && ctx.config[k] !== "") passed[k] = ctx.config[k];
+      for (const k of ["model", "mode", "allowedTools", "folders", "timeoutMinutes"]) if (ctx.config[k] !== undefined && ctx.config[k] !== "") passed[k] = ctx.config[k];
       return cmpInstance(client, { config: passed });
     },
   });

@@ -1,4 +1,5 @@
 import { WorkspaceAvatar } from "../ui/WorkspaceAvatar";
+import { openFeedback } from "../lib/feedback";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -111,6 +112,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
     const actions: [string, string, () => void][] = [
       ["new-ws", "Create a workspace", go("/workspaces/new")],
       ["add-conn", "Add a connection", go("/connections")],
+      ["feedback", "Send feedback", openFeedback],
       ["light", "Use light theme", () => setTheme("light")],
       ["dark", "Use dark theme", () => setTheme("dark")],
       ["system", "Match system theme", () => setTheme("system")],
@@ -146,7 +148,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
   const waitingFirst = q.length >= 2 && !found.data;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 px-4 pt-[10vh]" onMouseDown={onClose}>
+    <div className="fixed inset-x-0 bottom-0 top-[var(--bar-h)] z-50 flex items-start justify-center bg-black/40 px-4 pt-[10vh]" onMouseDown={onClose}>
       <div
         role="dialog"
         aria-modal="true"

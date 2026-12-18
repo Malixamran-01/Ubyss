@@ -1,10 +1,11 @@
 import * as Icons from "../../../ui/icons";
-import type { RunStatus, RunSummaryDto } from "@ubyss/contract";
+import type { RunSummaryDto } from "@ubyss/contract";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { useState } from "react";
 import { api, cursorOf, TASK_PAGE } from "../../../lib/api";
-import { useWorkspaceCan } from "../../../lib/auth";
+import { useMe, useWorkspaceCan } from "../../../lib/auth";
+import { isMine, waitingLabel } from "../../../lib/waiting";
 import { ago, byDay, clock, money, stepLabel, type DayBucket } from "../../../lib/format";
 import {
   Button,
@@ -33,30 +34,37 @@ type Group = {
   key: string;
   title: string;
   note?: string;
-  match: (s: RunStatus) => boolean;
+  match: (t: RunSummaryDto, meId: string) => boolean;
 };
 const GROUPS: Group[] = [
   {
     key: "waiting",
     title: "Waiting on you",
     note: "Oldest first",
-    match: (s) => s === "waiting",
+    match: (t, me) => t.status === "waiting" && isMine(t, me),
+  },
+  {
+    // Approvals go to whoever started the task, so these wait on a teammate.
+    key: "others",
+    title: "Waiting on others",
+    note: "Oldest first",
+    match: (t, me) => t.status === "waiting" && !isMine(t, me),
   },
   {
     key: "running",
     title: "Running",
-    match: (s) => s === "running" || s === "queued",
+    match: (t) => t.status === "running" || t.status === "queued",
   },
   {
     key: "stopped",
     title: "Stopped",
-    match: (s) => s === "failed" || s === "cancelled",
+    match: (t) => t.status === "failed" || t.status === "cancelled",
   },
   {
     key: "done",
     title: "Finished",
     note: "Saved to the Library",
-    match: (s) => s === "succeeded",
+    match: (t) => t.status === "succeeded",
   },
 ];
 const CLOSED_KEY = "ubyss.tasks.closedGroups";
@@ -79,7 +87,7 @@ function DayHeader({ bucket, count, open, onToggle }: { bucket: DayBucket; count
   );
 }
 
-function subline(t: RunSummaryDto): { text: string; bad?: boolean } {
+function subline(t: RunSummaryDto, meId: string): { text: string; bad?: boolean } {
   if (t.status === "failed") {
     // "Report failed: …" names the step; the whole error is one click away in the expanded card.
     const at = t.error?.match(/^(.{1,60}?) failed:/)?.[1];
@@ -92,7 +100,7 @@ function subline(t: RunSummaryDto): { text: string; bad?: boolean } {
   const at = Math.min(t.stepsDone + 1, t.stepsTotal);
   const now = t.currentStep ? stepLabel(t.currentStep) : null;
   if (t.status === "waiting")
-    return { text: `${now ?? "Review"} · since ${clock(t.createdAt)}` };
+    return { text: `${now ?? "Review"}${isMine(t, meId) ? "" : ` · ${t.createdBy!.name}`} · since ${clock(t.createdAt)}` };
   return { text: `${now ? `${now} · ` : ""}step ${at} of ${t.stepsTotal}` };
 }
 
@@ -148,6 +156,7 @@ export function TasksTab() {
   const qc = useQueryClient();
   const canRun = useWorkspaceCan(ws.data, "task:run");
   const canDecide = useWorkspaceCan(ws.data, "approval:decide");
+  const me = useMe();
   // Tasks opened in place in the list; each shows its steps and what needs you.
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const flip = (id: string, open?: boolean) =>
@@ -272,7 +281,7 @@ export function TasksTab() {
     });
 
   const renderRow = (t: RunSummaryDto) => {
-    const sub = subline(t);
+    const sub = subline(t, me.user.id);
     const selected = t.id === taskId;
     const isOpen = expanded.has(t.id);
     const m = menuFor(t);
@@ -291,7 +300,7 @@ export function TasksTab() {
           selected && !isOpen && "!bg-selected",
         )}
       >
-        <StatusPill status={t.status} iconOnly />
+        <StatusPill status={t.status} iconOnly label={t.status === "waiting" ? waitingLabel(t, me.user.id) : undefined} />
         <button
           type="button"
           onClick={() => flip(t.id)}
@@ -311,7 +320,7 @@ export function TasksTab() {
               "text-muted",
             )}
           >
-            {sub.bad ? <span className="mr-1 text-ink-2">{t.taskTypeName} ·</span> : null}
+            {sub.bad ? <span className="text-ink-2">{t.taskTypeName} · </span> : null}
             {sub.text}
           </span>
         </button>
@@ -374,9 +383,9 @@ export function TasksTab() {
 
 
       {GROUPS.map((g) => {
-        const rows = all.filter((t) => g.match(t.status));
+        const rows = all.filter((t) => g.match(t, me.user.id));
         if (!rows.length) return null;
-        if (g.key === "waiting")
+        if (g.key === "waiting" || g.key === "others")
           rows.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
         const isClosed = !!closed[g.key];
         const settledGroup = SETTLED_GROUPS.has(g.key);

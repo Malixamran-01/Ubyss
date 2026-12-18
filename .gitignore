@@ -4,6 +4,15 @@ apps/web/public/speech/
 dist/
 *.tsbuildinfo
 coverage/
+# Packed builds: npm packs, plugin zips, desktop installers
+*.tgz
+*.zip
+release/
+# Tool caches
+.vite/
+.turbo/
+.cache/
+.eslintcache
 
 # Local data: the database, downloaded models and master.key live here
 data/
@@ -53,3 +62,8 @@ CLAUDE.md
 docs/study-guide/
 docs/ubyss-study-guide.pdf
 docs/research/study-guide/
+
+# Database dumps and the master key copy (deploy/backup.sh)
+backups/
+*.dump
+*.sql.gz

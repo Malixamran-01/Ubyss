@@ -233,6 +233,17 @@ export default defineModule({
       // 1.0 agents must be told the version; an empty value means 0.3.
       ...(wire === "1.0" ? { "a2a-version": "1.0" } : {}),
     });
+    /** A request to the agent; when the agent cannot be reached at all, the error says where it looked. */
+    const reach = async (url: string, init: RequestInit): Promise<Response> => {
+      try {
+        return await ctx.fetch(url, init);
+      } catch (err) {
+        if (err instanceof NodeCallError || init.signal?.aborted) throw err;
+        const cause = (err as { cause?: { code?: string; message?: string } })?.cause;
+        const why = cause?.code ?? cause?.message ?? (err as Error)?.message ?? "no answer";
+        throw new NodeCallError("unavailable", `Could not reach the agent at ${new URL(url).host} (${why}). Check that it is running and that Agent address is right.`, true);
+      }
+    };
 
     let cached:
       { at: number; card: Card; endpoint: string; wire: Wire } | undefined;
@@ -249,7 +260,7 @@ export default defineModule({
       let card: Card | undefined;
       let last: NodeCallError | undefined;
       for (const url of candidates) {
-        const res = await ctx.fetch(url, {
+        const res = await reach(url, {
           headers: headers(),
           ...(signal ? { signal } : {}),
         });
@@ -317,7 +328,7 @@ export default defineModule({
       signal: AbortSignal,
     ): AsyncGenerator<StreamItem> {
       const { endpoint, wire } = await agent(signal);
-      const res = await ctx.fetch(endpoint, {
+      const res = await reach(endpoint, {
         method: "POST",
         headers: {
           ...headers(wire),
@@ -395,7 +406,7 @@ export default defineModule({
       signal?: AbortSignal,
     ): Promise<T> => {
       const { endpoint, wire } = await agent(signal);
-      const res = await ctx.fetch(endpoint, {
+      const res = await reach(endpoint, {
         method: "POST",
         headers: { ...headers(wire), "content-type": "application/json" },
         body: JSON.stringify({

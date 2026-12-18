@@ -3,6 +3,8 @@ import { topics, type RunDetailDto, type StepDto } from "@ubyss/contract";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { api } from "../../../lib/api";
+import { useMe } from "../../../lib/auth";
+import { waiterOf } from "../../../lib/waiting";
 import { money, stepLabel } from "../../../lib/format";
 import { useDelta, useTopics } from "../../../lib/realtime";
 import { cx, ErrorLine, ErrorNote, Loader } from "../../../ui";
@@ -110,7 +112,7 @@ function InlineStep({ run, step, canDecide, canRun }: { canRun: boolean; run: Ru
   const { taskId } = useParams({ strict: false }) as { taskId?: string };
   const { step: openStep } = useSearch({ strict: false }) as { step?: string };
   const selected = taskId === run.id && openStep === step.key;
-  const who = whoOf(step);
+  const who = whoOf(step, waiterOf(run, useMe().user.id));
   const running = step.status === "running" || ((step.kind === "agent" || step.kind === "automation") && step.status === "waiting" && !step.question);
   // The last words a running model wrote, or the last thing an outside agent reported.
   const tail = running ? (live || step.progress?.at(-1) || "").replace(/\s+/g, " ").trim().slice(-160) : "";
@@ -127,7 +129,7 @@ function InlineStep({ run, step, canDecide, canRun }: { canRun: boolean; run: Ru
           selected && "!bg-selected",
         )}
       >
-        <StepMarker step={step} />
+        <StepMarker step={step} run={run} />
         <span className="min-w-0 flex-1 truncate">
           <span className="text-ink">{step.kind === "approval" ? "Review" : stepLabel(step.key)}</span>
           {who ? <span className="text-muted"> · {who}</span> : null}

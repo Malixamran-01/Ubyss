@@ -127,11 +127,22 @@ export function NewTaskCard({
     },
   });
 
+  // Connections the workflow's roles run on, to warn before a task that would stop at one that is down.
+  const connections = useQuery({ queryKey: ["connections"], queryFn: api.connections, staleTime: 60_000 });
   if (!taskType) return null;
   const rest = taskType.inputFields.slice(1);
   // Only roles that required steps call must have a node; optional steps are skipped without one.
   const requiredRoles = new Set(taskType.steps.flatMap((s) => ("role" in s && !s.optional && !s.disabled ? [s.role] : [])));
   const unfilled = ws.roles.filter((r) => requiredRoles.has(r.key) && (!r.connectionId || !r.model));
+  const down = new Map<string, { name: string; status: string; roles: string[] }>();
+  for (const r of ws.roles) {
+    if (!requiredRoles.has(r.key) || !r.connectionId || !r.model) continue;
+    const c = connections.data?.find((x) => x.id === r.connectionId);
+    if (!c || (c.status !== "unreachable" && c.status !== "signed_out")) continue;
+    const entry = down.get(c.id) ?? { name: c.name, status: c.status, roles: [] };
+    entry.roles.push(r.name);
+    down.set(c.id, entry);
+  }
   const set = (key: string, value: string) => setBrief((b) => ({ ...b, [key]: value }));
   const ready = !draft && (!active || (plan?.fits && !preview.isFetching && !preview.isError) === true) && canRun && !!main && !!text.trim() && unfilled.length === 0;
   const missing = rest.filter((f) => f.required && !f.default && !(brief[f.key] ?? "").trim());
@@ -153,6 +164,13 @@ export function NewTaskCard({
           <Link to={`/workspaces/${ws.id}/team`}>Choose one in Team</Link>
         </p>
       ) : null}
+      {[...down.values()].map((d) => (
+        <p key={d.name} className="m-0 px-1 text-[13px] text-warn-ink">
+          {d.roles.length > 1 ? `${d.roles.slice(0, -1).join(", ")} and ${d.roles.at(-1)} use` : `${d.roles[0]} uses`} {d.name}, which{" "}
+          {d.status === "signed_out" ? "was signed out" : "couldn't be reached"} at its last check, so the task may stop there.{" "}
+          <Link to="/connections">Check it in Connections</Link>
+        </p>
+      ))}
       {missing.length > 0 && text.trim() ? (
         <p className="m-0 px-1 text-[13px] text-warn-ink">
           {missing.map((f) => f.label).join(", ")} {missing.length === 1 ? "is" : "are"} needed: fill {missing.length === 1 ? "it" : "them"} in under + or give{" "}
