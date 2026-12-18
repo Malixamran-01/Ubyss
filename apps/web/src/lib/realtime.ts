@@ -168,6 +168,8 @@ class Realtime {
           return next;
         };
         qc.setQueryData<RunSummaryDto[]>(["tasks", run.workspaceId], upsert);
+        // Activity's totals are counted on the server; re-read them, batched with other events.
+        this.invalidateSoon(["tasks", run.workspaceId, "totals"]);
         qc.setQueryData<RunSummaryDto[]>(["active"], (old) => {
           const next = upsert(old);
           return next?.filter((r) => ["queued", "running", "waiting"].includes(r.status));

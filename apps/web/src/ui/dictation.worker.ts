@@ -46,6 +46,6 @@ self.onmessage = async ({ data }: MessageEvent<{ audio: Float32Array; language: 
   } catch (error) {
     console.warn("Speech recognition unavailable", error);
     if (data.audio) self.postMessage({ error: loading ? "Transcription failed. Try a shorter recording." :
-      "On-device speech isn’t installed on this server. Choose another voice model in dictation settings" });
+      "On-device speech isn’t installed on this server. An owner can download it in Settings, Dictation, or choose another voice model in dictation settings" });
   }
 };

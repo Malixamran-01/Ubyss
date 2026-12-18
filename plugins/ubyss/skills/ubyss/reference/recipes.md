@@ -99,6 +99,8 @@ Send `Idempotency-Key: <uuid>` to make a retry safe. The answer has the task `id
 - `GET /v1/workspaces/:id/tasks`: every task still in progress plus the newest 50 finished ones (`limit` up to 100).
   For older finished tasks pass `before=<createdAt>|<id>` of the last one you have, and repeat until a page
   comes back shorter than `limit`.
+- `GET /v1/workspaces/:id/tasks/totals?days=30`: how many of the workspace's tasks started in the last `days` days
+  (1 to 365) are done, waiting, running or stopped, and `spentUsd` on them. Use it for totals; the task list is paged.
 - `GET /v1/files/:id`: a file a step made (images, audio, video).
 
 Poll every few seconds while running; a task waiting on a person will not move until someone answers.
@@ -183,7 +185,7 @@ POST /v1/workspaces/$WS/triggers
   (ops: `is`, `is_not`, `contains`, `not_contains`, `starts_with`, `exists`, `not_exists`), and briefs from
   `{{event.data.field}}`. `options`: `onePerSubject`, `allowBots`, `maxPerHour`, `holdRepeats`.
 - `POST …/triggers/:id/fire` starts one now; `…/test` (event triggers only) runs the filter and brief on the last or a sample event without starting; `…/events` lists what
-  arrived; `…/events/:eventId/replay` starts a task from a past event.
+  arrived, newest first, 50 at a time (`limit` up to 100, then `before=<receivedAt>|<id>` of the last event); `…/events/:eventId/replay` starts a task from a past event.
 - A trigger runs as the person who made it. Making one needs `workspace:edit` and `task:run`.
 
 ## Channels (Slack, Telegram, email)

@@ -15,8 +15,13 @@ not as a new file.
 
 ## The list
 
-- Before general release: a manual WCAG 2.2 AA audit; the bridge on npm (`npx ubyss-bridge pair <server>`);
-  a tray app for the bridge (one-click pairing, starts with the computer, shows whether it is connected).
+- Before general release: a manual WCAG 2.2 AA audit; the bridge on npm (`npx ubyss-bridge pair <server>`).
+- **The desktop app as an installer.** The tray app is built (`apps/desktop`, December 2026): it starts at sign-in,
+  opens Ubyss in its own window, runs the Local Bridge in-process with one-click pairing, and uses or starts Ubyss on
+  this computer. It runs from a copy of the project (`npm run desktop`). Left: a packaged installer (electron-builder,
+  NSIS on Windows, DMG on macOS, AppImage on Linux) carrying a bundled server and web app so no project copy or Node is
+  needed; code signing; auto-update; the on-device speech checkbox in the installer; adding bridge targets from the
+  tray instead of the command line.
 - The rest of the Local Bridge's protections, with a desktop app: keys in the system keychain, sandboxed targets,
   local prompts, rate limits.
 - Running local-model inference in a separate process.
@@ -774,6 +779,9 @@ Still to do:
 
 ## On-device speech: an installer choice, not part of the build
 
+Built: the download in Settings → Dictation (`/v1/speech/local`). Left: the installer checkbox, with the desktop
+app's installer.
+
 Whisper Small (about 250 MB, for in-browser dictation) is no longer downloaded by `npm run dev`, the web
 build or the Docker image. Until the installer exists, `npm run speech:download` fetches it into
 `apps/web/public/speech/` (checked against fixed hashes); without it, dictation says on-device speech is not
@@ -781,7 +789,7 @@ installed and offers the speech connections. To build:
 
 - **Installer:** a checkbox, off by default, "Install on-device speech (needs internet, about 250 MB)".
   Unticked, Ubyss installs fully offline.
-- **Later, from Settings:** an owner can download it from the app. The server fetches the same pinned files
+- **Later, from Settings (built, December 2026):** an owner can download it from the app. The server fetches the same pinned files
   into its data folder (not the web bundle), checks the hashes, and serves them under `/speech/`; a remove
   button frees the space. Show the size and that it needs internet before starting.
 - Keep the files out of the Docker image and the web build either way, so rebuilds stay fast and offline.

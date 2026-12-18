@@ -29,7 +29,8 @@ import { buildApp } from "./app";
 import { BridgeHub, bridgeDock } from "./bridge";
 import { IdentityProviders } from "./auth/oidc";
 import { SamlSignIn, samlFromEnv } from "./auth/saml";
-import { loadConfig } from "./config";
+import { loadConfig, repoRoot } from "./config";
+import { LocalSpeech } from "./speech-model";
 import { loadInstalledModules } from "./modules";
 import { ModuleUploads } from "./uploads";
 import { join, resolve } from "node:path";
@@ -100,6 +101,8 @@ const app = await buildApp({
   bridge,
   uploads,
   localModels: local,
+  // Downloaded from Settings into the data folder; a development copy in the web app is served too.
+  speech: new LocalSpeech(config.dataDir, [config.webDist, resolve(repoRoot, "apps/web/public")].filter((d): d is string => !!d)),
 });
 await app.listen({ host: config.host, port: config.port });
 
@@ -135,3 +138,8 @@ const shutdown = async () => {
 };
 process.on("SIGINT", shutdown);
 process.on("SIGTERM", shutdown);
+// Started by the desktop app: Windows has no SIGTERM, so it asks over IPC, and the database still closes cleanly.
+process.on("message", (m) => {
+  if (m === "shutdown") void shutdown();
+});
+process.channel?.unref();

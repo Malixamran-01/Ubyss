@@ -350,8 +350,11 @@ export function workRoutes(app: FastifyInstance, ubyss: Ubyss) {
     return reply.code(204).send();
   });
   app.post("/v1/workspaces/:id/triggers/:triggerId/fire", inWs("task:run"), async (req, reply) => reply.code(201).send(await ubyss.triggers.fireNow(principal(req), wsParam(req), triggerId(req))));
-  // What each kept event did for a trigger, a dry run with the latest event or the sample, and starting one again.
-  app.get("/v1/workspaces/:id/triggers/:triggerId/events", inWs("workspace:read"), async (req) => ubyss.triggers.events(principal(req), wsParam(req), triggerId(req)));
+  // What each kept event did for a trigger (newest first; `limit` and `before`, a cursor, page back), a dry run with the latest event or the sample, and starting one again.
+  app.get("/v1/workspaces/:id/triggers/:triggerId/events", inWs("workspace:read"), async (req) => {
+    const q = pageQuery.parse(req.query);
+    return ubyss.triggers.events(principal(req), wsParam(req), triggerId(req), { ...(q.limit ? { limit: q.limit } : {}), ...(q.before ? { before: q.before } : {}) });
+  });
   app.post("/v1/workspaces/:id/triggers/:triggerId/test", inWs("workspace:read"), async (req) => ubyss.triggers.test(principal(req), wsParam(req), triggerId(req)));
   app.post("/v1/workspaces/:id/triggers/:triggerId/events/:eventId/replay", inWs("task:run"), async (req, reply) =>
     reply.code(201).send(await ubyss.triggers.replay(principal(req), wsParam(req), triggerId(req), uuid.parse(param("eventId")(req)))),
@@ -384,6 +387,11 @@ export function workRoutes(app: FastifyInstance, ubyss: Ubyss) {
   app.get("/v1/workspaces/:id/tasks", inWs("workspace:read"), async (req) => {
     const q = pageQuery.parse(req.query);
     return ubyss.orchestrator.list(principal(req), wsParam(req), { ...(q.limit ? { limit: q.limit } : {}), ...(q.before ? { before: q.before } : {}) });
+  });
+  // How many of a workspace's tasks started in the last `days` days (default 30) are done, waiting, running or stopped, and what they cost.
+  app.get("/v1/workspaces/:id/tasks/totals", inWs("workspace:read"), async (req) => {
+    const { days } = z.object({ days: z.coerce.number().int().min(1).max(365).default(30) }).parse(req.query);
+    return ubyss.orchestrator.totals(principal(req), wsParam(req), days);
   });
   app.post("/v1/workspaces/:id/tasks", inWs("task:run"), async (req, reply) => {
     const body = schemas.taskStart.parse(req.body);

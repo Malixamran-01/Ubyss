@@ -1,4 +1,4 @@
-import type { ChildRunDto, CostSource, InboxItemDto, InboxKind, RunDetailDto, RunStatus, RunSummaryDto, StepDto, StepStatus, TaskPlanInput, WorkflowDefinition } from "@ubyss/contract";
+import type { ChildRunDto, CostSource, InboxItemDto, InboxKind, RunDetailDto, RunStatus, RunSummaryDto, StepDto, StepStatus, TaskPlanInput, TaskTotalsDto, WorkflowDefinition } from "@ubyss/contract";
 import { iso, num, type Queryable } from "@ubyss/db";
 import { toFileDtos, type FileRef } from "./files";
 
@@ -305,6 +305,22 @@ export async function listRuns(
     q.query<RunListRow>(`${base} and ${SETTLED} order by ${RUN_MS} desc, r.id desc limit $3`, [orgId, workspaceId, limit]),
   ]);
   return [...active, ...settled].map(toRunSummary).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+/** A workspace's tasks started in the last `days` days, counted by where they stand, and what they cost. */
+export async function taskTotals(q: Queryable, orgId: string, workspaceId: string, days: number): Promise<TaskTotalsDto> {
+  const since = new Date(Date.now() - days * 86_400_000).toISOString();
+  const [row] = await q.query<{ done: string; waiting: string; running: string; stopped: string; spent: string | null }>(
+    `select count(*) filter (where status = 'succeeded') as done,
+            count(*) filter (where status = 'waiting') as waiting,
+            count(*) filter (where status in ('queued', 'running')) as running,
+            count(*) filter (where status in ('failed', 'cancelled')) as stopped,
+            coalesce(sum(cost_usd), 0) as spent
+       from runs where org_id = $1 and workspace_id = $2 and parent_run_id is null and created_at >= $3::timestamptz`,
+    [orgId, workspaceId, since],
+  );
+  const done = Number(row?.done ?? 0), waiting = Number(row?.waiting ?? 0), running = Number(row?.running ?? 0), stopped = Number(row?.stopped ?? 0);
+  return { days, since, tasks: done + waiting + running + stopped, done, waiting, running, stopped, spentUsd: num(row?.spent ?? 0) };
 }
 
 export async function loadInboxItem(q: Queryable, id: string): Promise<InboxItemDto | null> {

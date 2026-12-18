@@ -212,7 +212,16 @@ function localEnv(): Record<string, string> {
  * Run the bridge until the signal stops it: connect, prove who this device is,
  * and carry signed calls to local targets. Reconnects with backoff.
  */
-export async function runBridge(opts: BridgeOptions & { signal?: AbortSignal; onReady?: () => void } = {}): Promise<void> {
+export type BridgeState = "connecting" | "connected" | "retrying";
+
+export async function runBridge(
+  opts: BridgeOptions & {
+    signal?: AbortSignal;
+    onReady?: () => void;
+    /** Where the connection stands, for a tray icon or status line. */
+    onState?: (state: BridgeState) => void;
+  } = {},
+): Promise<void> {
   const device = loadDevice(opts.home);
   if (!device) throw new Error("This computer is not paired yet. Run: ubyss-bridge pair <server-url>");
   const log = opts.log ?? ((line: string) => console.log(line));
@@ -313,6 +322,7 @@ export async function runBridge(opts: BridgeOptions & { signal?: AbortSignal; on
           send({ type: "hello", deviceId: device.deviceId, sig: signWith(privateKey, `hello:${device.deviceId}:${msg.nonce}`), targets: infos(), features: [...BRIDGE_FEATURES] });
         } else if (msg.type === "ready") {
           log(`Connected to ${device.server} as ${msg.device.name}. Targets: ${infos().map((t) => t.name).join(", ") || "none yet"}.`);
+          opts.onState?.("connected");
           opts.onReady?.();
         } else if (msg.type === "cancel") {
           inflight.get(msg.id)?.abort();
@@ -335,11 +345,13 @@ export async function runBridge(opts: BridgeOptions & { signal?: AbortSignal; on
   try {
     while (!opts.signal?.aborted) {
       const started = Date.now();
+      opts.onState?.("connecting");
       const { fatal } = await connectOnce();
       if (fatal) throw new Error(fatal);
       if (opts.signal?.aborted) break;
       if (Date.now() - started > 60_000) backoff = 1_000;
       log(`Disconnected; trying again in ${Math.round(backoff / 1000)} s.`);
+      opts.onState?.("retrying");
       await sleep(backoff, opts.signal);
       backoff = Math.min(backoff * 2, 30_000);
     }

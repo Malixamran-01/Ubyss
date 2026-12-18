@@ -1,5 +1,7 @@
 import { NodeCallError, speechSampleRate, speechSeconds, type SpeechChoice } from "@ubyss/contract";
-import { UbyssError, type Ubyss } from "@ubyss/core";
+import { audit, UbyssError, type Ubyss } from "@ubyss/core";
+import { createReadStream, statSync } from "node:fs";
+import type { LocalSpeech } from "../speech-model";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { principal } from "../auth/guard";
@@ -26,8 +28,37 @@ const query = z.object({
   destination: z.string().min(1).max(256), language: z.string().regex(/^[a-z]{2,3}$/).optional(),
 });
 
-export function speechRoutes(app: FastifyInstance, ubyss: Ubyss) {
+export function speechRoutes(app: FastifyInstance, ubyss: Ubyss, local: LocalSpeech) {
   const guard = { auth: "user", perm: "connection:read" } as const;
+  const owner = { auth: "user", perm: "org:manage" } as const;
+
+  // Whether on-device speech (Whisper Small) is on this server, its size, and a download in progress.
+  app.get("/v1/speech/local", { config: { guard } }, async () => local.status());
+  // Download on-device speech into the server's data folder (owners; needs internet, about 250 MB). Answers at once; read progress from GET.
+  app.post("/v1/speech/local", { config: { guard: owner } }, async (req, reply) => {
+    const before = local.status();
+    const status = local.install();
+    if (!before.downloading && status.downloading) await audit(ubyss.db, principal(req), "speech.download", status.model, { bytes: status.sizeBytes });
+    return reply.code(202).send(status);
+  });
+  // Stop a download and delete the downloaded on-device speech model (owners).
+  app.delete("/v1/speech/local", { config: { guard: owner } }, async (req) => {
+    const status = await local.remove();
+    await audit(ubyss.db, principal(req), "speech.remove", status.model, {});
+    return status;
+  });
+  // The model's files for the browser's dictation worker: pinned, public data, so no sign-in is needed.
+  app.get("/speech/*", { config: { guard: { auth: "public" } } }, async (req, reply) => {
+    const rel = decodeURIComponent((req.params as { "*": string })["*"] ?? "");
+    const path = local.resolveFile(rel);
+    if (!path) return reply.code(404).send({ type: "about:blank", title: "Not found", status: 404 });
+    const type = path.endsWith(".json") ? "application/json" : "application/octet-stream";
+    return reply
+      .header("content-type", type)
+      .header("content-length", statSync(path).size)
+      .header("cache-control", "public, max-age=86400")
+      .send(createReadStream(path));
+  });
   const bodyLimit = speechSeconds * speechSampleRate * 2;
   app.addContentTypeParser("audio/pcm", { parseAs: "buffer", bodyLimit }, (_, body, done) => done(null, body));
   app.get("/v1/speech/models", { config: { guard } }, async req => {

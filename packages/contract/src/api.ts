@@ -489,6 +489,31 @@ export interface InboxCountsDto {
   unread: number;
 }
 
+/** On-device speech (Whisper Small) on this server: whether it is there, and a download in progress. */
+export interface LocalSpeechDto {
+  model: string;
+  /** What the download fetches, in bytes. */
+  sizeBytes: number;
+  /** "downloaded" from Settings into the data folder; "bundled" with a development copy; null when not there. */
+  installed: "downloaded" | "bundled" | null;
+  downloading: { doneBytes: number; totalBytes: number; startedAt: string } | null;
+  /** Why the last download stopped, in plain words. */
+  error: string | null;
+}
+
+/** A workspace's tasks started in a period, by where they stand, and what they cost (the Activity overview). */
+export interface TaskTotalsDto {
+  days: number;
+  /** The start of the period (ISO). */
+  since: string;
+  tasks: number;
+  done: number;
+  waiting: number;
+  running: number;
+  stopped: number;
+  spentUsd: number;
+}
+
 export type Confidence = "none" | "low" | "medium" | "high";
 
 export interface EstimateDto {

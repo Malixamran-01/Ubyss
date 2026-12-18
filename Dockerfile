@@ -9,6 +9,8 @@ COPY . .
 # the GPU passed through (compose.gpu.yaml), so they stay only with --build-arg LLAMA_GPU=keep.
 ARG LLAMA_GPU=none
 ENV ONNXRUNTIME_NODE_INSTALL_CUDA=skip
+# The desktop app is not part of the server image: skip downloading Electron.
+ENV ELECTRON_SKIP_BINARY_DOWNLOAD=1
 RUN npm ci --no-audit --no-fund && npm run build:web && rm -rf apps/web/dist/speech && npm run build:bridge && npm prune --omit=dev --no-audit --no-fund  && if [ "$LLAMA_GPU" != "keep" ]; then rm -rf node_modules/@node-llama-cpp/linux-*-cuda* node_modules/@node-llama-cpp/linux-*-vulkan; fi
 
 FROM node:24-bookworm-slim

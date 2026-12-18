@@ -1,0 +1,20 @@
+{
+  "name": "@ubyss/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Ubyss for the desktop: runs in the system tray, starts when you sign in, opens Ubyss in its own window and runs the Local Bridge.",
+  "main": "dist/main.mjs",
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "node build.mjs && electron ."
+  },
+  "dependencies": {
+    "@ubyss/bridge": "*"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "esbuild": "^0.28.2"
+  },
+  "productName": "Ubyss"
+}

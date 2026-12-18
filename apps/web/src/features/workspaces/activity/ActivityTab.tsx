@@ -1,9 +1,10 @@
-import type { RunSummaryDto } from "@ubyss/contract";
-import { useQuery } from "@tanstack/react-query";
+import type { RunSummaryDto, TaskTotalsDto } from "@ubyss/contract";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { api } from "../../../lib/api";
+import { useState } from "react";
+import { api, cursorOf, TASK_PAGE } from "../../../lib/api";
 import { clock, money } from "../../../lib/format";
-import { cx, Empty, StatusPill } from "../../../ui";
+import { Button, cx, Empty, Loader, Select, StatusPill } from "../../../ui";
 import { railLabel, railOf, StepRail } from "../../../ui/rail";
 import { useWorkspace } from "../WorkspaceLayout";
 
@@ -18,23 +19,15 @@ const GROUP: Record<Group, { label: string; bar: string; text: string }> = {
   running: { label: "Running", bar: "bg-accent-ink", text: "text-accent-ink" },
   stopped: { label: "Stopped", bar: "bg-bad", text: "text-bad" },
 };
-const groupOf = (t: RunSummaryDto): Group =>
-  t.status === "succeeded"
-    ? "done"
-    : t.status === "waiting"
-      ? "waiting"
-      : t.status === "running" || t.status === "queued"
-        ? "running"
-        : "stopped";
 
-/** How the tasks split by where they stand: one bar, and the count under each part. */
-function Overview({ rows }: { rows: RunSummaryDto[] }) {
-  const counts = { done: 0, waiting: 0, running: 0, stopped: 0 } as Record<
-    Group,
-    number
-  >;
-  for (const t of rows) counts[groupOf(t)]++;
-  const spent = rows.reduce((n, t) => n + t.costUsd, 0);
+const PERIODS = [7, 30, 90] as const;
+
+/**
+ * How the period's tasks split by where they stand: one bar, and the count under each part. Counted on the
+ * server, so it covers every task in the period, not only the ones loaded in the table below.
+ */
+function Overview({ totals, days, onDays }: { totals: TaskTotalsDto; days: number; onDays: (d: number) => void }) {
+  const counts: Record<Group, number> = { done: totals.done, waiting: totals.waiting, running: totals.running, stopped: totals.stopped };
   const order: Group[] = ["done", "waiting", "running", "stopped"];
   return (
     <section
@@ -44,16 +37,28 @@ function Overview({ rows }: { rows: RunSummaryDto[] }) {
       <div className="flex flex-wrap items-baseline gap-x-8 gap-y-2">
         <span className="flex items-baseline gap-2">
           <span className="font-mono text-2xl text-ink tabular-nums">
-            {rows.length}
+            {totals.tasks}
           </span>
-          <span className="text-[13px] text-muted">tasks</span>
+          <span className="text-[13px] text-muted">tasks started</span>
         </span>
         <span className="flex items-baseline gap-2">
           <span className="font-mono text-2xl text-ink tabular-nums">
-            {money(spent)}
+            {money(totals.spentUsd)}
           </span>
           <span className="text-[13px] text-muted">spent on them</span>
         </span>
+        <Select
+          className="ml-auto w-36"
+          aria-label="Period"
+          value={String(days)}
+          onChange={(e) => onDays(Number(e.target.value))}
+        >
+          {PERIODS.map((d) => (
+            <option key={d} value={d}>
+              Last {d} days
+            </option>
+          ))}
+        </Select>
       </div>
       <div
         className="flex h-2 w-full gap-0.5 overflow-hidden rounded-full"
@@ -120,17 +125,41 @@ function CostBar({ cost, limit }: { cost: number; limit: number }) {
 
 export function ActivityTab() {
   const { workspaceId } = useWorkspace();
+  const [days, setDays] = useState<number>(30);
+  const totals = useQuery({
+    queryKey: ["tasks", workspaceId, "totals", days],
+    queryFn: () => api.taskTotals(workspaceId, days),
+  });
   const tasks = useQuery({
     queryKey: ["tasks", workspaceId],
     queryFn: () => api.tasks(workspaceId),
   });
-  const rows = tasks.data ?? [];
+  // The first read holds every task in progress and the newest finished ones; older ones load a page at a time.
+  const first = tasks.data ?? [];
+  const settled = first.filter((t) => ["succeeded", "failed", "cancelled"].includes(t.status));
+  const tail = settled[settled.length - 1];
+  const [wantOlder, setWantOlder] = useState(false);
+  const older = useInfiniteQuery({
+    queryKey: ["tasks", workspaceId, "older", tail ? cursorOf(tail) : ""],
+    queryFn: ({ pageParam }) => api.olderTasks(workspaceId, pageParam),
+    initialPageParam: tail ? cursorOf(tail) : "",
+    getNextPageParam: (last) => (last.length < TASK_PAGE ? undefined : cursorOf(last[last.length - 1]!)),
+    enabled: wantOlder && !!tail,
+  });
+  const seen = new Set<string>();
+  const rows = [...first, ...(older.data?.pages.flat() ?? [])].filter((t) => !seen.has(t.id) && !!seen.add(t.id));
+  const mayHaveOlder = settled.length >= TASK_PAGE && (!older.data || older.hasNextPage);
+  const loadingOlder = older.isFetching;
 
   return (
     <main className="flex flex-col gap-4 px-4 py-5 md:px-8 md:py-6">
-      {rows.length > 0 ? (
+      {tasks.isPending ? (
+        <div className="flex justify-center py-10">
+          <Loader />
+        </div>
+      ) : rows.length > 0 ? (
         <>
-          <Overview rows={rows} />
+          {totals.data ? <Overview totals={totals.data} days={days} onDays={setDays} /> : null}
           <div className="overflow-x-auto rounded-xl border border-line bg-surface">
             <table className="w-full min-w-[720px] border-collapse text-[13px]">
               <thead>
@@ -186,6 +215,19 @@ export function ActivityTab() {
               </tbody>
             </table>
           </div>
+          {mayHaveOlder ? (
+            <div className="flex justify-center">
+              <Button
+                disabled={loadingOlder}
+                onClick={() => (wantOlder ? void older.fetchNextPage() : setWantOlder(true))}
+              >
+                {loadingOlder ? <Loader size={12} /> : null}
+                Show older tasks
+              </Button>
+            </div>
+          ) : settled.length >= TASK_PAGE ? (
+            <p className="m-0 text-center text-[13px] text-muted">Nothing older</p>
+          ) : null}
         </>
       ) : (
         <Empty title="No activity yet">

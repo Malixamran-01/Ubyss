@@ -28,6 +28,7 @@ import { CAUSE_HEADER, MAX_CHAIN, readCause } from "./cause";
 import { echoOf } from "./echoes";
 import { isNear, repeatKey, type RepeatKey } from "./repeats";
 import { monthStart } from "./workspaces";
+import type { ListCursor } from "./dto";
 import type { Orchestrator } from "./orchestrator";
 
 /**
@@ -900,14 +901,23 @@ export class Triggers {
   // ------------------------------------------------------------- the log
 
   /** What the latest events did for a trigger, newest first. */
-  async events(actor: Actor, workspaceId: string, id: string): Promise<TriggerEventDto[]> {
+  /** What each kept event did, newest first, a page at a time; `before` (a cursor on the receive time) pages back. */
+  async events(actor: Actor, workspaceId: string, id: string, opts: { limit?: number; before?: ListCursor } = {}): Promise<TriggerEventDto[]> {
     await this.row(actor, workspaceId, id);
+    const params: unknown[] = [id, opts.limit ?? 50];
+    // Ordered and compared at the millisecond, the precision a cursor carries through JSON.
+    const at = `date_trunc('milliseconds', e.received_at)`;
+    let older = "";
+    if (opts.before) {
+      params.push(opts.before.at, opts.before.id);
+      older = ` and (${at}, e.id) < ($3::timestamptz, $4::uuid)`;
+    }
     const rows = await this.db.query<EventRow & { outcome: TriggerOutcome; reason: string | null; run_id: string | null; cause_root: string | null; cause_workspace: string | null }>(
       `select e.*, m.outcome, m.reason, m.run_id, c.root_run_id as cause_root, c.workspace_id as cause_workspace
          from trigger_matches m join trigger_events e on e.id = m.event_id
          left join runs c on c.id = e.cause_run_id and c.org_id = e.org_id
-        where m.trigger_id = $1 order by e.received_at desc limit 50`,
-      [id],
+        where m.trigger_id = $1${older} order by ${at} desc, e.id desc limit $2`,
+      params,
     );
     return rows.map((r) => ({
       id: r.id,

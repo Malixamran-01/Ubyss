@@ -54,6 +54,25 @@ npm start
 
 Open http://127.0.0.1:8787 and create the owner account. Then add a connection (the **Mock model** needs no key and costs nothing), create a workspace from **Research Brief**, and run a task. Invite your team from **Settings → Members**.
 
+### The desktop app (tray)
+
+```bash
+npm run desktop
+```
+
+Opens Ubyss in its own window and puts it in the system tray, like a chat app. Closing the window keeps it running
+there; **Quit Ubyss** in the tray's menu stops it. On first run it adds itself to the programs that start when you
+sign in (hidden, straight to the tray); untick **Start Ubyss when I sign in** in the tray's menu to stop that.
+
+- **Which Ubyss:** one already answering on this computer (Docker, or `npm start`) is used as it is. Otherwise the
+  app starts the server from this copy of the project, with the same `./data` folder, and stops it on quit.
+  **Choose a server…** points it at a Ubyss elsewhere (https).
+- **The Local Bridge runs inside it**, so no terminal has to stay open. The tray shows whether it is connected.
+  **Pair this computer…** opens Settings → Devices with the code filled in; press Pair there, then Allow in the
+  dialog. Targets are still added with `npm run bridge -- target add` or `plan add` and apply at once.
+- Settings and the window's sign-in live in `%APPDATA%\Ubyss` (`~/Library/Application Support/Ubyss` on a Mac);
+  the server's log when the app starts it is `server.log` there.
+
 ### Planning a task budget (Beta)
 
 In **Workspace Settings → Cost-aware planner**, enable the beta for the workspace. It is off by default. Estimates, suggested models and quality scores are experimental. Disabling it hides the controls, blocks new plans and stops future automatic reviews. Existing tasks keep their selected models and budget limits. Standard spending limits always apply.
@@ -196,6 +215,7 @@ CI (`.github/workflows/ci.yml`) runs all of these, runs the tests on Postgres, b
 | `modules/sidecar-dock` | Sidecar dock: a module process the server starts, CMP over stdio, egress through the server | MOD-003, MOD-010 |
 | `modules/sample-agent` | A sample agent and workflow engine built only with the public SDK, servable over HTTP or stdio | MOD-014 |
 | `apps/bridge` | The Local Bridge CLI: pairing, local targets (default deny), signed calls over one outbound socket | 8.8 |
+| `apps/desktop` | The desktop app (Electron): tray, start at sign-in, Ubyss in its own window, the Local Bridge in-process | |
 | `apps/server` | Fastify API split by feature (`routes/`), access guard and sign-in providers (`auth/`), realtime hub | 8.1, 8.5, 7.3 |
 | `apps/web` | React 19 + Vite + TanStack Query/Router + Tailwind, in feature folders, styled from the v2 mockups | 7 |
 
@@ -308,7 +328,7 @@ Every outside system is a module. To add one, write a `defineModule({ manifest, 
 
 Use the microphone in task briefs, answers and change requests. Click to start and click the checkmark to transcribe. Escape or the cancel button discards the recording. The menu beside the microphone lets you choose an input, choose a language or enable hold to record. With hold enabled, press and release the microphone or use Space while it has focus. Each recording stops at two minutes. Review the editable text before sending.
 
-Microphone access requires localhost or HTTPS and browser permission. On-device dictation uses a pinned, checksum-verified multilingual Whisper Small model (about 252 MB). Builds and the Docker image do not include it: run `npm run speech:download` once to fetch it from Hugging Face. Without it, choose a speech provider instead. Once downloaded, the browser loads it from Ubyss when you open dictation settings or start recording and caches it when possible. The default Whisper Small model processes audio locally in a browser worker. Transcribed text follows the usual draft and task settings. Device and language preferences are saved locally. Local Auto detects one language from the first 30 seconds. Select a specific language for short clips or if detection is inaccurate.
+Microphone access requires localhost or HTTPS and browser permission. On-device dictation uses a pinned, checksum-verified multilingual Whisper Small model (about 252 MB). Builds and the Docker image do not include it: an owner downloads it in **Settings → Dictation** (the server fetches it from Hugging Face into its data folder, checks every file against its pinned hash, and can remove it again). In development `npm run speech:download` puts a copy in the web app instead. Without it, choose a speech provider instead. Once downloaded, the browser loads it from Ubyss when you open dictation settings or start recording and caches it when possible. The default Whisper Small model processes audio locally in a browser worker. Transcribed text follows the usual draft and task settings. Device and language preferences are saved locally. Local Auto detects one language from the first 30 seconds. Select a specific language for short clips or if detection is inaccurate.
 
 ### Optional speech connections
 

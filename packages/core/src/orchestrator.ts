@@ -42,6 +42,7 @@ import {
   type PlanDto,
   type TaskPlanInput,
   type InboxCountsDto,
+  type TaskTotalsDto,
   type InboxItemDto,
   type InputField,
   type RoleStep,
@@ -65,7 +66,7 @@ import { costOf, effectiveMaxTokens, historicalP90, lengthNote, percentile, pric
 import { plan as makePlan, type PlanModel, type PlanRole, type StepHistory } from "./planner";
 import type { Connections } from "./connections";
 import { audit } from "./connections";
-import { listActiveRuns, listRuns, loadInboxItem, type ListCursor, loadRunDetail, loadRunSummary, toInboxDto, toStepDto, type InboxRow, type RunRow, type StepRow } from "./dto";
+import { listActiveRuns, listRuns, taskTotals, loadInboxItem, type ListCursor, loadRunDetail, loadRunSummary, toInboxDto, toStepDto, type InboxRow, type RunRow, type StepRow } from "./dto";
 import { budgetBlocked, UbyssError, invalid, notFound, type Actor } from "./errors";
 import { fileUrl, loadFiles, saveFiles, type FileRef } from "./files";
 import { emit, type EventBus } from "./events";
@@ -275,6 +276,11 @@ export class Orchestrator {
 
   list(actor: Actor, workspaceId: string, opts: { limit?: number; before?: ListCursor } = {}): Promise<RunSummaryDto[]> {
     return listRuns(this.db, actor.orgId, workspaceId, opts);
+  }
+
+  /** Activity's overview: the workspace's tasks of the last `days` days, counted on the server so it covers all of them. */
+  totals(actor: Actor, workspaceId: string, days: number): Promise<TaskTotalsDto> {
+    return taskTotals(this.db, actor.orgId, workspaceId, days);
   }
 
   listActive(actor: Actor): Promise<RunSummaryDto[]> {

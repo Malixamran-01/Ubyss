@@ -1,7 +1,7 @@
 # Ubyss: what it is, what it does, and why
 
-A description of the product as it stands on 10 December 2026. It updates the original specification and
-the build guide (written 10 November 2026) with everything built since. "Ubyss" is still a working name.
+A description of the product as it stands on 18 December 2026. It updates the original specification and
+the build guide (written 10 November 2026) with everything built since.
 
 ---
 
@@ -70,6 +70,10 @@ separate products: one set of building blocks serves all of them.
 - **Home** answers three questions at a glance: what needs you now, what is running now, and what this month
   has cost. Below that: the items waiting on you, running tasks with their step rail, each workspace with its
   waiting and running counts and a spend bar, and this month's spend split by workspace.
+- **Lists never run on forever.** Home is a fixed-size summary: the six newest items that need you with a link to
+  the rest, five running tasks and eight workspaces each with "Show more", and the top five spenders. The inbox and
+  a workspace's tasks are grouped by day (Today, Yesterday, This week, then by month, older months folded) and read
+  a page at a time with "Show older"; counts come from the server, so they cover all of history.
 - **Waiting on you** (the inbox) lists approvals, questions from agents, results and problems. Each row says
   which workspace and task it belongs to, what is asked, and when. Approvals can be approved, rejected or sent
   back with changes; only the affected steps run again. An agent's question is answered in place and the
@@ -86,9 +90,17 @@ separate products: one set of building blocks serves all of them.
 - **Tabs:** Tasks, Workflows, Library, Activity, Team and Settings, with this month's spend against the
   workspace's limit.
 - **Start a task** from a short form (the brief), with an estimate before it runs. Tasks can also be scheduled.
+  The brief can be dictated: on-device speech (Whisper Small, downloaded by an owner in Settings and run in the
+  browser) or a personal speech connection (OpenAI, ElevenLabs, Deepgram, Sarvam).
+- **Budget planner (beta, per workspace):** pick an effort level or a dollar limit, and Ubyss suggests a model and
+  effort per step from past runs (median tokens, reliability per model), searching the cost and reliability
+  trade-offs across steps. An optional **quality review** step scores a result for requirements, grounding in the
+  sources and creativity, with the cheapest suitable model.
+- **Workspace avatars:** each workspace has a mascot avatar, shown in the sidebar and lists.
 - **Task panel:** the step rail, each step's output, cost and error in plain words, and the next action where
   something failed.
-- **Activity:** an overview of tasks done and failed and money spent, then each task with its step rail, cost
+- **Activity:** an overview of the last 7, 30 or 90 days (tasks done, waiting, running and stopped, and money
+  spent, counted on the server over every task in the period), then each task with its step rail, cost
   against its limit and start time.
 - **Versions and export:** saving a workflow gives the workspace a new version; running tasks keep the version
   they started with. Workspaces export and import as packages.
@@ -211,6 +223,10 @@ against the same rules, charged to the same task, held to the loop guards and sh
 - Scoped access tokens for scripts; a token never does more than its maker's role.
 - **Devices:** pair a computer through the Local Bridge so tasks can use tools and agents on it, with every
   target denied until allowed.
+- **The desktop app** lives in the system tray like a chat app: it starts when you sign in, opens Ubyss in its own
+  window, keeps running when the window closes, and runs the Local Bridge with no terminal open. It uses the
+  Ubyss already running on the computer (Docker or Node) or starts it, or points at one elsewhere. Pairing is one
+  click: Settings opens with the code filled in and the app asks who to allow.
 
 ---
 
@@ -257,6 +273,7 @@ against the same rules, charged to the same task, held to the loop guards and sh
 | `apps/web` | The web app: React, TanStack Query and Router, Tailwind |
 | `apps/server` | The API (Fastify), sign-in providers, the realtime hub |
 | `apps/bridge` | The Local Bridge command-line tool for a person's computer |
+| `apps/desktop` | The desktop app: tray, start at sign-in, a window on Ubyss, the Local Bridge in-process |
 | `packages/contract` | The call contract, the 12 ports, the workflow schema and API types |
 | `packages/core` | Accounts, connections, secrets, workspaces, orchestrator, budgets, inbox, insights, catalogue |
 | `packages/engine` | The durable execution engine on Postgres |
@@ -294,6 +311,10 @@ Built after the 10 November guide:
   its trace.
 - **Warnings for write tools in the editor:** a tool step that changes things outside, with no approval
   before it and no rule for the tool, is marked, with a one-click Allow this tool here.
+- **Since 10 December:** the budget planner and quality review (beta); dictation, on-device or through a speech
+  connection, with on-device speech downloaded from Settings; Gmail for sending email from workflows and answering approvals by reply; workspace
+  avatars and the new logo; Home, Inbox, Tasks, Activity and trigger logs that page and group by day instead of
+  growing without end; the desktop tray app with the bridge built in.
 - **Event triggers:** GitHub, feeds and signed webhooks as the trigger port, through one event inbox with
   dedupe, conditions, loop guards, a log, dry runs and replay.
 
@@ -307,8 +328,8 @@ Everything after the MVP, with full plans where they exist, is in one file: [aft
 - Last, before release, so people can connect their own plans to a hosted Ubyss with less effort:
   - **The bridge on npm.** Publish it under a package name we own, so `npx ubyss-bridge pair <server>` works
     anywhere. Each server keeps offering its own copy too.
-  - **A tray app for the bridge.** One-click pairing, starts with the computer, runs in the system tray and
-    shows whether it is connected, so no terminal has to stay open. It is the first part of the desktop app.
+  - **The desktop app as an installer.** The tray app is built and runs from a copy of the project; left are a
+    signed installer with the server bundled in, auto-update, and the on-device speech checkbox.
 - The rest of the Local Bridge's protections, with a desktop app: keys in the system keychain, sandboxed
   targets, local prompts, rate limits.
 - Running local-model inference in a separate process.

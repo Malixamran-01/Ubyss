@@ -8,10 +8,10 @@ import type {
   TriggerTestDto,
   WorkspaceDetailDto,
 } from "@ubyss/contract";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useId, useState, type ReactElement } from "react";
-import { api } from "../../../lib/api";
+import { api, EVENT_PAGE } from "../../../lib/api";
 import { useWorkspaceCan } from "../../../lib/auth";
 import { ago, clock } from "../../../lib/format";
 import { useForgetKept, useKept } from "../../../lib/kept";
@@ -24,6 +24,7 @@ import {
   ErrorNote,
   Field,
   Input,
+  Loader,
   MoreButton,
   Segmented,
   Select,
@@ -686,12 +687,17 @@ function TestResult({ ws, result }: { ws: WorkspaceDetailDto; result: TriggerTes
 function EventsDrawer({ ws, trigger, onClose }: { ws: WorkspaceDetailDto; trigger: TriggerDto | null; onClose: () => void }) {
   const qc = useQueryClient();
   const canRun = useWorkspaceCan(ws, "task:run");
-  const events = useQuery({
+  // Newest first, a page at a time; "Show older" reads the next page. Every loaded page is re-read every 10 s.
+  const pages = useInfiniteQuery({
     queryKey: ["trigger-events", trigger?.id],
-    queryFn: () => api.triggerEvents(ws.id, trigger!.id),
+    queryFn: ({ pageParam }) => api.triggerEvents(ws.id, trigger!.id, pageParam || undefined),
+    initialPageParam: "",
+    getNextPageParam: (last) => (last.length < EVENT_PAGE ? undefined : `${last[last.length - 1]!.receivedAt}|${last[last.length - 1]!.id}`),
     enabled: !!trigger,
     refetchInterval: 10_000,
   });
+  const seen = new Set<string>();
+  const events = { ...pages, data: pages.data?.pages.flat().filter((e) => !seen.has(e.id) && !!seen.add(e.id)) };
   const test = useMutation({ mutationFn: () => api.testTrigger(ws.id, trigger!.id) });
   const replay = useMutation({
     mutationFn: (e: TriggerEventDto) => api.replayTriggerEvent(ws.id, trigger!.id, e.id),
@@ -705,7 +711,7 @@ function EventsDrawer({ ws, trigger, onClose }: { ws: WorkspaceDetailDto; trigge
       <div className="flex items-center gap-3 border-b border-line px-5 py-4">
         <div className="flex min-w-0 flex-1 flex-col">
           <h2 className="m-0 text-[15px] font-medium">{trigger?.name}</h2>
-          <span className="text-xs text-muted">The last 50 events and what each one did</span>
+          <span className="text-xs text-muted">Every event, newest first, and what each one did</span>
         </div>
         <Button onClick={() => test.mutate()} disabled={test.isPending}>
           Try it
@@ -781,8 +787,20 @@ function EventsDrawer({ ws, trigger, onClose }: { ws: WorkspaceDetailDto; trigge
                 </span>
               </li>
             ))}
+            <li className="flex justify-center border-t border-line pt-3">
+              {pages.hasNextPage ? (
+                <Button disabled={pages.isFetchingNextPage} onClick={() => void pages.fetchNextPage()}>
+                  {pages.isFetchingNextPage ? <Loader size={12} /> : null}
+                  Show older
+                </Button>
+              ) : (
+                <span className="text-[13px] text-muted">Nothing older</span>
+              )}
+            </li>
           </ul>
-        ) : events.isLoading ? null : (
+        ) : events.isLoading ? (
+          <div className="flex justify-center py-6"><Loader /></div>
+        ) : (
           <p className="m-0 py-6 text-[13px] text-muted">No events yet. Try it on the sample to see what it would do.</p>
         )}
       </div>

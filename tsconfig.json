@@ -8,6 +8,7 @@
     "modules/*/src/**/*.ts",
     "apps/server/src/**/*.ts",
     "apps/bridge/src/**/*.ts",
+    "apps/desktop/src/**/*.ts",
     "vitest.config.ts"
   ]
 }

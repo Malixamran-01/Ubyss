@@ -19,6 +19,9 @@ import { orgRoutes } from "./routes/org";
 import { notificationRoutes } from "./routes/notifications";
 import { moduleRoutes } from "./routes/modules";
 import { speechRoutes } from "./routes/speech";
+import { LocalSpeech } from "./speech-model";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { workRoutes } from "./routes/work";
 import { localRoutes, runnerRoutes } from "./routes/local";
 import type { LocalModels } from "@ubyss/module-local-models";
@@ -46,6 +49,8 @@ export interface AppOptions {
   bridge?: BridgeHub;
   /** Local models run by Ubyss. Without it the /v1/local routes are not there. */
   localModels?: LocalModels;
+  /** On-device speech downloaded from Settings. Without it only a copy in the web build is served. */
+  speech?: LocalSpeech;
 }
 
 declare module "fastify" {
@@ -128,7 +133,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   // Before the catalogue routes, so /v1/modules/uploads is not read as a module id.
   moduleRoutes(app, opts.uploads ?? new ModuleUploads(ubyss, "", false));
   workRoutes(app, ubyss);
-  speechRoutes(app, ubyss);
+  speechRoutes(app, ubyss, opts.speech ?? new LocalSpeech(join(tmpdir(), "ubyss-no-speech"), opts.webDist ? [opts.webDist] : []));
   if (opts.localModels) localRoutes(app, opts.localModels);
   runnerRoutes(app);
   notificationRoutes(app, ubyss);

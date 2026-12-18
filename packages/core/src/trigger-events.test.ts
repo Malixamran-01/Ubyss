@@ -133,6 +133,12 @@ describe("event triggers", () => {
       ["acme/site#4", "skipped"],
       ["acme/site#5", "skipped"],
     ]);
+    // The log pages back with a cursor on the receive time: two at a time, every event once, newest first.
+    const page1 = await t.events(h.actor, h.workspaceId, trigger.id, { limit: 2 });
+    const page2 = await t.events(h.actor, h.workspaceId, trigger.id, { limit: 2, before: { at: page1[1]!.receivedAt, id: page1[1]!.id } });
+    expect(page2).toHaveLength(2);
+    expect([...page1, ...page2].map((e) => e.id).sort()).toEqual(log.map((e) => e.id).sort());
+    expect(page1.map((e) => e.id)).toEqual(log.slice(0, 2).map((e) => e.id));
     expect(log.find((e) => e.subject === "acme/site#1")!.duplicates).toBe(1);
     expect(log.find((e) => e.subject === "acme/site#2")!.reason).toBe("Did not match: data.labels is “bug”");
     expect(log.find((e) => e.subject === "acme/site#4")!.reason).toMatch(/Ubyss itself/);

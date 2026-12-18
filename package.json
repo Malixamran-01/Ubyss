@@ -29,6 +29,7 @@
     "test:pg": "node scripts/test-pg.mjs",
     "test:a11y": "playwright test",
     "bridge": "node apps/bridge/bin/ubyss-bridge.mjs",
+    "desktop": "npm run start --workspace @ubyss/desktop",
     "skill:update": "node scripts/skill-update.mjs",
     "speech:download": "node scripts/bundle-speech.mjs"
   },

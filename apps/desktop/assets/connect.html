@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'" />
+    <title>Choose a Ubyss server</title>
+    <link rel="stylesheet" href="connect.css" />
+  </head>
+  <body>
+    <main>
+      <h1>Which Ubyss should this app use?</h1>
+      <p id="problem" class="problem" hidden><span class="mark" aria-hidden="true"></span><span id="problem-text"></span></p>
+      <section id="here-option">
+        <button id="here" type="button" class="primary">Use Ubyss on this computer</button>
+        <p class="help">Uses the one already running here (Docker or a terminal), or starts it</p>
+      </section>
+      <form id="form">
+        <label for="url">Or a server's address</label>
+        <div class="row">
+          <input id="url" type="text" inputmode="url" placeholder="ubyss.example.com" autocomplete="url" spellcheck="false" />
+          <button type="submit">Connect</button>
+        </div>
+        <p id="error" class="problem" hidden><span class="mark" aria-hidden="true"></span><span id="error-text"></span></p>
+      </form>
+    </main>
+    <script src="connect.js"></script>
+  </body>
+</html>

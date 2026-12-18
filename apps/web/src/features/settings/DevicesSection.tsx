@@ -18,7 +18,9 @@ export function DevicesSection() {
     queryFn: api.devices,
     refetchInterval: 15_000,
   });
-  const [code, setCode] = useState("");
+  // The desktop app opens this page with ?pair=<code> when someone chooses "Pair this computer" in its tray.
+  const [fromDesktop] = useState(() => new URLSearchParams(location.search).has("pair"));
+  const [code, setCode] = useState(() => new URLSearchParams(location.search).get("pair")?.slice(0, 32) ?? "");
   const claim = useMutation({
     mutationFn: () => api.claimDevice(code.trim()),
     onSuccess: () => {
@@ -47,7 +49,8 @@ export function DevicesSection() {
             {bridge.run(`pair ${location.origin}`)}
           </code>
           . It prints a pairing code; enter that code here, then type y in the
-          terminal to confirm
+          terminal to confirm. With the Ubyss desktop app, choose Pair this
+          computer in its tray menu instead: the code is filled in for you
         </p>
         {bridge.install ? (
           <p className="m-0 text-[13px] text-muted">
@@ -62,7 +65,7 @@ export function DevicesSection() {
             if (code.trim()) claim.mutate();
           }}
         >
-          <Field label="Pairing code from the terminal" htmlFor="device-code">
+          <Field label={fromDesktop ? "Pairing code from the desktop app" : "Pairing code from the terminal"} htmlFor="device-code">
             <Input
               id="device-code"
               value={code}
@@ -82,8 +85,9 @@ export function DevicesSection() {
         </form>
         {claim.data ? (
           <p role="status" className="m-0 text-[13px] font-semibold text-good">
-            Now type y in the terminal on “{claim.data.name}” to confirm. It
-            appears below once confirmed
+            {fromDesktop
+              ? `Now choose Allow in the Ubyss app on “${claim.data.name}”. It appears below once confirmed`
+              : `Now type y in the terminal on “${claim.data.name}” to confirm. It appears below once confirmed`}
           </p>
         ) : null}
         <ErrorNote error={claim.error} />

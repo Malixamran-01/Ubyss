@@ -240,6 +240,9 @@ role in that workspace. Errors are RFC 9457 problem JSON: `{ title, detail, stat
 
 | Method | Path | Who may call | What it does |
 |---|---|---|---|
+| GET | `/v1/speech/local` | signed in, `connection:read` | Whether on-device speech (Whisper Small) is on this server, its size, and a download in progress. |
+| POST | `/v1/speech/local` | signed in, `org:manage` | Download on-device speech into the server's data folder (owners; needs internet, about 250 MB). Answers at once; read progress from GET. |
+| DELETE | `/v1/speech/local` | signed in, `org:manage` | Stop a download and delete the downloaded on-device speech model (owners). |
 | GET | `/v1/speech/models` | signed in, `connection:read` |  |
 | POST | `/v1/speech/transcribe` | signed in, `connection:read` |  |
 
@@ -309,11 +312,12 @@ role in that workspace. Errors are RFC 9457 problem JSON: `{ title, detail, stat
 | DELETE | `/v1/workspaces/:id/task-types/:key` | signed in, `workspace:edit`, in that workspace |  |
 | GET | `/v1/workspaces/:id/tasks` | signed in, `workspace:read`, in that workspace | A workspace's tasks: every one in progress plus the newest finished ones; `before` (a cursor) pages back through older finished tasks. |
 | POST | `/v1/workspaces/:id/tasks` | signed in, `task:run`, in that workspace |  |
+| GET | `/v1/workspaces/:id/tasks/totals` | signed in, `workspace:read`, in that workspace | How many of a workspace's tasks started in the last `days` days (default 30) are done, waiting, running or stopped, and what they cost. |
 | GET | `/v1/workspaces/:id/triggers` | signed in, `workspace:read`, in that workspace |  |
 | POST | `/v1/workspaces/:id/triggers` | signed in, `workspace:edit`, in that workspace |  |
 | PATCH | `/v1/workspaces/:id/triggers/:triggerId` | signed in, `workspace:edit`, in that workspace |  |
 | DELETE | `/v1/workspaces/:id/triggers/:triggerId` | signed in, `workspace:edit`, in that workspace |  |
-| GET | `/v1/workspaces/:id/triggers/:triggerId/events` | signed in, `workspace:read`, in that workspace | What each kept event did for a trigger, a dry run with the latest event or the sample, and starting one again. |
+| GET | `/v1/workspaces/:id/triggers/:triggerId/events` | signed in, `workspace:read`, in that workspace | What each kept event did for a trigger (newest first; `limit` and `before`, a cursor, page back), a dry run with the latest event or the sample, and starting one again. |
 | POST | `/v1/workspaces/:id/triggers/:triggerId/events/:eventId/replay` | signed in, `task:run`, in that workspace |  |
 | POST | `/v1/workspaces/:id/triggers/:triggerId/fire` | signed in, `task:run`, in that workspace |  |
 | POST | `/v1/workspaces/:id/triggers/:triggerId/test` | signed in, `workspace:read`, in that workspace |  |

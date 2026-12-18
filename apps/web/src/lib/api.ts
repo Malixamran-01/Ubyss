@@ -1,6 +1,8 @@
 import type { SpeechChoice } from "@ubyss/contract";
 import type {
   InboxCountsDto,
+  TaskTotalsDto,
+  LocalSpeechDto,
   SearchResultsDto,
   Decider,
   AuthStateDto,
@@ -140,6 +142,8 @@ async function request<T>(
 /** Page sizes for the lists that grow without end: the inbox, and a workspace's finished tasks. */
 export const INBOX_PAGE = 40;
 export const TASK_PAGE = 50;
+/** A trigger's event log is read this many events at a time. */
+export const EVENT_PAGE = 50;
 /** Where a newest-first list continues: the last shown item's time and id (the server's list cursor). */
 export const cursorOf = (item: { createdAt: string; id: string }) => `${item.createdAt}|${item.id}`;
 
@@ -283,6 +287,9 @@ export const api = {
   removeModule: (id: string) =>
     request<void>("DELETE", `/v1/modules/uploads/${id}`),
 
+  localSpeech: () => request<LocalSpeechDto>("GET", "/v1/speech/local"),
+  installLocalSpeech: () => request<LocalSpeechDto>("POST", "/v1/speech/local"),
+  removeLocalSpeech: () => request<LocalSpeechDto>("DELETE", "/v1/speech/local"),
   speechModels: () => request<SpeechChoice[]>("GET", "/v1/speech/models"),
   transcribe: (choice: SpeechChoice, language: string, audio: Blob, signal: AbortSignal) => {
     const params = new URLSearchParams({ connection: choice.connectionId, model: choice.id, destination: choice.destination });
@@ -578,6 +585,8 @@ export const api = {
   tasks: (workspaceId: string) =>
     request<RunSummaryDto[]>("GET", `/v1/workspaces/${workspaceId}/tasks`),
   /** Finished tasks older than `before` (a list cursor), a page at a time. */
+  taskTotals: (workspaceId: string, days = 30) =>
+    request<TaskTotalsDto>("GET", `/v1/workspaces/${workspaceId}/tasks/totals?days=${days}`),
   olderTasks: (workspaceId: string, before: string, limit = TASK_PAGE) =>
     request<RunSummaryDto[]>("GET", `/v1/workspaces/${workspaceId}/tasks?${new URLSearchParams({ before, limit: String(limit) })}`),
   rateOutput: (runId: string, stepId: string, rating: OutputRating) =>
@@ -653,8 +662,8 @@ export const api = {
       "POST",
       `/v1/workspaces/${workspaceId}/triggers/${id}/fire`,
     ),
-  triggerEvents: (workspaceId: string, id: string) =>
-    request<TriggerEventDto[]>("GET", `/v1/workspaces/${workspaceId}/triggers/${id}/events`),
+  triggerEvents: (workspaceId: string, id: string, before?: string) =>
+    request<TriggerEventDto[]>("GET", `/v1/workspaces/${workspaceId}/triggers/${id}/events?${new URLSearchParams({ limit: String(EVENT_PAGE), ...(before ? { before } : {}) })}`),
   testTrigger: (workspaceId: string, id: string) =>
     request<TriggerTestDto>("POST", `/v1/workspaces/${workspaceId}/triggers/${id}/test`),
   replayTriggerEvent: (workspaceId: string, id: string, eventId: string) =>

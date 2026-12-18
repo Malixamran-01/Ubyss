@@ -4,6 +4,7 @@ import { useState } from "react";
 import { api } from "../../lib/api";
 import { authKey, replaceSession, useCan, useMe } from "../../lib/auth";
 import { DevicesSection } from "./DevicesSection";
+import { DictationSection } from "./DictationSection";
 import { SsoSection } from "./SsoSection";
 import { ago } from "../../lib/format";
 import { initials } from "../../lib/palette";
@@ -50,7 +51,8 @@ type Tab =
   | "members"
   | "tokens"
   | "devices"
-  | "sso";
+  | "sso"
+  | "dictation";
 
 function AccountSection() {
   const me = useMe();
@@ -660,7 +662,9 @@ function TokensSection() {
 }
 
 export function SettingsPage() {
-  const [tab, setTab] = useKept<Tab>("settings:tab", "account");
+  const [kept, setTab] = useKept<Tab>("settings:tab", "account");
+  // A pairing code from the desktop app's tray opens on Devices, with the code filled in.
+  const tab: Tab = new URLSearchParams(location.search).has("pair") && kept === "account" ? "devices" : kept;
   const me = useMe();
   const canManageOrg = useCan("org:manage");
   const tabs: { key: Tab; label: string }[] = [
@@ -672,6 +676,8 @@ export function SettingsPage() {
     { key: "devices", label: "Devices" },
     // Only owners manage how people sign in.
     ...(canManageOrg ? [{ key: "sso" as const, label: "Single sign-on" }] : []),
+    // Only owners download or remove on-device speech for the server.
+    ...(canManageOrg ? [{ key: "dictation" as const, label: "Dictation" }] : []),
   ];
   return (
     <main className="flex flex-col gap-5 px-4 py-5 md:px-9 md:py-7">
@@ -712,6 +718,8 @@ export function SettingsPage() {
         <SsoSection />
       ) : tab === "devices" ? (
         <DevicesSection />
+      ) : tab === "dictation" ? (
+        <DictationSection />
       ) : (
         <TokensSection />
       )}

@@ -987,4 +987,11 @@ create index if not exists runs_workspace_settled on runs (workspace_id, created
   where parent_run_id is null and status in ('succeeded', 'failed', 'cancelled');
 `,
   },
+  {
+    id: "0033_trigger_log_pages",
+    sql: `
+-- A trigger's event log is read a page at a time, newest first.
+create index if not exists trigger_events_received on trigger_events (received_at desc, id desc);
+`,
+  },
 ];

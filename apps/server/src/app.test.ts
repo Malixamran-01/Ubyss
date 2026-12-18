@@ -280,6 +280,20 @@ describe("REST API", () => {
     const older = await api<Row[]>("GET", `/v1/workspaces/${ws.id}/tasks?limit=2&before=${encodeURIComponent(`${last.createdAt}|${last.id}`)}`);
     expect(older.body.map((t) => t.id)).toEqual([settled[0]]);
     expect((await api("GET", `/v1/workspaces/${ws.id}/tasks?before=nonsense`)).status).toBe(422);
+    // Activity's totals count every task in the period on the server, not only the ones on screen.
+    const totals = (await api<Record<string, number>>("GET", `/v1/workspaces/${ws.id}/tasks/totals?days=7`)).body;
+    expect(totals).toMatchObject({ days: 7, tasks: 4, stopped: 3, done: 0 });
+    expect(totals.waiting! + totals.running!).toBe(1);
+    expect((await api("GET", `/v1/workspaces/${ws.id}/tasks/totals?days=0`)).status).toBe(422);
+  });
+
+  it("reports on-device speech and lets only owners download it", async () => {
+    const status = (await api<{ model: string; sizeBytes: number; installed: unknown }>("GET", "/v1/speech/local")).body;
+    expect(status).toMatchObject({ model: "Whisper Small" });
+    expect(status.sizeBytes).toBeGreaterThan(200 * 2 ** 20);
+    // A missing or unpinned file under /speech/ is a 404, never the app.
+    expect((await app.inject({ method: "GET", url: "/speech/whisper-small/secret.txt" })).statusCode).toBe(404);
+    expect((await app.inject({ method: "GET", url: "/speech/../package.json" })).statusCode).toBe(404);
   });
 
   it("pages the inbox by view, counts every view and marks all read", async () => {
