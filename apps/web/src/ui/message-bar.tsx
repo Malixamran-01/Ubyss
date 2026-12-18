@@ -1,5 +1,8 @@
+import * as Icons from "./icons";
 import { useEffect, useRef, type ReactNode, type Ref } from "react";
 import { cx, Loader } from "./index";
+import { Dictation } from "./Dictation";
+import { useDictation } from "./use-dictation";
 
 /** Icon buttons that sit inside the bar, beside the text: one size, quiet until hovered. */
 export const barButton =
@@ -43,13 +46,14 @@ export function MessageBar({
   className?: string;
 }) {
   const own = useRef<HTMLTextAreaElement | null>(null);
+  const voice = useDictation(own, onChange, disabled || sending);
   useEffect(() => {
     const el = own.current;
     if (!el) return;
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, 208)}px`;
-  }, [value]);
-  const send = () => canSend && !sending && !disabled && onSend();
+  }, [value, voice.status]);
+  const send = () => canSend && !sending && !disabled && !voice.status && onSend();
 
   return (
     <div
@@ -62,11 +66,16 @@ export function MessageBar({
       }}
       className={cx(
         "flex cursor-text items-end gap-1 rounded-xl border border-line-strong bg-raised p-1.5 transition-colors focus-within:border-accent-line",
+        voice.error && "flex-wrap",
         disabled && "opacity-60",
         className,
       )}
     >
-      {leading}
+      {voice.error && <div className="flex w-full items-center justify-between gap-2 px-2 text-[13px]" role="alert">
+        {voice.error}
+        <button type="button" className={barButton} onClick={() => voice.cancel()}>Dismiss</button>
+      </div>}
+      {!voice.status && leading}
       <label htmlFor={id} className="sr-only">
         {label}
       </label>
@@ -78,6 +87,7 @@ export function MessageBar({
           else if (inputRef) (inputRef as { current: HTMLTextAreaElement | null }).current = el;
         }}
         rows={1}
+        hidden={!!voice.status}
         value={value}
         disabled={disabled}
         onChange={(e) => onChange(e.target.value)}
@@ -90,8 +100,9 @@ export function MessageBar({
         placeholder={placeholder}
         className="max-h-52 min-h-8 min-w-0 flex-1 resize-none self-center bg-transparent px-1.5 py-[5px] text-[15px] leading-[22px] text-ink outline-none placeholder:text-muted disabled:cursor-not-allowed"
       />
-      {trailing}
-      <button
+      {!voice.status && trailing}
+      {!disabled && !sending && <Dictation voice={voice} />}
+      {!voice.status && <button
         type="button"
         onClick={send}
         disabled={!canSend || sending || disabled}
@@ -106,12 +117,9 @@ export function MessageBar({
         {sending ? (
           <Loader size={14} />
         ) : (
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-            <path d="M20 4v7a4 4 0 0 1-4 4H4" />
-            <path d="m9 10-5 5 5 5" />
-          </svg>
+          <Icons.EnterIcon size={16} />
         )}
-      </button>
+      </button>}
     </div>
   );
 }

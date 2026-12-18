@@ -1,11 +1,32 @@
-import { PLUGIN_CATEGORIES, type PluginCategory, type WorkspaceDetailDto } from "@ubyss/contract";
-import { UbyssError, Logos, readFile, workspaceOfFile, type Ubyss, type LogoKind } from "@ubyss/core";
+import { deciderSchema, PLUGIN_CATEGORIES, type PluginCategory, type WorkspaceDetailDto } from "@ubyss/contract";
+import { UbyssError, Logos, parseListCursor, readFile, workspaceOfFile, type Ubyss, type LogoKind } from "@ubyss/core";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { param, principal, workspaceOfApproval, workspaceOfTask } from "../auth/guard";
 
 const uuid = z.string().uuid();
+/** One page of a newest-first list: how many, and the cursor of the last item already shown. */
+const pageQuery = z.object({
+  limit: z.coerce.number().int().min(1).max(100).optional(),
+  before: z.string().max(80).optional().transform((v, ctx) => {
+    if (v === undefined) return undefined;
+    const c = parseListCursor(v);
+    if (!c) ctx.addIssue({ code: "custom", message: "before is not a list cursor" });
+    return c;
+  }),
+});
 const brief = z.record(z.string(), z.string());
+
+/** A budget plan to start a task with (COST-008): a ceiling, and steps moved to another model or effort. */
+const taskPlan = z.object({
+  budgetUsd: z.number().positive().max(1_000_000).optional(),
+  steps: z
+    .record(
+      z.string().max(60),
+      z.object({ connectionId: z.string().uuid(), model: z.string().min(1).max(200), effort: z.enum(["low", "medium", "high", "xhigh", "max"]).nullable().optional() }),
+    )
+    .optional(),
+});
 
 const schemas = {
   connectionCreate: z.object({
@@ -39,6 +60,7 @@ const schemas = {
     spendLimitUsd: z.number().positive().nullable().optional(),
   }),
   workspaceCreate: z.object({
+    avatar: z.string().max(400000).optional(),
     // Exactly one of these; the service checks.
     templateKey: z.string().optional(),
     answers: z.record(z.string(), z.unknown()).optional(),
@@ -53,8 +75,8 @@ const schemas = {
     model: z.string().min(1).nullable(),
     effort: z.enum(["low", "medium", "high", "xhigh", "max"]).nullable().optional(),
   }),
-  budget: z.object({ taskUsd: z.number().positive().optional(), monthUsd: z.number().positive().optional() }),
-  rename: z.object({ name: z.string().max(80).optional(), description: z.string().max(400).optional() }),
+  budget: z.object({ plannerEnabled: z.boolean().optional(), taskUsd: z.number().positive().optional(), monthUsd: z.number().positive().optional() }),
+  rename: z.object({ avatar: z.string().max(400000).optional(), name: z.string().max(80).optional(), description: z.string().max(400).optional() }),
   // The service validates the workflow itself, with messages that name the step.
   taskType: z.object({
     key: z.string().max(60),
@@ -75,8 +97,15 @@ const schemas = {
     description: z.string().max(2_000).optional(),
     instructions: z.string().max(50_000).optional(),
   }),
-  taskStart: z.object({ taskTypeId: uuid, brief }),
+  taskStart: z.object({ taskTypeId: uuid, brief, plan: z.lazy(() => taskPlan).optional() }),
   estimate: z.object({ taskTypeId: uuid, brief: brief.default({}) }),
+  plan: z.object({
+    taskTypeId: uuid,
+    brief: brief.default({}),
+    budgetUsd: z.number().positive().max(1_000_000).nullable().optional(),
+    effort: z.enum(["low", "medium", "high", "xhigh", "max"]).nullable().optional(),
+    keep: z.array(z.string().max(60)).max(200).optional(),
+  }),
   decision: z.object({ decision: z.enum(["approve", "reject", "changes"]), note: z.string().max(10_000).optional() }),
 };
 
@@ -154,7 +183,7 @@ export function workRoutes(app: FastifyInstance, ubyss: Ubyss) {
       .header("content-security-policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox")
       .send(logo.body);
   });
-  app.get("/v1/plugins/meta", connRead0, async () => ({ directory: ubyss.plugins.directory.enabled, redirectUri: ubyss.oauth.redirectUri, chatgptPlan: !!ubyss.oauth.loopback }));
+  app.get("/v1/plugins/meta", connRead0, async () => ({ directory: ubyss.plugins.directory.enabled, redirectUri: ubyss.oauth.redirectUri, gmail: ubyss.oauth.gmailEnabled, speechHost: ubyss.registry.has("ubyss/speech-self-hosted") ? ubyss.registry.get("ubyss/speech-self-hosted").manifest.permissions.egress[0] : undefined, chatgptPlan: !!ubyss.oauth.loopback }));
   app.post("/v1/plugins", connManage0, async (req, reply) => reply.code(201).send(await ubyss.plugins.addCustom(principal(req), schemas.customPlugin.parse(req.body))));
   app.delete("/v1/plugins/:id", connManage0, async (req, reply) => {
     await ubyss.plugins.removeCustom(principal(req), (req.params as { id: string }).id);
@@ -222,6 +251,10 @@ export function workRoutes(app: FastifyInstance, ubyss: Ubyss) {
     return role ? { ...ws, yourRole: role } : ws;
   };
   app.get("/v1/workspaces/:id", inWs("workspace:read"), async (req) => withRole(req, await ubyss.workspaces.get(principal(req), wsParam(req))));
+  app.get("/v1/workspaces/:id/avatar/:revision", inWs("workspace:read"), async (req, reply) => {
+    const image = await ubyss.workspaces.avatarImage(principal(req), wsParam(req), uuid.parse(param("revision")(req)));
+    return reply.type("image/webp").header("Cache-Control", "private, max-age=300").send(image);
+  });
   app.patch("/v1/workspaces/:id", inWs("workspace:edit"), async (req) =>
     withRole(req, await ubyss.workspaces.rename(principal(req), wsParam(req), schemas.rename.parse(req.body))),
   );
@@ -231,6 +264,13 @@ export function workRoutes(app: FastifyInstance, ubyss: Ubyss) {
   });
   app.patch("/v1/workspaces/:id/budget", inWs("workspace:edit"), async (req) =>
     withRole(req, await ubyss.workspaces.updateBudget(principal(req), wsParam(req), schemas.budget.parse(req.body))),
+  );
+  // Choose who answers "Ask first" rules in a workspace: a model role with criteria, or null for people.
+  app.put("/v1/workspaces/:id/permission-decider", inWs("workspace:edit"), async (req) =>
+    withRole(
+      req,
+      await ubyss.workspaces.setPermissionDecider(principal(req), wsParam(req), z.object({ decider: deciderSchema.nullable() }).parse(req.body).decider),
+    ),
   );
   app.put("/v1/workspaces/:id/roles/:roleKey", inWs("workspace:edit"), async (req) =>
     withRole(req, await ubyss.workspaces.assignRole(principal(req), wsParam(req), param("roleKey")(req)!, schemas.roleAssign.parse(req.body))),
@@ -340,7 +380,11 @@ export function workRoutes(app: FastifyInstance, ubyss: Ubyss) {
   });
 
   // ------------------------------------------------------------------- tasks
-  app.get("/v1/workspaces/:id/tasks", inWs("workspace:read"), async (req) => ubyss.orchestrator.list(principal(req), wsParam(req)));
+  // A workspace's tasks: every one in progress plus the newest finished ones; `before` (a cursor) pages back through older finished tasks.
+  app.get("/v1/workspaces/:id/tasks", inWs("workspace:read"), async (req) => {
+    const q = pageQuery.parse(req.query);
+    return ubyss.orchestrator.list(principal(req), wsParam(req), { ...(q.limit ? { limit: q.limit } : {}), ...(q.before ? { before: q.before } : {}) });
+  });
   app.post("/v1/workspaces/:id/tasks", inWs("task:run"), async (req, reply) => {
     const body = schemas.taskStart.parse(req.body);
     return startWork(req, reply, () => ubyss.orchestrator.start(principal(req), { workspaceId: wsParam(req), ...body }));
@@ -348,6 +392,26 @@ export function workRoutes(app: FastifyInstance, ubyss: Ubyss) {
   app.post("/v1/workspaces/:id/estimate", inWs("workspace:read"), async (req) => {
     const body = schemas.estimate.parse(req.body ?? {});
     return ubyss.orchestrator.estimate(principal(req), wsParam(req), body.taskTypeId, body.brief);
+  });
+  // Plan a task's spend: expected cost per model step, the total at each effort, and the cheaper models or lower effort that fit a budget.
+  app.post("/v1/workspaces/:id/plan", inWs("workspace:read"), async (req) => {
+    const body = schemas.plan.parse(req.body ?? {});
+    return ubyss.orchestrator.budgetPlan(principal(req), wsParam(req), body.taskTypeId, {
+      brief: body.brief,
+      ...(body.budgetUsd !== undefined ? { budgetUsd: body.budgetUsd } : {}),
+      ...(body.effort !== undefined ? { effort: body.effort } : {}),
+      ...(body.keep ? { keep: body.keep } : {}),
+    });
+  });
+  // Search the model catalog: prices per 1M tokens, context and output limits, and abilities, from LiteLLM and OpenRouter.
+  app.get("/v1/model-catalog", connRead, async (req) => {
+    const q = z.object({ q: z.string().max(200).default(""), limit: z.coerce.number().int().min(1).max(200).default(50) }).parse(req.query ?? {});
+    return { models: ubyss.catalog.search(q.q, q.limit), ...ubyss.catalog.status() };
+  });
+  // Refresh the model catalog's prices now instead of waiting for the daily refresh.
+  app.post("/v1/model-catalog/refresh", { config: { guard: { auth: "user", perm: "org:manage" } } }, async () => {
+    await ubyss.catalog.sync(true);
+    return ubyss.catalog.status();
   });
   app.get("/v1/tasks", { config: { guard: { auth: "user", perm: "workspace:read" } } }, async (req) => ubyss.orchestrator.listActive(principal(req)));
   // A file a step made. Only people who can see the task's workspace get the bytes.
@@ -369,6 +433,16 @@ export function workRoutes(app: FastifyInstance, ubyss: Ubyss) {
   // One trace for the whole tree the task belongs to: sub-tasks and every outside system (MESH-009).
   app.get("/v1/tasks/:id/trace", { config: { guard: { auth: "user", perm: "workspace:read", workspace: taskWs } } }, async (req) =>
     ubyss.insights.trace(principal(req), uuid.parse(param("id")(req))),
+  );
+  // Save or replace your quality rating for a completed text step.
+  app.put("/v1/tasks/:id/steps/:stepId/rating", { config: { guard: { auth: "user", perm: "task:run", workspace: taskWs } } }, async (req) => {
+    const score = z.number().int().min(0).max(100);
+    const rating = z.object({ requirements: score, grounding: score.nullable(), creativity: score.nullable() }).parse(req.body);
+    return ubyss.orchestrator.rateOutput(principal(req), uuid.parse(param("id")(req)), uuid.parse(param("stepId")(req)), rating);
+  });
+  // Resume a failed or cancelled task where it stopped: finished steps keep their results, the rest runs again.
+  app.post("/v1/tasks/:id/resume", { config: { guard: { auth: "user", perm: "task:run", workspace: taskWs } } }, async (req) =>
+    ubyss.orchestrator.resume(principal(req), uuid.parse(param("id")(req)), z.object({ workflow: z.enum(["saved", "original"]).optional() }).parse(req.body ?? {})),
   );
   app.post("/v1/tasks/:id/cancel", { config: { guard: { auth: "user", perm: "task:run", workspace: taskWs } } }, async (req) =>
     ubyss.orchestrator.cancel(principal(req), uuid.parse(param("id")(req))),
@@ -414,12 +488,27 @@ export function workRoutes(app: FastifyInstance, ubyss: Ubyss) {
     return ubyss.search.run(principal(req), { q: q.q, ...(q.workspaceId ? { workspaceId: q.workspaceId } : {}), ...(q.limit ? { limit: q.limit } : {}) });
   });
 
+  // Your inbox, newest first. Without `limit`: open items and the last week. With `limit`: one page of a view (needs, done, problems, attention) from `before`.
   app.get("/v1/inbox", { config: { guard: { auth: "user" } } }, async (req) => {
     const q = req.query as { kind?: string; workspaceId?: string };
+    const page = pageQuery.extend({ view: z.enum(["needs", "done", "problems", "attention"]).optional() }).parse(req.query);
     return ubyss.orchestrator.inbox(principal(req), {
       ...(q.kind ? { kind: q.kind } : {}),
       ...(q.workspaceId ? { workspaceId: uuid.parse(q.workspaceId) } : {}),
+      ...(page.limit ? { limit: page.limit } : {}),
+      ...(page.before ? { before: page.before } : {}),
+      ...(page.view ? { view: page.view } : {}),
     });
+  });
+  // How many items each inbox view holds, over all time, optionally in one workspace.
+  app.get("/v1/inbox/counts", { config: { guard: { auth: "user" } } }, async (req) => {
+    const q = req.query as { workspaceId?: string };
+    return ubyss.orchestrator.inboxCounts(principal(req), q.workspaceId ? uuid.parse(q.workspaceId) : undefined);
+  });
+  // Marks every unread result, problem and budget note read (approvals and questions stay until answered).
+  app.post("/v1/inbox/read-all", { config: { guard: { auth: "user" } } }, async (req) => {
+    const body = z.object({ workspaceId: uuid.optional() }).parse(req.body ?? {});
+    return ubyss.orchestrator.markAllRead(principal(req), body.workspaceId);
   });
   app.post("/v1/inbox/:id/read", { config: { guard: { auth: "user" } } }, async (req) => ubyss.orchestrator.markRead(principal(req), uuid.parse(param("id")(req))));
 }

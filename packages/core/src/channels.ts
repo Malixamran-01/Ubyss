@@ -119,6 +119,9 @@ export interface ChannelsOptions {
   now?: () => Date;
 }
 
+/** Tries for one incoming chat event before it is set aside: about twenty minutes of backing off. */
+const INBOX_ATTEMPTS = 8;
+
 export class Channels {
   private readonly db: Db;
   private readonly connections: Connections;
@@ -203,10 +206,17 @@ export class Channels {
     const who = input.whoCanStart ?? current?.who_can_start ?? "linked";
     if (who !== "linked" && who !== "anyone") errors.push("Who can start tasks is linked people or anyone.");
     const connectionId = input.connectionId ?? current?.connection_id ?? "";
-    const [conn] = await this.db.query<{ module_id: string }>(`select module_id from connections where id = $1 and org_id = $2`, [connectionId, actor.orgId]);
+    const [conn] = await this.db.query<{ module_id: string; personal_user_id: string | null }>(`select module_id, personal_user_id from connections where id = $1 and org_id = $2`, [connectionId, actor.orgId]);
     if (!conn) errors.push("Choose a chat connection.");
     else if (!this.isChannelModule(conn.module_id)) errors.push("That connection is not a chat or email connection.");
     const taskTypeId = input.taskTypeId === undefined ? (current?.task_type_id ?? null) : input.taskTypeId || null;
+    if (conn?.module_id === "ubyss/gmail") {
+      if (conn.personal_user_id !== actor.userId) throw invalid(["Only the Gmail account owner can link this connection."]);
+      const { port } = await this.port(actor.orgId, connectionId, actor.userId);
+      const [mailbox] = await port.listAddresses!();
+      if (!mailbox || mailbox.id !== address.toLowerCase()) errors.push("Choose the signed-in Gmail address.");
+      if (taskTypeId) errors.push("Gmail channels only receive approval replies.");
+    }
     if (taskTypeId) {
       const [tt] = await this.db.query<{ input_fields: InputField[] }>(`select input_fields from task_types where id = $1 and workspace_id = $2 and archived_at is null`, [taskTypeId, workspaceId]);
       if (!tt) errors.push("Choose a workflow of this workspace.");
@@ -472,28 +482,36 @@ export class Channels {
     });
   }
 
-  /** Send what is waiting. Each message is leased for two minutes while it goes, so two servers never send it twice. */
+  /** Only claim the message about to be sent. A crash during provider I/O has an
+   * ambiguous result, so surface it for review instead of blindly resending. */
   async sendPending(): Promise<number> {
-    const rows = await this.db.tx(async (q) => {
-      const due = await q.query<OutRow>(
-        `select m.id, m.org_id, m.channel_id, c.connection_id, c.address, m.payload, m.attempts, c.created_by
-           from channel_messages m join channels c on c.id = m.channel_id
-          where m.status = 'pending' and m.direction = 'out' and m.next_try_at <= now()
-          order by m.created_at limit 50 for update of m skip locked`,
-      );
-      if (due.length) await q.query(`update channel_messages set next_try_at = now() + interval '2 minutes' where id = any($1::uuid[])`, [due.map((d) => d.id)]);
-      return due;
-    });
+    await this.db.query(`update channel_messages set status = 'failed', next_try_at = null,
+      error = 'Delivery unconfirmed. Check the destination before retrying.'
+      where status = 'sending' and next_try_at < now() - interval '2 minutes'`);
     let sent = 0;
-    for (const row of rows) if ((await this.sendOne(row)).sent) sent++;
+    for (let i = 0; i < 50; i++) {
+      const [row] = await this.db.query<OutRow>(
+        `with due as (
+           select id from channel_messages where status = 'pending' and direction = 'out' and next_try_at <= now()
+           order by next_try_at, created_at, id limit 1 for update skip locked
+         )
+         update channel_messages m set status = 'sending', next_try_at = now()
+           from due, channels c where m.id = due.id and c.id = m.channel_id
+           returning m.id, m.org_id, m.channel_id, c.connection_id, c.address, m.payload, m.attempts, c.created_by`,
+      );
+      if (!row) break;
+      if ((await this.sendOne(row)).sent) sent++;
+    }
     return sent;
   }
 
   private async sendOne(row: OutRow): Promise<{ sent: boolean; error: string | null }> {
+    let delivered = false;
     try {
       const { port } = await this.port(row.org_id, row.connection_id, row.created_by);
       const done = await port.send(row.address, row.payload, { signal: AbortSignal.timeout(30_000) });
-      await this.db.query(`update channel_messages set status = 'sent', sent_at = now(), external_id = $2, thread = coalesce(thread, $3), error = null, attempts = attempts + 1 where id = $1`, [
+      delivered = true;
+      await this.db.query(`update channel_messages set status = 'sent', sent_at = now(), next_try_at = null, external_id = $2, thread = coalesce(thread, $3), error = null, attempts = attempts + 1 where id = $1 and status = 'sending'`, [
         row.id,
         done.id ?? null,
         done.thread ?? done.id ?? null,
@@ -502,10 +520,11 @@ export class Channels {
       return { sent: true, error: null };
     } catch (err) {
       const reason = (err instanceof Error ? err.message : String(err)).slice(0, 500);
+      if (delivered) throw err;
       const retry = err instanceof NodeCallError ? err.retryable : true;
       const last = !retry || row.attempts + 1 >= MAX_ATTEMPTS;
       // Try again after 1, 4, 9, 16 minutes.
-      await this.db.query(`update channel_messages set status = $2, error = $3, attempts = attempts + 1, next_try_at = now() + make_interval(mins => $4) where id = $1`, [
+      await this.db.query(`update channel_messages set status = $2, error = $3, attempts = attempts + 1, next_try_at = now() + make_interval(mins => $4) where id = $1 and status = 'sending'`, [
         row.id,
         last ? "failed" : "pending",
         reason,
@@ -604,7 +623,7 @@ export class Channels {
     await this.db.query(`update channels set last_received_at = now() where id = $1`, [channelId]);
   }
 
-  private async handle(orgId: string, connectionId: string, port: ChannelPortV1, event: ChannelEvent): Promise<void> {
+  private async handle(orgId: string, connectionId: string, port: ChannelPortV1, event: ChannelEvent, inboxId?: string): Promise<void> {
     const address = event.address.trim().toLowerCase();
     const channels = (await this.db.query<ChannelRow>(`${SELECT} where c.connection_id = $1 and c.org_id = $2 and c.enabled order by c.created_at`, [connectionId, orgId])).filter((c) =>
       addressesOf(c.address).includes(address),
@@ -673,10 +692,10 @@ export class Channels {
       if (event.direct) await this.reply(port, event, "Tasks are not started from this chat. It only gets messages from Ubyss.");
       return;
     }
-    await this.startTask(orgId, connectionId, port, channel, event, text);
+    await this.startTask(orgId, connectionId, port, channel, event, text, inboxId);
   }
 
-  private async startTask(orgId: string, connectionId: string, port: ChannelPortV1, channel: ChannelRow, event: Extract<ChannelEvent, { kind: "message" }>, text: string): Promise<void> {
+  private async startTask(orgId: string, connectionId: string, port: ChannelPortV1, channel: ChannelRow, event: Extract<ChannelEvent, { kind: "message" }>, text: string, inboxId?: string): Promise<void> {
     if (!text) return;
     const person = await this.person(orgId, connectionId, port, event.from);
     let who: Principal | null = person;
@@ -723,12 +742,16 @@ export class Channels {
         taskTypeId: channel.task_type_id!,
         brief: { [field.key]: clip(text, 20_000) },
         trigger: { id: channel.id, kind: "channel", name: channel.name },
-      });
+      }, inboxId ? async (q, runId) => {
+        const claimed = await q.query(`update channel_inbox set run_id = $2 where id = $1 and run_id is null returning id`, [inboxId, runId]);
+        if (!claimed.length) throw new Error("Message already started a task");
+      } : undefined);
       await this.logIn(channel.id, orgId, event, "started", { runId: run.id });
       await this.reply(port, event, `Started ${channel.task_type_name}: ${run.title}. The answer comes back here.`, {
         link: { label: "Follow it in Ubyss", url: this.taskUrl(channel.workspace_id, run.id) },
       });
     } catch (err) {
+      if (inboxId && (!(err instanceof UbyssError) || err.status >= 500)) throw err;
       const reason = err instanceof UbyssError ? (err.detail ?? err.title) : err instanceof Error ? err.message : String(err);
       await this.logIn(channel.id, orgId, event, "refused", { error: reason.slice(0, 500) });
       await this.reply(port, event, `The task did not start: ${reason}`);
@@ -737,28 +760,30 @@ export class Channels {
 
   private async link(orgId: string, connectionId: string, port: ChannelPortV1, event: ChannelEvent, code: string): Promise<void> {
     if (port.identifiesByEmail) return;
-    const [row] = await this.db.query<{ user_id: string; name: string }>(
-      `delete from channel_link_codes c using users u where c.code_hash = $1 and c.connection_id = $2 and c.org_id = $3 and c.expires_at > now() and u.id = c.user_id
-       returning c.user_id, u.name`,
-      [hash(`${connectionId}:${code}`), connectionId, orgId],
-    );
-    if (!row) {
-      await this.reply(port, event, "That code is not valid. Codes work once, for 10 minutes. Make a new one in Ubyss.");
-      return;
-    }
-    await this.db.tx(async (q) => {
+    const row = await this.db.tx(async (q) => {
+      const [row] = await q.query<{ user_id: string; name: string }>(
+        `delete from channel_link_codes c using users u where c.code_hash = $1 and c.connection_id = $2 and c.org_id = $3 and c.expires_at > now() and u.id = c.user_id
+         returning c.user_id, u.name`,
+        [hash(`${connectionId}:${code}`), connectionId, orgId],
+      );
+      if (!row) return null;
       await q.query(
         `insert into channel_identities (connection_id, external_id, org_id, user_id, external_name) values ($1, $2, $3, $4, $5)
          on conflict (connection_id, external_id) do update set user_id = excluded.user_id, org_id = excluded.org_id, external_name = excluded.external_name, created_at = now()`,
         [connectionId, event.from.id, orgId, row.user_id, event.from.name?.slice(0, 120) ?? null],
       );
       await audit(q, { orgId, userId: row.user_id }, "channel.linked", connectionId, { as: event.from.name ?? event.from.id });
+      return row;
     });
+    if (!row) {
+      await this.reply(port, event, "That code is not valid. Codes work once, for 10 minutes. Make a new one in Ubyss.");
+      return;
+    }
     await this.reply(port, event, `Linked to ${row.name}. Tasks you start and approvals you answer here count as yours.`);
   }
 
   /** Answer an approval or a question from a chat, as the linked person, if they may. */
-  private async answer(orgId: string, connectionId: string, port: ChannelPortV1, event: ChannelEvent, approvalId: string, input: { decision: "approve" | "reject" | "changes"; note?: string }): Promise<void> {
+  private async answer(orgId: string, connectionId: string, port: ChannelPortV1, event: ChannelEvent, approvalId: string, input: { decision: "approve" | "reject" | "changes"; note?: string }, mailboxOwner?: string): Promise<void> {
     // Only approvals this connection was sent can be answered through it.
     const [sent] = await this.db.query<{ channel_id: string; external_id: string | null; payload: OutgoingMessage; address: string; workspace_id: string; kind: string; step_kind: string; decision: string | null }>(
       `select m.channel_id, m.external_id, m.payload, c.address, r.workspace_id, a.kind, s.kind as step_kind, a.decision
@@ -768,16 +793,16 @@ export class Channels {
         order by (c.address = $4) desc limit 1`,
       [approvalId, connectionId, orgId, event.address],
     );
-    if (!sent) return;
-    const person = await this.person(orgId, connectionId, port, event.from);
+    if (!sent || (mailboxOwner && sent.decision)) return;
+    const person = mailboxOwner ? await this.mailboxActor(orgId, connectionId, mailboxOwner) : await this.person(orgId, connectionId, port, event.from);
     if (!person) {
       await this.logIn(sent.channel_id, orgId, event, "refused", { approvalId, error: "Not linked" });
-      await this.reply(port, event, `Only linked people can answer approvals here. ${this.linkHint(port)}`);
+      if (!mailboxOwner) await this.reply(port, event, `Only linked people can answer approvals here. ${this.linkHint(port)}`);
       return;
     }
     if (!(await this.access.can(this.db, person, "approval:decide", sent.workspace_id))) {
       await this.logIn(sent.channel_id, orgId, event, "refused", { approvalId, error: "Not allowed" });
-      await this.reply(port, event, `${person.name}, your role cannot answer approvals in this workspace.`);
+      if (!mailboxOwner) await this.reply(port, event, `${person.name}, your role cannot answer approvals in this workspace.`);
       return;
     }
     // An agent's question takes the reply as its answer; it cannot be approved or rejected without words.
@@ -796,7 +821,8 @@ export class Channels {
     try {
       await this.orchestrator.decide(person, approvalId, decision);
     } catch (err) {
-      const reason = err instanceof UbyssError ? (err.detail ?? err.title) : err instanceof Error ? err.message : String(err);
+      if (!(err instanceof UbyssError) || err.status >= 500) throw err;
+      const reason = err.detail ?? err.title;
       await this.logIn(sent.channel_id, orgId, event, "refused", { approvalId, error: reason.slice(0, 500) });
       await this.reply(port, event, reason);
       return;
@@ -809,10 +835,75 @@ export class Channels {
       const { buttons: _b, hint: _h, ...rest } = sent.payload;
       await port.update(sent.address, sent.external_id, { ...rest, text: `${rest.text}\n\n${line}` }).catch(() => {});
     }
-    await this.reply(port, event, `${line}.`);
+    if (!mailboxOwner) await this.reply(port, event, `${line}.`);
   }
 
   // ------------------------------------------------------------- polling
+
+  private async mailboxActor(orgId: string, connectionId: string, userId: string) {
+    const [row] = await this.db.query<{ name: string; role: string }>(
+      `select u.name, m.role from connections k join users u on k.personal_user_id = u.id
+       join memberships m on m.user_id = u.id and m.org_id = k.org_id
+       where k.org_id=$1 and k.id=$2 and k.module_id='ubyss/gmail' and u.id=$3 and k.disabled_at is null`,
+      [orgId, connectionId, userId]);
+    if (!row || !isRole(row.role)) return null;
+    return { orgId, userId, role: row.role, scopes: null, via: "session" as const, name: row.name };
+  }
+
+  // Lease only sent, still-open approval threads. No inbox scan or public webhook.
+  private async pollMailbox(orgId: string, connectionId: string, owner: string) {
+    const due = await this.db.query<{ thread: string; external_id: string; reply_key: string; approval_id: string; address: string }>(
+      `with due as (
+        select m.id, c.address from channel_messages m join channels c on c.id=m.channel_id
+        join approvals a on a.id=m.approval_id join run_steps s on s.id=a.step_id
+        where c.connection_id=$1 and c.org_id=$2 and c.enabled and c.created_by=$3 and m.status='sent'
+          and m.direction='out' and m.thread is not null and m.external_id is not null and m.reply_key is not null
+          and a.decision is null and s.status='waiting' and (s.kind='approval' or a.kind='rule')
+          and (m.next_try_at is null or m.next_try_at <= now())
+        order by m.next_try_at nulls first, m.created_at limit 5 for update of m skip locked
+      ) update channel_messages m set next_try_at=now()+interval '30 seconds' from due where m.id=due.id
+        returning m.thread,m.external_id,m.reply_key,m.approval_id,due.address`, [connectionId, orgId, owner]);
+    if (!due.length) return 0;
+    const { port } = await this.port(orgId, connectionId, owner);
+    let handled = 0;
+    for (const row of due) {
+      const event = await port.approvalReply?.(row.thread, row.external_id, row.reply_key, AbortSignal.timeout(12000));
+      if (!event || event.address !== row.address.toLowerCase() || event.replyKey !== row.reply_key) continue;
+      await this.answer(orgId, connectionId, port, event, row.approval_id, readDecision(event.text), owner);
+      handled++;
+    }
+    return handled;
+  }
+
+  private async drainInbox(orgId: string, connectionId: string, port: ChannelPortV1) {
+    let handled = 0;
+    for (let i = 0; i < 100; i++) {
+      const [row] = await this.db.query<{ id: string; payload: ChannelEvent; attempts: number; run_id: string | null }>(
+        `update channel_inbox set available_at = now() + interval '2 minutes', attempts = attempts + 1
+          where id = (select id from channel_inbox where connection_id = $1 and payload is not null
+            and available_at <= now() order by available_at, id limit 1 for update skip locked)
+          returning id, payload, attempts, run_id`, [connectionId]);
+      if (!row) break;
+      try {
+        if (!row.run_id) await this.handle(orgId, connectionId, port, row.payload, row.id);
+        // Keep only the deduplication key after successful delivery.
+        await this.db.query(`update channel_inbox set payload = null, error = null where id = $1 and attempts = $2`, [row.id, row.attempts]);
+        handled++;
+      } catch (error) {
+        const reason = (error instanceof Error ? error.message : String(error)).slice(0, 500);
+        if (row.attempts >= INBOX_ATTEMPTS) {
+          // Set aside: keep the key (so it is never taken in again) and why it failed, drop the payload.
+          await this.db.query(`update channel_inbox set payload = null, error = $3 where id = $1 and attempts = $2`, [row.id, row.attempts, reason]);
+          console.warn("[channels] gave up on inbox event after", row.attempts, "tries", row.id, error);
+          continue;
+        }
+        await this.db.query(`update channel_inbox set available_at = now() + make_interval(secs => $3), error = $4
+          where id = $1 and attempts = $2`, [row.id, row.attempts, Math.min(600, 5 * 2 ** Math.min(row.attempts, 7)), reason]);
+        console.warn("[channels] retrying inbox event", row.id, error);
+      }
+    }
+    return handled;
+  }
 
   /** Ask channels that poll what is new. Each connection keeps its own cursor and backs off when it fails. */
   async pollAll(): Promise<number> {
@@ -821,9 +912,13 @@ export class Channels {
       .filter((m) => m.ports.some((p) => p.startsWith("channel@")))
       .map((m) => m.id);
     if (!moduleIds.length) return 0;
-    const conns = await this.db.query<{ id: string; org_id: string; cursor: string | null }>(
-      `select k.id, k.org_id, cur.cursor from connections k left join channel_cursors cur on cur.connection_id = k.id
-        where k.module_id = any($1::text[]) and k.disabled_at is null`,
+    const conns = await this.db.query<{ id: string; org_id: string; module_id: string; personal_user_id: string | null; pending: boolean; cursor: string | null }>(
+      `select k.id, k.org_id, k.module_id, k.personal_user_id, cur.cursor, exists(select 1 from channel_inbox i where i.connection_id=k.id and i.payload is not null and i.available_at <= now()) as pending from connections k left join channel_cursors cur on cur.connection_id = k.id
+        where k.module_id = any($1::text[]) and k.disabled_at is null
+          and (k.module_id <> 'ubyss/gmail' or exists (
+            select 1 from channels c join channel_messages m on m.channel_id=c.id join approvals a on a.id=m.approval_id
+            where c.connection_id=k.id and c.enabled and m.status='sent' and a.decision is null
+              and (m.next_try_at is null or m.next_try_at <= now())))`,
       [moduleIds],
     );
     let handled = 0;
@@ -831,17 +926,34 @@ export class Channels {
       const back = this.pollBackoff.get(conn.id);
       if (back && back.until > Date.now()) continue;
       try {
+        if (conn.module_id === "ubyss/gmail") {
+          if (conn.personal_user_id) handled += await this.pollMailbox(conn.org_id, conn.id, conn.personal_user_id);
+          this.pollBackoff.delete(conn.id);
+          continue;
+        }
         const { port } = await this.port(conn.org_id, conn.id);
         if (port.receiveMode !== "poll" || !port.poll) continue;
+        if (conn.pending) handled += await this.drainInbox(conn.org_id, conn.id, port);
         const got = await port.poll(conn.cursor, { signal: AbortSignal.timeout(20_000) });
-        if (got.cursor !== conn.cursor) {
-          await this.db.query(
-            `insert into channel_cursors (connection_id, cursor, updated_at) values ($1, $2, now()) on conflict (connection_id) do update set cursor = excluded.cursor, updated_at = now()`,
-            [conn.id, got.cursor],
-          );
+        if (got.cursor !== conn.cursor || got.events.length) {
+          const events = got.events.map((event, index) => ({
+            key: hash(json(event.kind === "message" && event.messageId
+              ? [event.address, event.messageId]
+              : event.kind === "button" && event.ack ? ["button", event.ack] : [conn.cursor, index, event])),
+            event,
+          }));
+          await this.db.tx(async q => {
+            // Serialize cursor changes only during persistence, never during network I/O.
+            await q.query(`insert into channel_cursors(connection_id) values ($1) on conflict do nothing`, [conn.id]);
+            const moved = await q.query(`update channel_cursors set cursor = $2, updated_at = now()
+              where connection_id = $1 and cursor is not distinct from $3 returning connection_id`, [conn.id, got.cursor, conn.cursor]);
+            if (!moved.length || !events.length) return;
+            await q.query(`insert into channel_inbox(connection_id, event_key, payload)
+              select $1, item->>'key', item->'event' from jsonb_array_elements($2::jsonb) item
+              on conflict (connection_id, event_key) do nothing`, [conn.id, json(events)]);
+          });
+          if (events.length) handled += await this.drainInbox(conn.org_id, conn.id, port);
         }
-        await this.handleAll(conn.org_id, conn.id, port, got.events);
-        handled += got.events.length;
         this.pollBackoff.delete(conn.id);
       } catch (err) {
         const failures = (back?.failures ?? 0) + 1;

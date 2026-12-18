@@ -1,6 +1,7 @@
 /**
  * Renders step templates: {{input.topic}}, {{steps.research.output}},
- * {{steps.picture.files}} (links to the files a step made), and in
+ * {{steps.picture.files}} (links to the files a step made), {{today}} (the date
+ * the step runs, like 2026-12-15, so a model can judge "recent"), and in
  * a repeated workspace step {{loop.index}}, {{loop.item}}, {{loop.item.field}}
  * and {{loop.previous}}. Unknown references render as an empty string; braces
  * never execute code.
@@ -14,8 +15,11 @@ export interface RenderContext {
 
 const text = (v: unknown): string => (v === undefined || v === null ? "" : typeof v === "string" ? v : JSON.stringify(v));
 
+/** Today's date as YYYY-MM-DD (UTC), for {{today}}. */
+export const today = (): string => new Date().toISOString().slice(0, 10);
+
 export function render(template: string, ctx: RenderContext): string {
-  return template.replace(/\{\{\s*(input|steps|loop)\.([a-z0-9_]+)(?:\.([a-z0-9_]+))?\s*\}\}/gi, (match, scope: string, key: string, sub: string | undefined) => {
+  return template.replace(/\{\{\s*today\s*\}\}/gi, () => today()).replace(/\{\{\s*(input|steps|loop)\.([a-z0-9_]+)(?:\.([a-z0-9_]+))?\s*\}\}/gi, (match, scope: string, key: string, sub: string | undefined) => {
     switch (scope.toLowerCase()) {
       case "input":
         return sub ? match : (ctx.input[key] ?? "");

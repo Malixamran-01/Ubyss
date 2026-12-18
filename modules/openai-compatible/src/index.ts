@@ -19,7 +19,7 @@ export default defineModule({
       { key: "baseUrl", label: "Base URL", type: "url", required: true, placeholder: "https://api.openai.com/v1", help: "The URL that /chat/completions hangs off." },
       { key: "apiKey", label: "API key", type: "secret", required: false, help: "Leave empty for local servers that need no key." },
       { key: "models", label: "Models", type: "string", required: false, placeholder: "gpt-5.1, gpt-image-2, sora-2", help: "Comma-separated. Leave empty to list them from the server. Image, video and speech models (gpt-image-2, sora-2, gpt-4o-mini-tts) make files." },
-      { key: "inputPricePerMTok", label: "Input price (USD per 1M tokens)", type: "number", required: false, default: 0 },
+      { key: "inputPricePerMTok", label: "Input price (USD per 1M tokens)", type: "number", required: false, default: 0, help: "Leave both prices at 0 to use the model catalog's price for a hosted model. A model on this machine or your network costs nothing." },
       { key: "outputPricePerMTok", label: "Output price (USD per 1M tokens)", type: "number", required: false, default: 0 },
     ],
     permissions: { egress: ["{config.baseUrl}"], secrets: ["apiKey"] },
@@ -77,11 +77,11 @@ class OpenAICompatibleClient {
     return requireString(this.ctx.config.baseUrl, "Base URL").replace(/\/+$/, "");
   }
 
+  /** The prices typed in for this endpoint. None typed in means unknown, so Ubyss looks the model up in its catalog. */
   private get pricing() {
-    return {
-      inputPerMTok: Number(this.ctx.config.inputPricePerMTok ?? 0) || 0,
-      outputPerMTok: Number(this.ctx.config.outputPricePerMTok ?? 0) || 0,
-    };
+    const inputPerMTok = Number(this.ctx.config.inputPricePerMTok ?? 0) || 0;
+    const outputPerMTok = Number(this.ctx.config.outputPricePerMTok ?? 0) || 0;
+    return this.ctx.config.localPreset === "ollama" || inputPerMTok || outputPerMTok ? { inputPerMTok, outputPerMTok } : undefined;
   }
 
   private headers(): Record<string, string> {

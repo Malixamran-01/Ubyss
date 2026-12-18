@@ -1,6 +1,6 @@
 {
   "name": "ubyss",
-  "version": "0.2.5",
+  "version": "0.2.9",
   "description": "Operate Ubyss from Claude Code: build AI workflows, run tasks, answer approvals, set triggers, rules and budgets, and read costs and traces",
   "author": { "name": "Ubyss" },
   "keywords": ["ubyss", "workflows", "agents", "approvals", "mcp"],

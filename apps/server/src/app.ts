@@ -18,6 +18,7 @@ import { hookRoutes } from "./routes/hooks";
 import { orgRoutes } from "./routes/org";
 import { notificationRoutes } from "./routes/notifications";
 import { moduleRoutes } from "./routes/modules";
+import { speechRoutes } from "./routes/speech";
 import { workRoutes } from "./routes/work";
 import { localRoutes, runnerRoutes } from "./routes/local";
 import type { LocalModels } from "@ubyss/module-local-models";
@@ -109,12 +110,25 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
 
   registerGuard(app, ubyss);
 
-  app.get("/v1/health", { config: { guard: { auth: "public" } } }, async () => ({ ok: true, db: ubyss.db.kind, seq: ubyss.bus.lastSeq }));
+  // Health: answers 503 when the database does not, so a load balancer stops sending work here.
+  app.get("/v1/health", { config: { guard: { auth: "public" } } }, async (_req, reply) => {
+    try {
+      let timer: NodeJS.Timeout | undefined;
+      await Promise.race([
+        ubyss.db.query("select 1"),
+        new Promise((_, fail) => (timer = setTimeout(() => fail(new Error("timeout")), 3_000))),
+      ]).finally(() => clearTimeout(timer));
+    } catch {
+      return reply.code(503).send({ ok: false, db: ubyss.db.kind, error: "The database is not answering" });
+    }
+    return { ok: true, db: ubyss.db.kind, seq: ubyss.bus.lastSeq };
+  });
   authRoutes(app, { ubyss, providers, saml: opts.saml ?? null, secureCookies: opts.secureCookies ?? publicUrl.startsWith("https://"), setupCode: opts.setupCode ?? null });
   orgRoutes(app, ubyss, publicUrl);
   // Before the catalogue routes, so /v1/modules/uploads is not read as a module id.
   moduleRoutes(app, opts.uploads ?? new ModuleUploads(ubyss, "", false));
   workRoutes(app, ubyss);
+  speechRoutes(app, ubyss);
   if (opts.localModels) localRoutes(app, opts.localModels);
   runnerRoutes(app);
   notificationRoutes(app, ubyss);
@@ -129,7 +143,10 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     await app.register(fastifyStatic, { root: opts.webDist, wildcard: true });
   }
   app.setNotFoundHandler((req, reply) => {
-    if (req.url.startsWith("/v1/") || !opts.webDist) return problem(reply, { type: "about:blank", title: "Not found", status: 404 });
+    // A missing file (a speech model that isn't installed, an old asset) is a 404, never the app's page.
+    const path = req.url.split("?")[0]!;
+    const isFile = /^\/(speech|assets)\//.test(path) || /\.[a-z0-9]+$/i.test(path);
+    if (path.startsWith("/v1/") || isFile || !opts.webDist) return problem(reply, { type: "about:blank", title: "Not found", status: 404 });
     return reply.sendFile("index.html");
   });
 

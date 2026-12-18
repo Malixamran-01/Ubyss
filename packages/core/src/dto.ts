@@ -1,4 +1,4 @@
-import type { ChildRunDto, CostSource, InboxItemDto, InboxKind, RunDetailDto, RunStatus, RunSummaryDto, StepDto, StepStatus, WorkflowDefinition } from "@ubyss/contract";
+import type { ChildRunDto, CostSource, InboxItemDto, InboxKind, RunDetailDto, RunStatus, RunSummaryDto, StepDto, StepStatus, TaskPlanInput, WorkflowDefinition } from "@ubyss/contract";
 import { iso, num, type Queryable } from "@ubyss/db";
 import { toFileDtos, type FileRef } from "./files";
 
@@ -27,6 +27,12 @@ export interface RunRow {
   budget_usd: string | number;
   cost_usd: string | number;
   call_count: number;
+  /** Set when the task was resumed: retries and call caps count from here. */
+  resumed_at?: Date | null;
+  resume_calls?: number;
+  resumes?: number;
+  /** The budget plan the task was started with (COST-008). */
+  plan?: TaskPlanInput | null;
   created_by: string | null;
   created_at: Date;
   started_at: Date | null;
@@ -89,6 +95,7 @@ export function toStepDto(row: StepRow): StepDto {
     status: row.status,
     nodeLabel: row.node_label,
     output: row.output,
+    ...(row.kind === "role" && row.input?.review ? { review: row.input.review as NonNullable<StepDto["review"]> } : {}),
     error: row.error,
     inputTokens: row.tokens_in,
     outputTokens: row.tokens_out,
@@ -145,6 +152,7 @@ export function toRunSummary(row: RunListRow): RunSummaryDto {
     createdAt: iso(row.created_at)!,
     finishedAt: iso(row.finished_at),
     error: row.error,
+    ...(num(row.resumes) ? { resumes: num(row.resumes) } : {}),
   };
 }
 
@@ -188,10 +196,14 @@ export async function listActiveRuns(q: Queryable, orgId: string, userId: string
   return rows.map(toRunSummary);
 }
 
-export async function loadRunDetail(q: Queryable, orgId: string, runId: string): Promise<RunDetailDto | null> {
+export async function loadRunDetail(q: Queryable, orgId: string, runId: string, userId: string): Promise<RunDetailDto | null> {
   const [row] = await q.query<RunListRow>(`${RUN_SELECT} where r.id = $1 and r.org_id = $2`, [runId, orgId]);
   if (!row) return null;
-  const steps = await q.query<StepRow>(`select * from run_steps where run_id = $1 order by created_at, attempt`, [runId]);
+  const steps = await q.query<StepRow & { rating: StepDto["myRating"] }>(
+    `select s.*, case when f.step_id is not null then jsonb_build_object('requirements', f.requirements,
+       'grounding', f.grounding, 'creativity', f.creativity) end as rating
+     from run_steps s left join output_ratings f on f.step_id = s.id and f.user_id = $2
+     where s.run_id = $1 order by s.created_at, s.attempt`, [runId, userId]);
   const children = await q.query<{ id: string; workspace_id: string; workspace_name: string; title: string; status: RunStatus; iteration: number; cost_usd: string; parent_step_id: string }>(
     `select c.id, c.workspace_id, w.name as workspace_name, c.title, c.status, c.iteration, c.cost_usd, c.parent_step_id
        from runs c join workspaces w on w.id = c.workspace_id where c.parent_run_id = $1 order by c.iteration, c.created_at`,
@@ -206,10 +218,27 @@ export async function loadRunDetail(q: Queryable, orgId: string, runId: string):
   // Approval steps waiting on a person carry their open approval, so the task can show Approve without the inbox.
   const open = await q.query<{ id: string; step_id: string }>(
     `select a.id, a.step_id from approvals a join run_steps s on s.id = a.step_id
-      where a.run_id = $1 and a.decided_at is null and s.kind = 'approval' and s.status = 'waiting' order by a.requested_at`,
+      where a.run_id = $1 and a.decided_at is null and coalesce(a.auto_status, '') <> 'deciding' and s.kind = 'approval' and s.status = 'waiting' order by a.requested_at`,
     [runId],
   );
   const approvalOf = new Map(open.map((a) => [a.step_id, a.id]));
+  // The latest approval a model answered, or is answering, on each step.
+  const auto = await q.query<{ step_id: string; role: string; auto_status: string | null; auto_reason: string | null; decision: string | null; decided_by_role: string | null }>(
+    `select a.step_id, coalesce(a.decided_by_role, (select ro.name from roles ro join runs ru on ru.workspace_id = ro.workspace_id where ru.id = a.run_id and ro.key = a.decider->>'role'), a.decider->>'role') as role, a.auto_status, a.auto_reason, a.decision, a.decided_by_role
+       from approvals a where a.run_id = $1 and a.decider is not null order by a.requested_at`,
+    [runId],
+  );
+  const deciderOf = new Map(
+    auto.map((a) => [
+      a.step_id,
+      {
+        role: a.role,
+        state: a.auto_status === "deciding" ? ("deciding" as const) : a.auto_status === "unsure" ? ("unsure" as const) : ("decided" as const),
+        reason: a.auto_reason,
+        decision: (a.decided_by_role ? a.decision : null) as "approve" | "reject" | "changes" | null,
+      },
+    ]),
+  );
   let parent: RunDetailDto["parent"] = null;
   if (row.parent_run_id) {
     const [p] = await q.query<{ id: string; workspace_id: string; title: string; step_key: string | null }>(
@@ -221,12 +250,16 @@ export async function loadRunDetail(q: Queryable, orgId: string, runId: string):
   return {
     ...toRunSummary(row),
     brief: row.brief,
+    ...(row.plan ? { plan: row.plan } : {}),
     output: row.output,
     ...(row.files?.length ? { files: toFileDtos(row.files) } : {}),
     steps: steps.map((s) => ({
       ...toStepDto(s),
+      ...(s.rating ? { myRating: s.rating } : {}),
       ...(byStep.has(s.id) ? { children: byStep.get(s.id)! } : {}),
       ...(approvalOf.has(s.id) ? { approval: { approvalId: approvalOf.get(s.id)! } } : {}),
+      // While a model decides, nobody is asked yet: the step shows who is deciding instead.
+      ...(deciderOf.has(s.id) ? { decider: deciderOf.get(s.id)!, ...(deciderOf.get(s.id)!.state === "deciding" ? { permission: undefined } : {}) } : {}),
     })),
     parent,
     depth: num(row.depth),
@@ -234,12 +267,44 @@ export async function loadRunDetail(q: Queryable, orgId: string, runId: string):
   };
 }
 
-export async function listRuns(q: Queryable, orgId: string, workspaceId: string, limit = 50): Promise<RunSummaryDto[]> {
-  const rows = await q.query<RunListRow>(
-    `${RUN_SELECT} where r.org_id = $1 and r.workspace_id = $2 and r.parent_run_id is null order by r.created_at desc limit $3`,
-    [orgId, workspaceId, limit],
-  );
-  return rows.map(toRunSummary);
+/** A place in a newest-first list: the created time and id of the last item already shown. */
+export type ListCursor = { at: string; id: string };
+export const listCursor = (item: { createdAt: string; id: string }) => `${item.createdAt}|${item.id}`;
+export function parseListCursor(raw: string | undefined): ListCursor | undefined {
+  if (!raw) return undefined;
+  const at = raw.lastIndexOf("|");
+  const time = raw.slice(0, at);
+  const id = raw.slice(at + 1);
+  if (at < 1 || Number.isNaN(Date.parse(time)) || !/^[0-9a-f-]{36}$/i.test(id)) return undefined;
+  return { at: time, id };
+}
+
+const SETTLED = `r.status in ('succeeded', 'failed', 'cancelled')`;
+// Ordered and compared at the millisecond, the precision a cursor carries through JSON.
+const RUN_MS = `date_trunc('milliseconds', r.created_at)`;
+
+/**
+ * A workspace's tasks. The first read holds every task still in progress (so none waiting on someone
+ * ever drops off) and the newest `limit` finished ones; with `before`, only finished tasks older than it.
+ */
+export async function listRuns(
+  q: Queryable, orgId: string, workspaceId: string,
+  opts: { limit?: number; before?: ListCursor } = {},
+): Promise<RunSummaryDto[]> {
+  const limit = opts.limit ?? 50;
+  const base = `${RUN_SELECT} where r.org_id = $1 and r.workspace_id = $2 and r.parent_run_id is null`;
+  if (opts.before) {
+    const rows = await q.query<RunListRow>(
+      `${base} and ${SETTLED} and (${RUN_MS}, r.id) < ($3::timestamptz, $4::uuid) order by ${RUN_MS} desc, r.id desc limit $5`,
+      [orgId, workspaceId, opts.before.at, opts.before.id, limit],
+    );
+    return rows.map(toRunSummary);
+  }
+  const [active, settled] = await Promise.all([
+    q.query<RunListRow>(`${base} and not ${SETTLED} order by r.created_at desc limit 500`, [orgId, workspaceId]),
+    q.query<RunListRow>(`${base} and ${SETTLED} order by ${RUN_MS} desc, r.id desc limit $3`, [orgId, workspaceId, limit]),
+  ]);
+  return [...active, ...settled].map(toRunSummary).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
 export async function loadInboxItem(q: Queryable, id: string): Promise<InboxItemDto | null> {

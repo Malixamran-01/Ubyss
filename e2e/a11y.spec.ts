@@ -51,7 +51,7 @@ const screens: { name: string; path: () => string; then?: (page: Page) => Promis
   { name: "Workspace tasks", path: () => `/workspaces/${ids().workspaceId}` },
   { name: "Task panel", path: () => `/workspaces/${ids().workspaceId}/tasks/${ids().taskId}` },
   // Shortcuts (right-click menus and the windows they open) and the composer.
-  { name: "Workspace tasks, composer open", path: () => `/workspaces/${ids().workspaceId}`, then: (p) => p.getByRole("button", { name: /^Start a task in/ }).click() },
+  { name: "Workspace tasks, composer open", path: () => `/workspaces/${ids().workspaceId}`, then: (p) => p.getByRole("region", { name: "New task" }).getByRole("textbox").first().focus() },
   {
     name: "Workspace tasks, row menu",
     path: () => `/workspaces/${ids().workspaceId}`,
@@ -69,7 +69,7 @@ const screens: { name: string; path: () => string; then?: (page: Page) => Promis
   {
     name: "Workspace actions menu",
     path: () => `/workspaces/${ids().workspaceId}`,
-    then: (p) => p.getByRole("button", { name: "Workspace settings, team and actions" }).click(),
+    then: (p) => p.getByRole("button", { name: "Workspace team, settings and actions" }).click(),
   },
   { name: "Connections, add window", path: () => "/connections", then: (p) => p.getByRole("button", { name: "Add a connection" }).click() },
   // The app catalogue: a shelf, one app's connect form, and adding your own.
@@ -78,13 +78,8 @@ const screens: { name: string; path: () => string; then?: (page: Page) => Promis
     path: () => "/connections",
     then: async (p) => {
       await p.getByRole("button", { name: "Add a connection" }).click();
-      const rail = p.getByRole("navigation", { name: "Shelves" });
-      // Phones get a shelf menu instead of the rail.
-      if (await rail.isVisible()) await rail.getByRole("button", { name: /^Chat and email/ }).click();
-      else {
-        await p.getByRole("button", { name: /^Shelf/ }).click();
-        await p.getByRole("option", { name: "Chat and email" }).or(p.getByRole("menuitemradio", { name: "Chat and email" })).first().click();
-      }
+      await p.getByRole("button", { name: /^Shelf/ }).click();
+      await p.getByRole("option", { name: /^Chat and email/ }).or(p.getByRole("menuitemradio", { name: /^Chat and email/ })).first().click();
       await expect(p.getByRole("list", { name: "Apps" }).getByRole("button").first()).toBeVisible();
     },
   },
@@ -95,7 +90,7 @@ const screens: { name: string; path: () => string; then?: (page: Page) => Promis
       await p.getByRole("button", { name: "Add a connection" }).click();
       await p.getByRole("searchbox", { name: "Search apps" }).fill("gmail");
       await p.getByRole("list", { name: "Apps" }).getByRole("button", { name: /^Gmail/ }).click();
-      await expect(p.getByRole("button", { name: "Sign in with Gmail" })).toBeVisible();
+      await expect(p.getByRole("button", { name: "Sign in with Google" })).toBeVisible();
     },
   },
   {

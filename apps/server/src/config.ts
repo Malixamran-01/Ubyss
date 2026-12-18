@@ -42,6 +42,8 @@ export interface ServerConfig {
   moduleSpecs: string[];
   /** The MCP registry the plugin directory searches (UBYSS_MCP_REGISTRY); "off" for servers that may not reach the internet. */
   mcpRegistry: string | null;
+  /** Refresh model prices from LiteLLM and OpenRouter daily (UBYSS_MODEL_CATALOG=off for servers that may not reach the internet). */
+  modelCatalog: boolean;
   /** Local models run by Ubyss (UBYSS_LOCAL_MODELS=off turns them off). */
   localModels: boolean;
   /** Where downloaded models go (UBYSS_MODELS_DIR); `<data dir>/models` by default. */
@@ -110,6 +112,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     modelsDir: resolve(env.UBYSS_MODELS_DIR ?? resolve(dataDir, "models")),
     modelsQuotaBytes: Math.max(1, Number(env.UBYSS_MODELS_QUOTA_GB) || 200) * 2 ** 30,
     localConcurrency: Number(env.UBYSS_LOCAL_CONCURRENCY) > 0 ? Math.min(16, Math.floor(Number(env.UBYSS_LOCAL_CONCURRENCY))) : undefined,
+    modelCatalog: env.UBYSS_MODEL_CATALOG !== "off",
     mcpRegistry: env.UBYSS_MCP_REGISTRY === "off" ? null : (env.UBYSS_MCP_REGISTRY ?? "https://registry.modelcontextprotocol.io"),
     sidecars: (env.UBYSS_SIDECARS ?? "")
       .split(";")

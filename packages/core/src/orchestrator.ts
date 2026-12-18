@@ -1,3 +1,5 @@
+import { calibrator, type Observation } from "./calibration";
+import { reviewOutput } from "./quality";
 import {
   connectorTaken,
   downstreamOf,
@@ -28,12 +30,18 @@ import {
   type WorkflowExecution,
   type WorkflowStatus,
   type ClassifyStep,
+  type Decider,
   type Edge,
   type Effort,
   type MergeStep,
   type StopStep,
   type TextStep,
   type EstimateDto,
+  type ModelInfo,
+  type OutputRating,
+  type PlanDto,
+  type TaskPlanInput,
+  type InboxCountsDto,
   type InboxItemDto,
   type InputField,
   type RoleStep,
@@ -53,14 +61,15 @@ import { createHash, randomBytes } from "node:crypto";
 import { json, num, type Db, type Queryable } from "@ubyss/db";
 import type { AdvanceOutcome, ExecutionEngine, Signal } from "@ubyss/engine";
 import { Access, isRole, type Principal } from "./access";
-import { costOf, historicalP90, percentile, pricingFor, release, reserve, settle, upperBound } from "./budget";
+import { costOf, effectiveMaxTokens, historicalP90, lengthNote, percentile, pricingFor, release, reserve, settle, upperBound } from "./budget";
+import { plan as makePlan, type PlanModel, type PlanRole, type StepHistory } from "./planner";
 import type { Connections } from "./connections";
 import { audit } from "./connections";
-import { listActiveRuns, listRuns, loadInboxItem, loadRunDetail, loadRunSummary, toInboxDto, toStepDto, type InboxRow, type RunRow, type StepRow } from "./dto";
+import { listActiveRuns, listRuns, loadInboxItem, type ListCursor, loadRunDetail, loadRunSummary, toInboxDto, toStepDto, type InboxRow, type RunRow, type StepRow } from "./dto";
 import { budgetBlocked, UbyssError, invalid, notFound, type Actor } from "./errors";
 import { fileUrl, loadFiles, saveFiles, type FileRef } from "./files";
 import { emit, type EventBus } from "./events";
-import { listItems, render } from "./render";
+import { listItems, render, today } from "./render";
 import { decide, Policies, type PolicyRule } from "./policies";
 import { monthStart } from "./workspaces";
 import { withCause } from "./cause";
@@ -135,6 +144,18 @@ interface LoadedRun {
   run: RunRow;
   def: WorkflowDefinition;
   rows: StepRow[];
+  /** For each waiting step: time spent waiting on people (approvals, questions), on it or any sub-task under it. */
+  waits: Map<string, PersonWait>;
+}
+
+/** Waiting on a person does not count against a step's time limit. */
+interface PersonWait {
+  /** Milliseconds people took to answer, overlapping waits counted once. */
+  ms: number;
+  /** Approvals and questions still unanswered. */
+  open: number;
+  /** What the open ones are, for messages: "Allow Wiki?". */
+  titles: string[];
 }
 
 const TERMINAL = new Set(["succeeded", "failed", "cancelled"]);
@@ -176,6 +197,20 @@ interface ChildRow {
  * engine. Each step's result is checkpointed in run_steps, so a crashed or
  * redeployed worker resumes from the last finished step (REL-002).
  */
+/** A claim on the call caps older than this is from a server that stopped mid-step, and no longer counts. */
+const CLAIM_HOURS = 2;
+
+/** The inbox views. "Attention" is what Home shows: open asks, and problems no one has read yet. */
+export type InboxView = "needs" | "done" | "problems" | "attention";
+const INBOX_VIEWS: Record<InboxView, string> = {
+  needs: `(i.kind in ('approval', 'question') and not i.resolved)`,
+  done: `i.kind = 'result'`,
+  problems: `i.kind in ('problem', 'budget')`,
+  attention: `(not i.resolved and (i.kind in ('approval', 'question') or (i.read_at is null and i.kind in ('problem', 'budget'))))`,
+};
+const INBOX_UNREAD = `(i.read_at is null and not i.resolved and i.kind not in ('approval', 'question'))`;
+const INBOX_MS = `date_trunc('milliseconds', i.created_at)`;
+
 export class Orchestrator {
   private readonly db: Db;
   private readonly engine: ExecutionEngine;
@@ -184,6 +219,8 @@ export class Orchestrator {
   private readonly opts: Required<OrchestratorOptions>;
   /** In-flight calls per run, so cancel can abort them (TASK-005). */
   private readonly inflight = new Map<string, Set<AbortController>>();
+  /** Approvals a model is deciding right now, in this process. */
+  private readonly deciding = new Set<string>();
   private readonly access = new Access();
   /** Agent runs this process is watching, by step row id. */
   private readonly watchers = new Map<string, AbortController>();
@@ -212,22 +249,67 @@ export class Orchestrator {
   // ------------------------------------------------------------------ queries
 
   async get(actor: Actor, runId: string): Promise<RunDetailDto> {
-    const detail = await loadRunDetail(this.db, actor.orgId, runId);
+    const detail = await loadRunDetail(this.db, actor.orgId, runId, actor.userId);
     if (!detail) throw notFound("Task");
     return detail;
   }
 
-  list(actor: Actor, workspaceId: string, limit?: number): Promise<RunSummaryDto[]> {
-    return listRuns(this.db, actor.orgId, workspaceId, limit);
+  async rateOutput(actor: Actor, runId: string, stepId: string, rating: OutputRating): Promise<OutputRating> {
+    return this.db.tx(async q => {
+      const [row] = await q.query<Pick<RunRow, "workflow"> & { step_key: string }>(
+        `select r.workflow, s.step_key from runs r join run_steps s on s.run_id = r.id
+         join workspaces w on w.id = r.workspace_id and w.planner_enabled
+         where r.org_id = $1 and r.id = $2 and s.id = $3 and s.status = 'succeeded'
+           and s.kind = 'role' and s.output is not null for update of s`, [actor.orgId, runId, stepId]);
+      if (!row) throw notFound("Completed step");
+      const step = row.workflow.steps.find(s => s.key === row.step_key);
+      if (step?.kind !== "role" || !["text", "json"].includes(step.output)) throw invalid(["Only text and JSON outputs can be rated."]);
+      await q.query(
+        `insert into output_ratings (step_id, user_id, requirements, grounding, creativity) values ($1,$2,$3,$4,$5)
+         on conflict (step_id,user_id) do update set requirements = excluded.requirements,
+           grounding = excluded.grounding, creativity = excluded.creativity`,
+        [stepId, actor.userId, rating.requirements, rating.grounding, rating.creativity]);
+      return rating;
+    });
+  }
+
+  list(actor: Actor, workspaceId: string, opts: { limit?: number; before?: ListCursor } = {}): Promise<RunSummaryDto[]> {
+    return listRuns(this.db, actor.orgId, workspaceId, opts);
   }
 
   listActive(actor: Actor): Promise<RunSummaryDto[]> {
     return listActiveRuns(this.db, actor.orgId, actor.userId);
   }
 
-  async inbox(actor: Actor, filter: { kind?: string; workspaceId?: string; includeResolved?: boolean } = {}): Promise<InboxItemDto[]> {
+  /**
+   * The inbox, newest first. Without `limit` it is the recent working set (everything open, and what was
+   * settled in the last week, at most 200). With `limit` it is one page of the whole history in one view,
+   * continued from `before`.
+   */
+  async inbox(
+    actor: Actor,
+    filter: { kind?: string; workspaceId?: string; includeResolved?: boolean; view?: InboxView; before?: ListCursor; limit?: number } = {},
+  ): Promise<InboxItemDto[]> {
     const params: unknown[] = [actor.userId, actor.orgId];
     let where = `i.user_id = $1 and i.org_id = $2`;
+    if (filter.limit) {
+      if (filter.view) where += ` and ${INBOX_VIEWS[filter.view]}`;
+      if (filter.workspaceId) {
+        params.push(filter.workspaceId);
+        where += ` and i.workspace_id = $${params.length}`;
+      }
+      if (filter.before) {
+        params.push(filter.before.at, filter.before.id);
+        where += ` and (${INBOX_MS}, i.id) < ($${params.length - 1}::timestamptz, $${params.length}::uuid)`;
+      }
+      params.push(filter.limit);
+      const page = await this.db.query<InboxRow>(
+        `select i.*, w.name as workspace_name from inbox_items i left join workspaces w on w.id = i.workspace_id
+          where ${where} order by ${INBOX_MS} desc, i.id desc limit $${params.length}`,
+        params,
+      );
+      return page.map(toInboxDto);
+    }
     if (filter.kind) {
       params.push(filter.kind);
       where += ` and i.kind = $${params.length}`;
@@ -243,6 +325,45 @@ export class Orchestrator {
       params,
     );
     return rows.map(toInboxDto);
+  }
+
+  /** How many items each inbox view holds, over the whole history, for the tabs and Home. */
+  async inboxCounts(actor: Actor, workspaceId?: string): Promise<InboxCountsDto> {
+    const params: unknown[] = [actor.userId, actor.orgId];
+    let where = `i.user_id = $1 and i.org_id = $2`;
+    if (workspaceId) {
+      params.push(workspaceId);
+      where += ` and i.workspace_id = $3`;
+    }
+    const [row] = await this.db.query<Record<keyof InboxCountsDto, string>>(
+      `select count(*) as all,
+         count(*) filter (where ${INBOX_VIEWS.needs}) as needs,
+         count(*) filter (where ${INBOX_VIEWS.done}) as done,
+         count(*) filter (where ${INBOX_VIEWS.problems}) as problems,
+         count(*) filter (where ${INBOX_VIEWS.attention}) as attention,
+         count(*) filter (where ${INBOX_UNREAD}) as unread
+       from inbox_items i where ${where}`,
+      params,
+    );
+    return {
+      all: Number(row?.all ?? 0), needs: Number(row?.needs ?? 0), done: Number(row?.done ?? 0),
+      problems: Number(row?.problems ?? 0), attention: Number(row?.attention ?? 0), unread: Number(row?.unread ?? 0),
+    };
+  }
+
+  /** Marks every unread note read (results, problems, budget), in one workspace or all; never approvals or questions. */
+  async markAllRead(actor: Actor, workspaceId?: string): Promise<{ marked: number }> {
+    return this.db.tx(async (q) => {
+      const params: unknown[] = [actor.userId, actor.orgId];
+      let where = `i.user_id = $1 and i.org_id = $2 and ${INBOX_UNREAD}`;
+      if (workspaceId) {
+        params.push(workspaceId);
+        where += ` and i.workspace_id = $3`;
+      }
+      const rows = await q.query<{ id: string }>(`update inbox_items i set read_at = now() where ${where} returning i.id`, params);
+      for (const r of rows) await this.emitInbox(q, actor.userId, r.id);
+      return { marked: rows.length };
+    });
   }
 
   async markRead(actor: Actor, itemId: string): Promise<InboxItemDto> {
@@ -312,7 +433,7 @@ export class Orchestrator {
         if (!pricing) unpriced++;
         // Earlier steps' outputs feed later prompts, so count their max tokens as prompt text.
         const promptChars = step.kind === "classify" ? step.value.length + 200 * step.categories.length : step.prompt.length;
-        upper += upperBound(pricing, promptChars + role.instructions.length + briefChars + 4 * 4_000, step.maxTokens);
+        upper += upperBound(pricing, promptChars + role.instructions.length + briefChars + 4 * 4_000, tt.planner_enabled && step.kind === "role" ? effectiveMaxTokens(step) : step.maxTokens);
       } catch {
         unpriced++;
       }
@@ -329,14 +450,227 @@ export class Orchestrator {
     };
   }
 
+  /**
+   * A budget plan for one task (COST-008): the expected cost of each model step, the total at each
+   * effort, and, with a budget below the total, the cheapest moves that bring it under. Nothing runs.
+   */
+  async budgetPlan(
+    actor: Actor,
+    workspaceId: string,
+    taskTypeId: string,
+    opts: { brief?: Record<string, string>; budgetUsd?: number | null; effort?: Effort | null; keep?: string[] } = {},
+  ): Promise<PlanDto> {
+    const tt = await this.taskType(this.db, actor, workspaceId, taskTypeId);
+    if (!tt.planner_enabled) throw invalid(["Enable the cost-aware planner beta in workspace settings first."]);
+    const roleRows = await this.roles(this.db, workspaceId);
+    const roles = new Map<string, PlanRole>(
+      [...roleRows.values()].map((r) => [r.key, { key: r.key, name: r.name, connectionId: r.connection_id, model: r.model, effort: (r.effort as Effort | null) ?? null, instructions: r.instructions }]),
+    );
+    const { fixedUsd, unpriced } = await this.fixedCosts(actor, tt.workflow.steps, roleRows);
+    const [ws] = await this.db.query<{ budget_task_usd: string }>(`select budget_task_usd from workspaces where id = $1`, [workspaceId]);
+    const [history, rules, models] = await Promise.all([
+      this.stepHistory(tt.id),
+      this.policies.sourcesFor(this.db, actor.orgId, workspaceId),
+      this.plannableModels(actor),
+    ]);
+    const allowed = new Map<string, boolean>();
+    for (const { connectionId, connectionName } of models) {
+      if (!allowed.has(connectionId)) allowed.set(connectionId, decide([rules.org, rules.workspace], {
+        connectionId, connectionName, tool: null, sensitive: false, approvedBefore: true,
+      }).effect !== "deny");
+    }
+    return makePlan({
+      steps: tt.workflow.steps,
+      roles,
+      models: models.filter(m => allowed.get(m.connectionId)),
+      history,
+      briefChars: Object.values(withDefaults(tt.input_fields, opts.brief ?? {})).join(" ").length,
+      fixedUsd,
+      unpriced,
+      limitUsd: num(ws?.budget_task_usd),
+      budgetUsd: opts.budgetUsd ?? null,
+      effort: opts.effort ?? null,
+      keep: opts.keep ?? [],
+      pricesCheckedAt: this.connections.runtime.catalog?.checkedAt ?? null,
+    });
+  }
+
+  /** Every model this person may run: connections with a model port that are on, shared or their own. */
+  private async plannableModels(actor: Actor): Promise<PlanModel[]> {
+    const conns = (await this.connections.list(actor)).filter(
+      (c) => c.ports.some((p) => p.startsWith("model@")) && c.status !== "unreachable" && (!c.personal || c.personal.userId === actor.userId),
+    );
+    const lists = await Promise.all(
+      conns.map(async (c) => (await this.connections.models(actor, c.id).catch(() => [] as ModelInfo[])).map((info) => ({ connectionId: c.id, connectionName: c.name, info }))),
+    );
+    return lists.flat();
+  }
+
+  /** Each model step's median tokens over its last 20 successes, and how each model has done on it. */
+  private async stepHistory(taskTypeId: string): Promise<Map<string, StepHistory>> {
+    // Bound both aggregations independently of the lifetime task count.
+    const recent = "(select id from runs where task_type_id = $1 order by created_at desc, id desc limit 200)";
+    const tokens = await this.db.query<{ step_key: string; tin: string | null; tout: string | null }>(
+      `select step_key, percentile_disc(0.5) within group (order by tokens_in) as tin, percentile_disc(0.5) within group (order by tokens_out) as tout
+         from (select s.step_key, s.tokens_in, s.tokens_out, row_number() over (partition by s.step_key order by s.finished_at desc) as n
+                 from run_steps s join ${recent} r on r.id = s.run_id
+                where s.status = 'succeeded' and s.tokens_out > 0) t
+        where n <= 20 group by step_key`,
+      [taskTypeId],
+    );
+    const outcomes = await this.db.query<{ step_key: string; connection_id: string; model: string; tries: string; ok: string; reviews: Observation[] | null }>(
+      `select s.step_key, s.connection_id, s.input->>'model' as model, count(*) as tries, count(*) filter (where s.status = 'succeeded') as ok,
+              jsonb_agg(jsonb_build_object('machine', s.input->'review'->'scores', 'human', f.rating))
+                filter (where f.rating is not null or s.input->'review'->'scores'->>'judge' is not null) as reviews
+         from run_steps s join ${recent} r on r.id = s.run_id
+         left join lateral (
+           select case when count(*) > 0 then jsonb_build_object('requirements', round(avg(requirements)),
+             'grounding', round(avg(grounding)), 'creativity', round(avg(creativity))) end as rating
+           from output_ratings where step_id = s.id
+         ) f on true
+        where (s.status in ('succeeded', 'failed') or (s.status = 'superseded' and s.output is not null and exists (
+          select 1 from run_steps revision where revision.run_id = s.run_id and revision.step_key = s.step_key
+            and revision.attempt = s.attempt + 1 and revision.feedback is not null
+        ))) and s.connection_id is not null and s.input->>'model' is not null
+        group by 1, 2, 3`,
+      [taskTypeId],
+    );
+    const out = new Map<string, StepHistory>();
+    const get = (key: string) => {
+      let h = out.get(key);
+      if (!h) out.set(key, (h = { inputTokens: null, outputTokens: null, outcomes: new Map() }));
+      return h;
+    };
+    for (const t of tokens) {
+      const h = get(t.step_key);
+      h.inputTokens = t.tin === null ? null : num(t.tin);
+      h.outputTokens = t.tout === null ? null : num(t.tout);
+    }
+    const groups = new Map<string, typeof outcomes>();
+    for (const o of outcomes) {
+      const key = o.step_key + ":" + o.connection_id;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key)!.push(o);
+    }
+    for (const group of groups.values()) {
+      const adjust = calibrator(group.flatMap(o => o.reviews ?? []));
+      for (const o of group) get(o.step_key).outcomes.set(o.connection_id + ":" + o.model, {
+        tries: num(o.tries), ok: num(o.ok), reviews: (o.reviews ?? []).map(adjust),
+      });
+    }
+    return out;
+  }
+
+  /**
+   * Check a plan before a task starts with it: each moved step is a model step of this workflow that
+   * may move, and its connection is one this person may use, lists the model, and no rule forbids.
+   */
+  private async checkPlan(
+    actor: Actor,
+    workspaceId: string,
+    steps: Step[],
+    plan: TaskPlanInput,
+    rules: Awaited<ReturnType<Policies["sourcesFor"]>>,
+  ): Promise<TaskPlanInput> {
+    const errors: string[] = [];
+    const out: TaskPlanInput = {};
+    if (plan.budgetUsd !== undefined) {
+      if (!(plan.budgetUsd > 0)) errors.push("The budget must be more than $0.");
+      else out.budgetUsd = plan.budgetUsd;
+    }
+    const moved: NonNullable<TaskPlanInput["steps"]> = {};
+    for (const [key, choice] of Object.entries(plan.steps ?? {})) {
+      const step = steps.find((s) => s.key === key);
+      if (!step || (step.kind !== "role" && step.kind !== "classify")) {
+        errors.push(`The plan moves "${key}", which is not a model step of this workflow.`);
+        continue;
+      }
+      if (step.kind === "role" && (step.keepModel || step.output === "image" || step.output === "video" || step.output === "audio")) {
+        errors.push(`"${key}" keeps its model: ${step.keepModel ? "the workflow says so" : "it makes a file"}.`);
+        continue;
+      }
+      const conn = await this.connections.get(actor, choice.connectionId).catch(() => null);
+      if (!conn || !conn.ports.some((p) => p.startsWith("model@")) || (conn.personal && conn.personal.userId !== actor.userId)) {
+        errors.push(`The plan moves "${key}" to a connection that is not a model you can use.`);
+        continue;
+      }
+      const listed = await this.connections.models(actor, conn.id).catch(() => [] as ModelInfo[]);
+      if (!listed.some((m) => m.id === choice.model)) {
+        errors.push(`${conn.name} does not list ${choice.model}, so "${key}" cannot move to it.`);
+        continue;
+      }
+      const never = decide([rules.org, rules.workspace], { connectionId: conn.id, connectionName: conn.name, tool: null, sensitive: false, approvedBefore: true });
+      if (never.effect === "deny") {
+        errors.push(never.reason);
+        continue;
+      }
+      if (choice.effort !== undefined && choice.effort !== null && !["low", "medium", "high", "xhigh", "max"].includes(choice.effort)) {
+        errors.push(`"${choice.effort}" is not an effort.`);
+        continue;
+      }
+      moved[key] = { connectionId: conn.id, model: choice.model, ...(choice.effort !== undefined ? { effort: choice.effort } : {}) };
+    }
+    if (errors.length) throw invalid(errors, "The budget plan cannot be used");
+    void workspaceId;
+    if (Object.keys(moved).length) out.steps = moved;
+    return out;
+  }
+
+  /** What is left of a task's budget: its ceiling less what it spent and what its running steps hold. */
+  private async budgetLeft(runId: string): Promise<number> {
+    const [row] = await this.db.query<{ budget_usd: string; cost_usd: string; held: string }>(
+      `select r.budget_usd, r.cost_usd, coalesce((select sum(reserved_usd) from budget_reservations b where b.run_id = r.id and b.status = 'held'), 0) as held
+         from runs r where r.id = $1`,
+      [runId],
+    );
+    return row ? num(row.budget_usd) - num(row.cost_usd) - num(row.held) : 0;
+  }
+
+  /** A step's role as the task's plan runs it: another connection, model or effort where the plan moved it. */
+  private planned<R extends RoleRow | undefined>(run: RunRow, stepKey: string, role: R): R {
+    const moved = run.plan?.steps?.[stepKey];
+    if (!role || !moved) return role;
+    return { ...role, connection_id: moved.connectionId, model: moved.model, ...(moved.effort !== undefined ? { effort: moved.effort } : {}) };
+  }
+
+  /** What tools, external calls and sub-tasks are expected to cost: the plan counts them but never moves them. */
+  private async fixedCosts(actor: Actor, steps: Step[], roles: Map<string, RoleRow>): Promise<{ fixedUsd: number; unpriced: number }> {
+    let fixedUsd = 0;
+    let unpriced = 0;
+    for (const step of steps) {
+      if (step.disabled) continue;
+      if (step.kind === "workspace") {
+        unpriced++;
+        continue;
+      }
+      if (step.kind !== "tool" && step.kind !== "lookup" && !isExternal(step)) continue;
+      const role = roles.get(step.role);
+      if (!role?.connection_id) {
+        if (!step.optional) unpriced++;
+        continue;
+      }
+      const conn = await this.connections.get(actor, role.connection_id).catch(() => null);
+      if (step.kind === "tool" || step.kind === "lookup") {
+        fixedUsd += step.pricePerCallUsd ?? Number(conn?.config.pricePerCallUsd ?? 0);
+        continue;
+      }
+      const cap = step.maxCostUsd ?? (conn ? externalReserve(step, conn.config) : 0);
+      if (cap > 0) fixedUsd += cap * 0.5;
+      else unpriced++;
+    }
+    return { fixedUsd, unpriced };
+  }
+
   // ----------------------------------------------------------------- commands
 
   /** Start a task (SRS 3.1): validate, check budget, write the run and its event in one transaction. */
   async start(
     actor: Actor,
-    input: { workspaceId: string; taskTypeId: string; brief: Record<string, string>; /** The schedule, webhook or event that started it, when a person did not. `subject` is what the event was about. */ trigger?: { id: string; kind: string; name: string; subject?: string; /** The triggers before it, when a task's own call set this one off: the first names that task as `from`. */ chain?: { from?: string; [key: string]: unknown }[] } },
+    input: { workspaceId: string; taskTypeId: string; brief: Record<string, string>; /** A budget plan: a ceiling and steps moved to another model or effort (COST-008). */ plan?: TaskPlanInput; /** The schedule, webhook or event that started it, when a person did not. `subject` is what the event was about. */ trigger?: { id: string; kind: string; name: string; subject?: string; /** The triggers before it, when a task's own call set this one off: the first names that task as `from`. */ chain?: { from?: string; [key: string]: unknown }[] } },
+    beforeEnqueue?: (q: Queryable, runId: string) => Promise<void>,
   ): Promise<RunDetailDto> {
     const tt = await this.taskType(this.db, actor, input.workspaceId, input.taskTypeId);
+    if (input.plan && !tt.planner_enabled) throw invalid(["Enable the cost-aware planner beta in workspace settings first."]);
     // Fields the workflow sets once (an audience, a tone) fill in wherever the brief leaves them empty.
     input = { ...input, brief: withDefaults(tt.input_fields, input.brief ?? {}) };
     const errors = validateBrief(tt.input_fields, input.brief);
@@ -368,6 +702,8 @@ export class Orchestrator {
       }
     }
 
+    const plan = input.plan ? await this.checkPlan(actor, input.workspaceId, tt.workflow.steps, input.plan, rules ?? (await this.policies.sourcesFor(this.db, actor.orgId, input.workspaceId))) : null;
+
     const runId = newId();
     await this.db.tx(async (q) => {
       const [ws] = await q.query<{ budget_task_usd: string; budget_month_usd: string; spent: string; held: string }>(
@@ -380,11 +716,12 @@ export class Orchestrator {
       if (num(ws!.spent) + num(ws!.held) >= num(ws!.budget_month_usd)) {
         throw budgetBlocked(`This workspace has used its $${num(ws!.budget_month_usd).toFixed(2)} monthly budget. Raise it in Settings to run more tasks.`);
       }
+      await beforeEnqueue?.(q, runId);
       const firstField = tt.input_fields.find((f) => input.brief[f.key]);
       const title = (firstField ? input.brief[firstField.key]! : tt.name).replace(/\s+/g, " ").trim().slice(0, 120);
       await q.query(
-        `insert into runs (id, org_id, workspace_id, task_type_id, root_run_id, title, brief, workflow, status, budget_usd, created_by, trigger_chain)
-         values ($1, $2, $3, $4, $1, $5, $6::jsonb, $7::jsonb, 'queued', $8, $9, $10::jsonb)`,
+        `insert into runs (id, org_id, workspace_id, task_type_id, root_run_id, title, brief, workflow, status, budget_usd, created_by, trigger_chain, plan)
+         values ($1, $2, $3, $4, $1, $5, $6::jsonb, $7::jsonb, 'queued', $8, $9, $10::jsonb, $11::jsonb)`,
         [
           runId,
           actor.orgId,
@@ -393,7 +730,8 @@ export class Orchestrator {
           title,
           json(input.brief),
           json(tt.workflow),
-          num(ws!.budget_task_usd),
+          // A plan's budget is a ceiling below the workspace's limit per task, never above it.
+          plan?.budgetUsd !== undefined ? Math.min(plan.budgetUsd, num(ws!.budget_task_usd)) : num(ws!.budget_task_usd),
           actor.userId,
           json(
             input.trigger
@@ -409,11 +747,16 @@ export class Orchestrator {
                 ]
               : [],
           ),
+          plan ? json(plan) : null,
         ],
       );
       await this.engine.wake(q, runId);
       await this.emitRun(q, runId);
-      await audit(q, actor, "task.started", runId, { taskType: tt.key, ...(input.trigger ? { trigger: input.trigger.name } : {}) });
+      await audit(q, actor, "task.started", runId, {
+        taskType: tt.key,
+        ...(input.trigger ? { trigger: input.trigger.name } : {}),
+        ...(plan ? { plan: { budgetUsd: plan.budgetUsd ?? null, moved: Object.keys(plan.steps ?? {}) } } : {}),
+      });
     });
     return this.get(actor, runId);
   }
@@ -430,6 +773,118 @@ export class Orchestrator {
     });
     this.abortCalls(cancelled);
     return this.get(actor, runId);
+  }
+
+  /**
+   * Resume a failed or cancelled task where it stopped, in place (like a Step Functions redrive or an
+   * Argo retry): every step that succeeded keeps its result and is not paid for again. What failed or was
+   * cut short runs again, and so does everything after it. A failed sub-task is resumed too, so the
+   * repeats that finished are kept. With `workflow: "saved"` (the default) the task picks up edits made
+   * since it ran: steps whose settings changed run again, with what follows them.
+   */
+  async resume(actor: Actor, runId: string, opts: { workflow?: "saved" | "original" } = {}): Promise<RunDetailDto> {
+    await this.db.tx(async (q) => {
+      const [run] = await q.query<RunRow>(`select * from runs where id = $1 and org_id = $2 for update`, [runId, actor.orgId]);
+      if (!run) throw notFound("Task");
+      if (run.parent_run_id) throw invalid(["This is a sub-task. Resume the task that started it, and this one resumes with it."]);
+      if (run.status !== "failed" && run.status !== "cancelled") throw invalid([`Only a failed or cancelled task can be resumed; this one is ${run.status}.`]);
+      const again = await this.resumeTree(q, run, opts.workflow ?? "saved", null);
+      await audit(q, actor, "task.resumed", runId, { steps: again, workflow: opts.workflow ?? "saved" });
+    });
+    return this.get(actor, runId);
+  }
+
+  /**
+   * Reopen one run of a resumed tree in the caller's transaction. Returns the keys of the steps that run
+   * again. `until` is the parent step's stopping point, for a sub-task. Throws when nothing would change.
+   */
+  private async resumeTree(q: Queryable, run: RunRow, mode: "saved" | "original", until: string | null): Promise<string[]> {
+    const rows = await q.query<StepRow>(`select * from run_steps where run_id = $1 order by step_key, attempt`, [run.id]);
+    let def = run.workflow;
+    if (mode === "saved") {
+      const [latest] = await q.query<{ workflow: WorkflowDefinition }>(
+        `select t2.workflow from task_types t1 join task_types t2 on t2.workspace_id = t1.workspace_id and t2.key = t1.key and t2.archived_at is null
+          where t1.id = $1 limit 1`,
+        [run.task_type_id],
+      );
+      if (latest) def = until ? truncateWorkflow(latest.workflow, until) : latest.workflow;
+    }
+    const state: LoadedRun = { run, def, rows, waits: new Map() };
+    const g = this.graph(state);
+    const before = new Map(run.workflow.steps.map((s) => [s.key, sameStep(s)]));
+    // What has to run again: what failed (and nothing caught it), what was cut short, and what was edited.
+    const seeds = new Set<string>();
+    for (const step of def.steps) {
+      const row = g.current.get(step.key);
+      if (!row) continue;
+      const cut = row.status === "cancelled" || row.status === "pending" || row.status === "running" || row.status === "waiting";
+      if (cut || (row.status === "failed" && !g.catches(step.key)) || before.get(step.key) !== sameStep(step)) seeds.add(step.key);
+    }
+    if (!seeds.size) {
+      throw invalid([
+        run.status === "cancelled"
+          ? "Nothing in this task was cut short, so there is nothing to resume. Run it again instead."
+          : "No step failed: this task ended at a Stop step that fails the task. Change the workflow, or run it again.",
+      ]);
+    }
+
+    // A workspace step whose sub-tasks failed carries on with them: the repeats that finished stay finished.
+    const inPlace = new Set<string>();
+    for (const key of seeds) {
+      const step = def.steps.find((s) => s.key === key);
+      const row = g.current.get(key)!;
+      if (step?.kind !== "workspace" || (row.status !== "failed" && row.status !== "cancelled") || before.get(key) !== sameStep(step)) continue;
+      const children = await q.query<RunRow>(`select * from runs where parent_step_id = $1 for update`, [row.id]);
+      const bad = children.filter((c) => c.status === "failed" || c.status === "cancelled");
+      if (!children.length) continue;
+      try {
+        await q.query("savepoint resume_child");
+        for (const child of bad) await this.resumeTree(q, child, mode, step.until ?? null);
+        await q.query("release savepoint resume_child");
+      } catch (err) {
+        // A sub-task that cannot be resumed (it ended at a Stop step): the step starts its sub-tasks afresh.
+        await q.query("rollback to savepoint resume_child");
+        if (!(err instanceof UbyssError)) throw err;
+        continue;
+      }
+      await this.updateStep(q, run, row.id, `status = 'waiting', error = null, error_code = null, finished_at = null, started_at = now()`, []);
+      inPlace.add(key);
+    }
+
+    // Everything after a step that runs again runs again too, since its inputs may change.
+    const edges = edgesOf(def);
+    const again = new Set([...seeds].filter((k) => !inPlace.has(k)));
+    const queue = [...seeds];
+    while (queue.length) {
+      const at = queue.shift()!;
+      for (const e of edges) if (e.from === at && !again.has(e.to) && !inPlace.has(e.to)) {
+        again.add(e.to);
+        queue.push(e.to);
+      }
+    }
+    if (again.size) {
+      await q.query(`update run_steps set status = 'superseded' where run_id = $1 and step_key = any($2::text[]) and status <> 'superseded'`, [run.id, [...again]]);
+    }
+    const loops = Object.fromEntries(Object.entries(run.loops ?? {}).filter(([k]) => !again.has(k)));
+    const [ws] = await q.query<{ budget_task_usd: string }>(`select budget_task_usd from workspaces where id = $1`, [run.workspace_id]);
+    await q.query(
+      `update runs set status = 'queued', error = null, output = null, files = null, finished_at = null, workflow = $2::jsonb, loops = $3::jsonb,
+              resumed_at = now(), resumes = resumes + 1,
+              -- A task started under a budget plan keeps the ceiling the person chose; others get at least today's limit.
+              budget_usd = case when parent_run_id is null and plan->'budgetUsd' is null then greatest(budget_usd, $4) else budget_usd end,
+              resume_calls = case when parent_run_id is null then (select coalesce(sum(call_count), 0) from runs where root_run_id = $1) else resume_calls end
+        where id = $1`,
+      [run.id, json(def), json(loops), num(ws?.budget_task_usd)],
+    );
+    // The "it failed" notice is answered by resuming.
+    const items = await q.query<{ id: string; user_id: string }>(
+      `update inbox_items set resolved = true where run_id = $1 and resolved = false and kind in ('problem', 'budget') returning id, user_id`,
+      [run.id],
+    );
+    for (const item of items) await this.emitInbox(q, item.user_id, item.id);
+    await this.engine.wake(q, run.id);
+    await this.emitRun(q, run.id);
+    return [...again, ...inPlace];
   }
 
   /** Cancel a run and every sub-task under it, in the caller's transaction. Returns the ids cancelled. */
@@ -480,22 +935,37 @@ export class Orchestrator {
       }
       runId = approval.run_id;
       // With an access token, the token is named too: an agent decided for this person.
-      await q.query(`update approvals set decision = $2, note = $3, decided_by = $4, decided_token_id = $5, decided_at = now() where id = $1`, [
-        approvalId,
-        input.decision,
-        input.note?.trim() || null,
-        actor.userId,
-        (actor as Actor & { tokenId?: string }).tokenId ?? null,
-      ]);
-      const items = await q.query<{ id: string; user_id: string }>(
-        `update inbox_items set resolved = true, read_at = coalesce(read_at, now()) where approval_id = $1 returning id, user_id`,
-        [approvalId],
-      );
-      for (const item of items) await this.emitInbox(q, item.user_id, item.id);
-      await this.engine.signal(q, runId, "approval", { approvalId, decision: input.decision, note: input.note?.trim() ?? "" });
+      await this.recordDecision(q, approvalId, runId, input.decision, input.note?.trim() || null, {
+        userId: actor.userId,
+        tokenId: (actor as Actor & { tokenId?: string }).tokenId ?? null,
+        role: null,
+      });
       await audit(q, actor, `approval.${input.decision}`, approvalId, {});
     });
     return this.get(actor, runId);
+  }
+
+  /** Write a decision, by a person or by a model role, close its inbox items and move the task on. */
+  private async recordDecision(
+    q: Queryable,
+    approvalId: string,
+    runId: string,
+    decision: Decision,
+    note: string | null,
+    by: { userId: string | null; tokenId: string | null; role: string | null },
+  ): Promise<void> {
+    await q.query(
+      `update approvals set decision = $2, note = $3, decided_by = $4, decided_token_id = $5, decided_by_role = $6, decided_at = now(),
+              auto_status = case when auto_status = 'deciding' then null else auto_status end
+        where id = $1`,
+      [approvalId, decision, note, by.userId, by.tokenId, by.role],
+    );
+    const items = await q.query<{ id: string; user_id: string }>(
+      `update inbox_items set resolved = true, read_at = coalesce(read_at, now()) where approval_id = $1 returning id, user_id`,
+      [approvalId],
+    );
+    for (const item of items) await this.emitInbox(q, item.user_id, item.id);
+    await this.engine.signal(q, runId, "approval", { approvalId, decision, note: note ?? "" });
   }
 
   // ------------------------------------------------------------ the engine side
@@ -522,6 +992,8 @@ export class Orchestrator {
       }
       // Agents and outside workflows at work: timeouts, polls, and watches to pick up again.
       if (await this.progressExternal(state)) continue;
+      // Approvals a model decides: ask it now (or again, after a restart). Its answer arrives as a signal.
+      await this.progressDeciders(state, heartbeat);
       const plan = this.plan(state);
 
       if (plan.failed) {
@@ -560,7 +1032,62 @@ export class Orchestrator {
     const [run] = await this.db.query<RunRow>(`select * from runs where id = $1`, [runId]);
     if (!run) return null;
     const rows = await this.db.query<StepRow>(`select * from run_steps where run_id = $1 order by step_key, attempt`, [runId]);
-    return { run, def: run.workflow, rows };
+    return { run, def: run.workflow, rows, waits: await this.personWaits(rows) };
+  }
+
+  /**
+   * How long each waiting step has waited on people: its own approvals and questions, and those of
+   * every sub-task under it. Parallel waits overlap, so the time is the union of the intervals.
+   */
+  private async personWaits(rows: StepRow[]): Promise<Map<string, PersonWait>> {
+    const ids = rows.filter((r) => r.status === "waiting" && (r.kind === "workspace" || r.kind === "agent" || r.kind === "automation")).map((r) => r.id);
+    const out = new Map<string, PersonWait>();
+    if (!ids.length) return out;
+    const spans = await this.db.query<{ owner: string; title: string; requested_at: Date; decided_at: Date | null }>(
+      `with recursive tree(owner, run_id) as (
+         select s.id, r.id from run_steps s join runs r on r.parent_step_id = s.id where s.id = any($1::uuid[])
+         union all
+         select t.owner, r.id from tree t join runs r on r.parent_run_id = t.run_id
+       )
+       select t.owner, a.title, a.requested_at, a.decided_at from tree t join approvals a on a.run_id = t.run_id where ${PERSON_WAIT}
+       union all
+       select a.step_id, a.title, a.requested_at, a.decided_at from approvals a where a.step_id = any($1::uuid[]) and ${PERSON_WAIT}`,
+      [ids],
+    );
+    const now = Date.now();
+    const byOwner = new Map<string, typeof spans>();
+    for (const sp of spans) byOwner.set(sp.owner, [...(byOwner.get(sp.owner) ?? []), sp]);
+    for (const [owner, list] of byOwner) {
+      const intervals = list
+        .map((sp) => [new Date(sp.requested_at).getTime(), sp.decided_at ? new Date(sp.decided_at).getTime() : now] as const)
+        .sort((a, b) => a[0] - b[0]);
+      let ms = 0;
+      let [from, to] = [-1, -1];
+      for (const [a, b] of intervals) {
+        if (a > to) {
+          if (to > from) ms += to - from;
+          [from, to] = [a, b];
+        } else to = Math.max(to, b);
+      }
+      if (to > from) ms += to - from;
+      const open = list.filter((sp) => !sp.decided_at);
+      out.set(owner, { ms, open: open.length, titles: [...new Set(open.map((sp) => sp.title))] });
+    }
+    return out;
+  }
+
+  /** When a waiting step runs out of time: its start plus its limit, plus the time it waited on people. Null while a person is still asked. */
+  private dueOf(state: LoadedRun, row: StepRow, timeoutMs: number): number | null {
+    const wait = state.waits.get(row.id);
+    if (wait?.open) return null;
+    return new Date(row.started_at ?? row.created_at).getTime() + timeoutMs + (wait?.ms ?? 0);
+  }
+
+  /** "Vet took longer than 30 min of work (it also waited 12 min on people)." */
+  private overdueMessage(state: LoadedRun, row: StepRow, step: Step, timeoutMs: number): string {
+    const wait = state.waits.get(row.id);
+    const waited = wait?.ms ? ` It also waited ${durationText(wait.ms)} on people, which does not count.` : "";
+    return `${labelOf(step)} took longer than ${durationText(timeoutMs)} of work.${waited}`;
   }
 
   /** The latest live (not superseded) row of each step. */
@@ -647,12 +1174,15 @@ export class Orchestrator {
           done = false;
           if ((row.input as { askingRule?: string } | null)?.askingRule) waiting = true;
           else if (step.kind === "workspace") {
-            const due = new Date(new Date(row.started_at ?? row.created_at).getTime() + step.timeoutMs);
-            if (!callDeadline || due < callDeadline) callDeadline = due;
+            // While a person is asked, the clock stops: a finished sub-task or answer wakes the run instead.
+            const dueMs = this.dueOf(state, row, step.timeoutMs);
+            const due = dueMs === null ? null : new Date(Math.max(now + 250, dueMs));
+            if (due && (!callDeadline || due < callDeadline)) callDeadline = due;
+            if (dueMs === null) waiting = true;
           } else if (isExternal(step)) {
             // Wake at the timeout, the next poll, or the next watch check, whichever comes first.
             const info = (row.input ?? {}) as ExternalInput;
-            const due = new Date(row.started_at ?? row.created_at).getTime() + step.timeoutMs;
+            const due = this.dueOf(state, row, step.timeoutMs) ?? Number.POSITIVE_INFINITY;
             const check = info.nextCheckAt ? new Date(info.nextCheckAt).getTime() : now + this.opts.externalCheckMs;
             const at = new Date(Math.max(now + 250, Math.min(due, check)));
             if (!callDeadline || at < callDeadline) callDeadline = at;
@@ -769,6 +1299,8 @@ export class Orchestrator {
     try {
       await this.runStep(state, step, pending, heartbeat);
     } finally {
+      // The step's calls are counted on the run now (or never happened): its claim on the caps ends.
+      await this.db.query(`delete from call_claims where run_id = $1 and step_key = $2`, [state.run.id, step.key]).catch(() => {});
       // Keep what the rules said with the attempt it was said about, for the trace.
       const decision = this.decisions.get(key);
       this.decisions.delete(key);
@@ -885,22 +1417,16 @@ export class Orchestrator {
 
   private async openApproval(state: LoadedRun, step: ApprovalStep, pending: StepRow | undefined): Promise<void> {
     const { run } = state;
-    const body = render(step.show, { input: run.brief, steps: this.stepOutputs(state.rows), ...this.loopVars(state, step.key) });
+    const vars = { input: run.brief, steps: this.stepOutputs(state.rows), ...this.loopVars(state, step.key) };
+    const body = render(step.show, vars);
+    const decider = step.decider ? { ...step.decider, criteria: render(step.decider.criteria, vars), changes: step.revises.length > 0 } : null;
     await this.db.tx(async (q) => {
       const attempt = pending?.attempt ?? (await this.nextAttempt(q, run.id, step.key));
       const stepId = pending
         ? (await this.updateStep(q, run, pending.id, `status = 'waiting', started_at = now(), output = $2`, [body]), pending.id)
         : await this.insertStep(q, run, step, attempt, { status: "waiting", output: body, started: true });
       const approvalId = newId();
-      await q.query(`insert into approvals (id, org_id, run_id, step_id, title, body) values ($1, $2, $3, $4, $5, $6)`, [
-        approvalId,
-        run.org_id,
-        run.id,
-        stepId,
-        step.title,
-        body,
-      ]);
-      await this.notify(q, run, {
+      const notice = {
         kind: "approval",
         title: `${step.title}: ${run.title}`,
         body: body.slice(0, 4_000),
@@ -908,8 +1434,20 @@ export class Orchestrator {
         action: "approve",
         approvalId,
         urgent: step.urgent,
-      });
-      await q.query(`update runs set status = 'waiting', started_at = coalesce(started_at, now()) where id = $1`, [run.id]);
+      };
+      // With a decider, people hear about it only if the model hands it to them.
+      await q.query(`insert into approvals (id, org_id, run_id, step_id, title, body, decider, auto_status) values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8)`, [
+        approvalId,
+        run.org_id,
+        run.id,
+        stepId,
+        step.title,
+        body,
+        decider ? json({ ...decider, notice }) : null,
+        decider ? "deciding" : null,
+      ]);
+      if (!decider) await this.notify(q, run, notice);
+      await q.query(`update runs set status = $2, started_at = coalesce(started_at, now()) where id = $1`, [run.id, decider ? "running" : "waiting"]);
       await this.emitRun(q, run.id);
       await this.touchParent(q, run);
     });
@@ -918,10 +1456,14 @@ export class Orchestrator {
   private async runRoleStep(state: LoadedRun, step: RoleStep | ClassifyStep, pending: StepRow | undefined, heartbeat: () => Promise<void>): Promise<void> {
     const { run } = state;
     const actor: Actor = { orgId: run.org_id, userId: run.created_by ?? "" };
-    const [role] = await this.db.query<RoleRow>(`select key, name, instructions, connection_id, model, effort from roles where workspace_id = $1 and key = $2`, [
+    const [own] = await this.db.query<RoleRow & { planner_enabled: boolean }>(`select r.key, r.name, r.instructions, r.connection_id, r.model, r.effort, w.planner_enabled from roles r join workspaces w on w.id = r.workspace_id where r.workspace_id = $1 and r.key = $2`, [
       run.workspace_id,
       step.role,
     ]);
+    // A budget plan may run this step on another model or at another effort (COST-008).
+    const role = this.planned(run, step.key, own);
+    const movedByPlan = !!run.plan?.steps?.[step.key];
+    let maxTokens = own?.planner_enabled && step.kind === "role" ? effectiveMaxTokens(step) : step.maxTokens;
 
     if (await this.skipIfOptional(run, step, role, pending)) return;
     // Resolve everything that can fail before any money is reserved.
@@ -962,6 +1504,8 @@ export class Orchestrator {
     // A loop that starts here tells it how the last round ended (WF-010).
     const back = this.carryFor(state, step.key);
     if (back) prompt += `\n\n---\nThis is round ${back.round}. The last round ended with:\n${back.previous}\n\nImprove on it.`;
+    // A target length is said once, after the step's own prompt.
+    if (own?.planner_enabled && step.kind === "role" && step.targetWords && !media) prompt += lengthNote(step.targetWords, step.output);
     // Instructions written on the connectors that brought this step its inputs (WF-009).
     const notes = arriving.filter((i) => i.note?.trim());
     if (notes.length) prompt += `\n\n---\nNotes on your inputs:\n${notes.map((n) => `- From ${n.title}: ${n.note!.trim()}`).join("\n")}`;
@@ -973,12 +1517,23 @@ export class Orchestrator {
     const repeated = await this.repeated(run, conn.id, { prompt, model: role!.model });
     if (repeated) return void (await failEarly(repeated, "loop_detected"));
     const system = role!.instructions || undefined;
-    const flat = listed.find((m) => m.id === role!.model)?.mediaPricing;
+    const selected = listed.find((m) => m.id === role!.model);
+    const flat = selected?.mediaPricing;
+    if (!media && selected?.maxOutputTokens) maxTokens = Math.min(maxTokens, selected.maxOutputTokens);
     const mediaShape = step.kind === "role" ? step.media : undefined;
     const flatUsd = !media || !flat ? undefined : media === "video" ? (flat.perSecondUsd ?? 0) * (mediaShape?.seconds ?? 8) : media === "image" ? flat.perImageUsd : flat.perMCharsUsd !== undefined ? (flat.perMCharsUsd * prompt.length) / 1e6 : undefined;
+    // Under a budget plan, a step whose worst case no longer fits what is left writes less: its output
+    // cap drops to what the money left can pay for, never below 256 tokens (COST-008).
+    if (run.plan?.budgetUsd !== undefined && pricing && pricing.outputPerMTok > 0 && !media && step.pricePerCallUsd === undefined) {
+      const left = await this.budgetLeft(run.id);
+      const inUsd = (Math.ceil((prompt.length + (system?.length ?? 0)) / 4) * pricing.inputPerMTok) / 1_000_000;
+      const affordable = Math.floor(((left - inUsd) * 1_000_000) / pricing.outputPerMTok);
+      if (affordable < maxTokens) maxTokens = Math.min(maxTokens, Math.max(256, affordable));
+    }
+    // A step the plan moved has no history on its new model, so its worst case is what is held.
     const reserveUsd =
-      (await historicalP90(this.db, run.task_type_id, step.key)) ??
-      (step.pricePerCallUsd ?? flatUsd ?? upperBound(pricing, prompt.length + (system?.length ?? 0), media ? 8_000 : step.maxTokens));
+      (movedByPlan || run.plan?.budgetUsd !== undefined ? null : await historicalP90(this.db, run.task_type_id, step.key)) ??
+      (step.pricePerCallUsd ?? flatUsd ?? upperBound(pricing, prompt.length + (system?.length ?? 0), media ? 8_000 : maxTokens));
     const nodeLabel = `${role!.name} · ${conn.name} · ${role!.model}`;
     const idempotencyKey = `${run.id}:${step.key}:${attempt}`;
 
@@ -1063,7 +1618,7 @@ export class Orchestrator {
           model: role!.model!,
           ...(system ? { system } : {}),
           messages: [{ role: "user", content: prompt }],
-          maxTokens: step.maxTokens,
+          maxTokens,
           ...(role!.effort ? { effort: role!.effort as Effort } : {}),
           responseFormat: step.kind === "role" && step.output === "json" ? "json" : "text",
         },
@@ -1089,7 +1644,10 @@ export class Orchestrator {
           },
         },
       );
-      if (step.kind === "role" && step.output === "json") JSON.parse(result.text);
+      let invalidJson = false;
+      if (step.kind === "role" && step.output === "json") {
+        try { JSON.parse(result.text); } catch { invalidJson = true; }
+      }
       const category = step.kind === "classify" ? pickCategory(step, result.text) : null;
       const cost = step.pricePerCallUsd ?? mediaResult?.costUsd ?? costOf(pricing, result.usage);
       // Ubyss made this call itself, so the tokens are metered unless the module had to estimate them.
@@ -1103,7 +1661,14 @@ export class Orchestrator {
           made.files = await saveFiles(q, { orgId: run.org_id, workspaceId: run.workspace_id, runId: run.id, stepId, stepKey: step.key }, mediaResult.files);
           await q.query(`update run_steps set files = $2::jsonb where id = $1`, [stepId, json(made.files)]);
         }
-        await this.updateStep(
+        const invalidOutput = invalidJson || (step.kind === "classify" && !category);
+        if (invalidOutput) {
+          // Retain billing metadata without ever publishing a successful step.
+          await q.query(`update run_steps set tokens_in = $2, tokens_out = $3, cost_usd = $4, cost_source = $5,
+            input = coalesce(input, '{}'::jsonb) || $6::jsonb where id = $1`,
+            [stepId, result.usage.inputTokens, result.usage.outputTokens, cost, costSource,
+              json(step.kind === "classify" ? { chosen: [], answer: result.text.slice(0, 2_000) } : {})]);
+        } else await this.updateStep(
           q,
           run,
           stepId,
@@ -1142,11 +1707,25 @@ export class Orchestrator {
         );
         await q.query(`update runs set cost_usd = cost_usd + $2, call_count = call_count + 1 where id = $1`, [run.id, cost]);
         // The call is paid for either way; an answer that names no category is a failed, retryable attempt.
-        if (step.kind === "classify" && !category) {
+        if (invalidJson) {
+          await this.failStep(q, run, step, stepId, attempt, "The model did not return valid JSON.", "invalid_request", true, Date.now() - started);
+        } else if (step.kind === "classify" && !category) {
           await this.failStep(q, run, step, stepId, attempt, `The model's answer named none of the categories: "${result.text.slice(0, 120)}"`, "invalid_request", true);
         }
         await this.emitRun(q, run.id);
       });
+      // A failed review must never retry or fail an already paid generation.
+      if (!invalidJson && own?.planner_enabled && step.kind === "role" && !media && step.qualityJudge) {
+        const judge = step.qualityJudge;
+        await (async () => {
+          if (await this.checkSetup(run, step, role)) return;
+          await reviewOutput({
+            db: this.db, run, stepId, connectionId: conn.id, moduleId: conn.moduleId, role: step.role,
+            port: model, models: listed, author: role!.model!, judge, task: prompt, instructions: system ?? "",
+            answer: result.text, cost, signal: controller.signal,
+          });
+        })().catch(() => {});
+      }
     } catch (err) {
       const reason = controller.signal.aborted && controller.signal.reason instanceof NodeCallError ? controller.signal.reason : err;
       const nodeError = err instanceof SyntaxError ? { code: "invalid_request" as const, message: "The model did not return valid JSON.", retryable: true } : toNodeError(reason);
@@ -1573,23 +2152,179 @@ export class Orchestrator {
    * fails the step, which an On failure connector can catch. Nothing is held
    * or spent while it waits.
    */
+  /**
+   * What a step asked about by "Ask first" is about to do, in plain facts, for a model answering in a
+   * person's place: the node and tool, and what it will send. A warning on its own is not enough to judge.
+   */
+  private async callFacts(state: LoadedRun, step: CallStep): Promise<string> {
+    const [role] = await this.db.query<{ name: string; model: string | null; conn: string | null }>(
+      `select r.name, r.model, c.name as conn from roles r left join connections c on c.id = r.connection_id where r.workspace_id = $1 and r.key = $2`,
+      [state.run.workspace_id, step.role],
+    );
+    const vars = { input: state.run.brief, steps: this.stepOutputs(state.rows), ...this.loopVars(state, step.key) };
+    const cut = (t: string) => (t.length > 3_000 ? `${t.slice(0, 3_000)}…` : t);
+    const sends =
+      step.kind === "tool"
+        ? `Arguments: ${cut(JSON.stringify(Object.fromEntries(Object.entries(step.args).map(([k, v]) => [k, render(v, vars)]))))}`
+        : step.kind === "lookup"
+          ? `Query: ${cut(render(step.query, vars))}`
+          : "prompt" in step && typeof step.prompt === "string"
+            ? `Instructions it is given: ${cut(render(step.prompt, vars))}`
+            : "";
+    return [
+      `Step: ${labelOf(step)} (a ${step.kind} step), role ${role?.name ?? step.role}.`,
+      `It calls: ${role?.conn ?? "a connection"}${step.kind === "tool" && role?.model ? `, tool "${role.model}"` : role?.model ? `, ${role.model}` : ""}.`,
+      sends,
+      `Why it asks: the rules say "Ask first" for it. When the message says it "can change things outside Ubyss", that is how its server labels the tool, not a finding about this call: judge from what it calls and sends.`,
+    ]
+      .filter(Boolean)
+      .join("\n");
+  }
+
+  /** Approvals in this run that a model is to decide and nobody has answered yet. */
+  private async progressDeciders(state: LoadedRun, heartbeat: () => Promise<void>): Promise<void> {
+    const open = await this.db.query<DeciderApproval>(
+      `select id, step_id, title, body, kind, decider from approvals where run_id = $1 and decision is null and auto_status = 'deciding' order by requested_at`,
+      [state.run.id],
+    );
+    await Promise.all(open.map((a) => this.autoDecide(state.run, a, heartbeat)));
+  }
+
+  /**
+   * A model role answers an approval in place of a person: it reads what the approval shows and the
+   * criteria, and approves, rejects or asks for changes with its reason. When it is unsure, or cannot be
+   * reached, the approval goes to people (or is rejected, if the decider says so). Its cost counts as the
+   * step's, like any model call, and the trace names the role that decided.
+   */
+  private async autoDecide(run: RunRow, a: DeciderApproval, heartbeat: () => Promise<void>): Promise<void> {
+    if (this.deciding.has(a.id)) return;
+    this.deciding.add(a.id);
+    const d = a.decider;
+    const beat = setInterval(() => void heartbeat().catch(() => {}), 60_000);
+    let roleName = d.role;
+    // Only if nobody (a person, or an earlier attempt) answered in the meantime.
+    const stillOpen = async (q: Queryable) =>
+      !!(await q.query(`select 1 from approvals where id = $1 and decision is null and auto_status = 'deciding' for update`, [a.id]))[0];
+    const handOver = (why: string) =>
+      this.db.tx(async (q) => {
+        if (!(await stillOpen(q))) return;
+        const reason = `${roleName} was unsure: ${why}`;
+        if (d.whenUnsure === "reject") {
+          await q.query(`update approvals set auto_reason = $2 where id = $1`, [a.id, reason]);
+          await this.recordDecision(q, a.id, run.id, "reject", `${reason} Rejected, as set for when it is unsure.`, { userId: null, tokenId: null, role: roleName });
+          await this.auditDecider(q, run, a.id, "reject", roleName);
+          return;
+        }
+        await q.query(`update approvals set auto_status = 'unsure', auto_reason = $2 where id = $1`, [a.id, reason]);
+        await q.query(`update runs set status = 'waiting' where id = $1 and status = 'running'`, [run.id]);
+        await this.touchParent(q, run);
+        await this.notify(q, run, { ...d.notice, body: `${reason}\n\n${d.notice.body}`.slice(0, 4_000) });
+        await this.emitRun(q, run.id);
+      });
+    try {
+      const [role] = await this.db.query<RoleRow & { port: string }>(
+        `select key, name, instructions, connection_id, model, effort, port from roles where workspace_id = $1 and key = $2`,
+        [run.workspace_id, d.role],
+      );
+      if (role) roleName = role.name;
+      if (!role || role.port !== "model@1" || !role.connection_id || !role.model) return void (await handOver(`the role "${d.role}" has no model to decide with.`));
+      const rules = await this.policies.sourcesFor(this.db, run.org_id, run.workspace_id);
+      const never = decide([rules.org, rules.workspace], { connectionId: role.connection_id, connectionName: `the node of ${role.name}`, tool: null, sensitive: false, approvedBefore: true });
+      if (never.effect === "deny") return void (await handOver(never.reason));
+
+      const actor: Actor = { orgId: run.org_id, userId: run.created_by ?? "" };
+      const { instance, row: conn } = await this.connections.instance(actor, role.connection_id);
+      const pricing = pricingFor(await this.connections.runtime.models(conn.id, instance).catch(() => []), role.model);
+      const prompt = deciderPrompt(a, d);
+      const system = role.instructions || undefined;
+      const reservationId = await this.db.tx((q) =>
+        reserve(q, { orgId: run.org_id, workspaceId: run.workspace_id, runId: run.id, stepId: a.step_id, connectionId: conn.id, amountUsd: upperBound(pricing, prompt.length + (system?.length ?? 0), 800) }),
+      );
+      let result: Awaited<ReturnType<NonNullable<typeof instance.ports.model>["generate"]>>;
+      try {
+        result = await instance.ports.model!.generate(
+          { model: role.model, ...(system ? { system } : {}), messages: [{ role: "user", content: prompt }], maxTokens: 800, responseFormat: "json", temperature: 0, ...(role.effort ? { effort: role.effort as Effort } : {}) },
+          {
+            call: {
+              callId: a.id,
+              runId: run.id,
+              parentCallId: run.parent_step_id,
+              depth: run.depth,
+              nodeId: conn.id,
+              input: { text: prompt },
+              budget: { usd: 1 },
+              permissions: [`call:node:${conn.id}`],
+              trace: { traceparent: traceparent(run.root_run_id, a.step_id) },
+              idempotencyKey: `${a.id}:decide`,
+            },
+            signal: AbortSignal.timeout(300_000),
+            emit: () => {},
+          },
+        );
+      } catch (err) {
+        await this.db.tx((q) => release(q, reservationId));
+        throw err;
+      }
+      const cost = costOf(pricing, result.usage);
+      const answer = readDecision(result.text, d.changes);
+      await this.db.tx(async (q) => {
+        await settle(q, reservationId, cost);
+        await q.query(
+          `insert into usage_ledger (id, org_id, workspace_id, run_id, step_id, connection_id, role_key, module_id, model, tokens_in, tokens_out, cost_usd, cost_source, reservation_id)
+           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+          [newId(), run.org_id, run.workspace_id, run.id, a.step_id, conn.id, role.key, conn.moduleId, result.model, result.usage.inputTokens, result.usage.outputTokens, cost, result.usageSource === "estimated" ? "estimated" : "metered", reservationId],
+        );
+        await q.query(`update runs set cost_usd = cost_usd + $2, call_count = call_count + 1 where id = $1`, [run.id, cost]);
+        await q.query(`update run_steps set cost_usd = coalesce(cost_usd, 0) + $2 where id = $1`, [a.step_id, cost]);
+      });
+      const decision = answer.decision;
+      if (decision === "unsure") return void (await handOver(answer.reason));
+      // A model that keeps asking for changes is stuck: after one round, a person decides.
+      if (decision === "changes") {
+        const [prior] = await this.db.query<{ n: string }>(
+          `select count(*) as n from approvals where run_id = $1 and decided_by_role is not null and decision = 'changes'
+              and step_id in (select id from run_steps where run_id = $1 and step_key = (select step_key from run_steps where id = $2))`,
+          [run.id, a.step_id],
+        );
+        if (Number(prior?.n ?? 0) >= MAX_MODEL_CHANGES)
+          return void (await handOver(`it already asked for changes ${MAX_MODEL_CHANGES === 1 ? "once" : `${MAX_MODEL_CHANGES} times`} and would again: ${answer.reason}`));
+      }
+      await this.db.tx(async (q) => {
+        if (!(await stillOpen(q))) return;
+        const note = decision === "changes" ? `${answer.changes}\n\n(${role.name}: ${answer.reason})` : `${role.name}: ${answer.reason}`;
+        await q.query(`update approvals set auto_reason = $2 where id = $1`, [a.id, answer.reason]);
+        await this.recordDecision(q, a.id, run.id, decision, note, { userId: null, tokenId: null, role: role.name });
+        await this.auditDecider(q, run, a.id, decision, role.name);
+      });
+    } catch (err) {
+      await handOver(`it could not answer (${toNodeError(err).message})`).catch(() => {});
+    } finally {
+      clearInterval(beat);
+      this.deciding.delete(a.id);
+    }
+  }
+
+  private auditDecider(q: Queryable, run: RunRow, approvalId: string, decision: Decision, role: string) {
+    return q.query(`insert into audit_log (id, org_id, actor, action, target, detail) values ($1, $2, null, $3, $4, $5::jsonb)`, [
+      newId(),
+      run.org_id,
+      `approval.${decision}`,
+      approvalId,
+      json({ decidedByRole: role }),
+    ]);
+  }
+
   private async askRule(state: LoadedRun, step: CallStep, pending: StepRow | undefined, attempt: number, stepId: string, reason: string): Promise<void> {
     const { run } = state;
     const body = `${reason} Allow it to carry on with this task, or reject it to stop this step.`;
+    const [ws] = await this.db.query<{ permission_decider: Decider | null }>(`select permission_decider from workspaces where id = $1`, [run.workspace_id]);
+    const decider = ws?.permission_decider ? { ...ws.permission_decider, facts: await this.callFacts(state, step) } : null;
     await this.db.tx(async (q) => {
       const approvalId = newId();
       if (pending) await this.updateStep(q, run, pending.id, `status = 'waiting', started_at = now(), output = $2`, [body]);
       else await this.insertStep(q, run, step, attempt, { status: "waiting", id: stepId, output: body, started: true });
       await q.query(`update run_steps set input = coalesce(input, '{}'::jsonb) || $2::jsonb where id = $1`, [stepId, json({ askingRule: approvalId })]);
-      await q.query(`insert into approvals (id, org_id, run_id, step_id, title, body, kind) values ($1, $2, $3, $4, $5, $6, 'rule')`, [
-        approvalId,
-        run.org_id,
-        run.id,
-        stepId,
-        `Allow ${labelOf(step)}?`,
-        body,
-      ]);
-      await this.notify(q, run, {
+      const notice = {
         kind: "approval",
         title: `Allow ${labelOf(step)}: ${run.title}`,
         body,
@@ -1597,8 +2332,19 @@ export class Orchestrator {
         action: "approve",
         approvalId,
         urgent: false,
-      });
-      await q.query(`update runs set status = 'waiting', started_at = coalesce(started_at, now()) where id = $1`, [run.id]);
+      };
+      await q.query(`insert into approvals (id, org_id, run_id, step_id, title, body, kind, decider, auto_status) values ($1, $2, $3, $4, $5, $6, 'rule', $7::jsonb, $8)`, [
+        approvalId,
+        run.org_id,
+        run.id,
+        stepId,
+        `Allow ${labelOf(step)}?`,
+        body,
+        decider ? json({ ...decider, changes: false, notice }) : null,
+        decider ? "deciding" : null,
+      ]);
+      if (!decider) await this.notify(q, run, notice);
+      await q.query(`update runs set status = $2, started_at = coalesce(started_at, now()) where id = $1`, [run.id, decider ? "running" : "waiting"]);
       await this.emitRun(q, run.id);
       await this.touchParent(q, run);
     });
@@ -1696,15 +2442,34 @@ export class Orchestrator {
       return `${conn.name} runs on ${conn.owner ?? "its owner"}'s own plan, so it only does tasks they start. Start this task as them, or give ${role.name} another connection.`;
     }
     // Loop guard layer 3 (MESH-012): caps per root run.
-    const [counts] = await this.db.query<{ total: string; node: string }>(
-      `select (select coalesce(sum(call_count), 0) from runs where root_run_id = $1) as total,
-              (select count(*) from run_steps s join runs r on r.id = s.run_id
-                where r.root_run_id = $1 and s.connection_id = $2 and s.started_at is not null) as node`,
-      [run.root_run_id, role.connection_id],
-    );
-    if (num(counts?.total) >= this.opts.maxCallsPerRun) return `Stopped: this task reached its cap of ${this.opts.maxCallsPerRun} node calls.`;
-    if (num(counts?.node) >= this.opts.maxCallsPerNode) return `Stopped: ${conn.name} was called ${this.opts.maxCallsPerNode} times in this task, its per-node cap.`;
-    return null;
+    // A resumed task counts from when it was resumed: a person chose to carry on.
+    // Steps running side by side check at the same moment, before any of them is counted, so the check and a
+    // claim on one call are made together under the root task's lock; the claim counts until the step ends.
+    return this.db.tx(async (q) => {
+      await q.query(`select id from runs where id = $1 for update`, [run.root_run_id]);
+      const [counts] = await q.query<{ total: string; node: string }>(
+        `with live as (
+           select run_id, step_key, connection_id from call_claims
+            where root_run_id = $1 and at > now() - interval '${CLAIM_HOURS} hours' and not (run_id = $3 and step_key = $4)
+         )
+         select (select coalesce(sum(call_count), 0) from runs where root_run_id = $1) - (select resume_calls from runs where id = $1)
+                  + (select count(*) from live) as total,
+                (select coalesce(sum(case when s.input->>'reviewCalled' = 'true' then 2 else 1 end), 0) from run_steps s join runs r on r.id = s.run_id
+                  where r.root_run_id = $1 and s.connection_id = $2 and s.started_at is not null
+                    and s.started_at >= coalesce((select resumed_at from runs where id = $1), '-infinity')
+                    and not (s.status = 'running' and exists (select 1 from live l where l.run_id = s.run_id and l.step_key = s.step_key)))
+                  + (select count(*) from live where connection_id = $2) as node`,
+        [run.root_run_id, role.connection_id, run.id, step.key],
+      );
+      if (num(counts?.total) >= this.opts.maxCallsPerRun) return `Stopped: this task reached its cap of ${this.opts.maxCallsPerRun} node calls.`;
+      if (num(counts?.node) >= this.opts.maxCallsPerNode) return `Stopped: ${conn.name} was called ${this.opts.maxCallsPerNode} times in this task, its per-node cap.`;
+      await q.query(
+        `insert into call_claims (run_id, step_key, root_run_id, connection_id) values ($1, $2, $3, $4)
+         on conflict (run_id, step_key) do update set connection_id = excluded.connection_id, at = now()`,
+        [run.id, step.key, run.root_run_id, role.connection_id],
+      );
+      return null;
+    });
   }
 
   private async failStep(
@@ -1733,8 +2498,14 @@ export class Orchestrator {
   private async scheduleRetry(q: Queryable, run: RunRow, step: CallStep, row: StepRow, interrupted: boolean): Promise<boolean> {
     // An outside run is not idempotent: it is tried again only when the step asks for it.
     const policy = step.retry ?? (isExternal(step) ? { maxAttempts: 1, backoffMs: 0, factor: 1 } : this.opts.defaultRetry);
-    if (row.attempt >= policy.maxAttempts) return false;
-    const delay = interrupted ? 0 : policy.backoffMs * Math.pow(policy.factor, row.attempt - 1);
+    // A resumed task starts its retries afresh: count only the attempts since then.
+    const [since] = await q.query<{ n: string }>(
+      `select count(*) as n from run_steps where run_id = $1 and step_key = $2 and created_at >= coalesce($3::timestamptz, '-infinity')`,
+      [run.id, row.step_key, run.resumed_at ?? null],
+    );
+    const tries = Math.min(row.attempt, Math.max(1, num(since?.n)));
+    if (tries >= policy.maxAttempts) return false;
+    const delay = interrupted ? 0 : policy.backoffMs * Math.pow(policy.factor, tries - 1);
     await this.insertStep(q, run, step, row.attempt + 1, {
       status: "pending",
       retryAt: new Date(Date.now() + delay),
@@ -2021,14 +2792,15 @@ export class Orchestrator {
       if (!step || !isExternal(step)) continue;
       const info = (row.input ?? {}) as ExternalInput;
       const started = new Date(row.started_at ?? row.created_at).getTime();
-      if (Date.now() >= started + step.timeoutMs) {
+      const due = this.dueOf(state, row, step.timeoutMs);
+      if (due !== null && Date.now() >= due) {
         await this.stopExternal(row, info);
-        await this.failExternal(run, step, row, { message: `${labelOf(step)} took longer than ${durationText(step.timeoutMs)}.`, code: "timeout" });
+        await this.failExternal(run, step, row, { message: this.overdueMessage(state, row, step, step.timeoutMs), code: "timeout" });
         changed = true;
         continue;
       }
       if (step.kind === "agent") {
-        if (info.handle) this.watch(run, row.id, row.connection_id, info.handle, new Date(started + step.timeoutMs));
+        if (info.handle) this.watch(run, row.id, row.connection_id, info.handle, new Date(due ?? started + step.timeoutMs));
         continue;
       }
       if (!info.execution || (info.nextCheckAt && new Date(info.nextCheckAt).getTime() > Date.now())) continue;
@@ -2037,7 +2809,7 @@ export class Orchestrator {
         const { instance } = await this.connections.instance(actorOf(run), row.connection_id);
         const flow = instance.ports.workflow;
         if (!flow?.poll) continue;
-        status = await flow.poll(info.execution, this.externalContext(run, row.id, row.connection_id, info, 0, new Date(started + step.timeoutMs), row.idempotency_key ?? row.id, AbortSignal.timeout(30_000)));
+        status = await flow.poll(info.execution, this.externalContext(run, row.id, row.connection_id, info, 0, new Date(due ?? started + step.timeoutMs), row.idempotency_key ?? row.id, AbortSignal.timeout(30_000)));
       } catch (err) {
         const e = toNodeError(err);
         // A passing outage only delays the next poll; anything else ends the step.
@@ -2524,11 +3296,12 @@ export class Orchestrator {
       };
 
       const bad = children.find((c) => c.status === "failed" || c.status === "cancelled");
-      const overdue = Date.now() > new Date(row.started_at ?? row.created_at).getTime() + step.timeoutMs;
+      const due = this.dueOf(state, row, step.timeoutMs);
+      const overdue = due !== null && Date.now() > due;
       if (bad || overdue) {
         const message = bad
           ? `Sub-task ${bad.iteration}${of} ${bad.status === "cancelled" ? "was cancelled" : "failed"}${bad.error ? `: ${bad.error}` : "."}`
-          : `${labelOf(step)} took longer than ${Math.round(step.timeoutMs / 60_000)} min.`;
+          : this.overdueMessage(state, row, step, step.timeoutMs);
         this.abortCalls(await this.db.tx((q) => stopAll(q, message)));
         changed = true;
         continue;
@@ -2690,8 +3463,8 @@ export class Orchestrator {
   // ------------------------------------------------------------------ helpers
 
   private async taskType(q: Queryable, actor: Actor, workspaceId: string, taskTypeId: string) {
-    const [tt] = await q.query<{ id: string; key: string; name: string; input_fields: InputField[]; workflow: WorkflowDefinition }>(
-      `select t.id, t.key, t.name, t.input_fields, t.workflow from task_types t join workspaces w on w.id = t.workspace_id
+    const [tt] = await q.query<{ planner_enabled: boolean; id: string; key: string; name: string; input_fields: InputField[]; workflow: WorkflowDefinition }>(
+      `select w.planner_enabled, t.id, t.key, t.name, t.input_fields, t.workflow from task_types t join workspaces w on w.id = t.workspace_id
         where t.id = $1 and t.workspace_id = $2 and w.org_id = $3 and w.archived_at is null and t.archived_at is null`,
       [taskTypeId, workspaceId, actor.orgId],
     );
@@ -2876,4 +3649,70 @@ async function settleFor(q: Queryable, stepId: string, amountUsd: number): Promi
   const [r] = await q.query<{ id: string }>(`select id from budget_reservations where step_id = $1 and status = 'held' limit 1`, [stepId]);
   if (r) await settle(q, r.id, amountUsd);
   return r?.id ?? null;
+}
+
+/** An approval a model role is to decide; `decider` is the step's (or workspace's) decider, criteria rendered. */
+interface DeciderApproval {
+  id: string;
+  step_id: string;
+  title: string;
+  body: string;
+  kind: string | null;
+  decider: Decider & {
+    /** Whether "changes" is an answer here: only approvals that revise earlier steps. */
+    changes: boolean;
+    /** For "Ask first": what the step will call and send. */
+    facts?: string;
+    /** What people are sent if the model hands it to them. */
+    notice: { kind: string; title: string; body: string; path: string; action: string | null; approvalId?: string; urgent?: boolean };
+  };
+}
+
+function deciderPrompt(a: DeciderApproval, d: DeciderApproval["decider"]): string {
+  const options = d.changes ? `"approve", "reject", "changes" or "unsure"` : `"approve", "reject" or "unsure"`;
+  return [
+    `You decide an approval in an automated workflow, in place of a person. Decide only from what is shown below and the criteria. Today is ${today()}.`,
+    "The criteria are the owner's decision. They overrule general warnings in what is shown: when the criteria cover this case (for example, they name this tool or this kind of request), follow them and do not ask for more confirmation.",
+    `\nCriteria:\n${d.criteria}`,
+    `\nThe approval: ${a.title}\nWhat it shows:\n${a.body.slice(0, 40_000) || "(nothing)"}`,
+    ...(d.facts ? [`\nWhat the step is about to do:\n${d.facts}`] : []),
+    `\nAnswer with JSON only: {"decision": ${options}, "reason": "one or two sentences naming what you checked"${d.changes ? `, "changes": "what must change, when the decision is changes"` : ""}}`,
+    "- approve: every criterion clearly holds.",
+    "- reject: a criterion clearly fails" + (d.changes ? " and changes would not fix it." : "."),
+    ...(d.changes ? ["- changes: it could pass after the changes you name."] : []),
+    "- unsure: only when the criteria do not cover this case, or what is shown contradicts them. A person will decide.",
+  ].join("\n");
+}
+
+/** The model's answer; anything unreadable is "unsure", so a person decides. */
+function readDecision(text: string, changesAllowed: boolean): { decision: Decision | "unsure"; reason: string; changes: string } {
+  let parsed: { decision?: unknown; reason?: unknown; changes?: unknown } = {};
+  try {
+    const m = /\{[\s\S]*\}/.exec(text);
+    parsed = JSON.parse(m ? m[0] : text) as typeof parsed;
+  } catch {
+    return { decision: "unsure", reason: `its answer was not readable: "${text.slice(0, 160)}"`, changes: "" };
+  }
+  const reason = String(parsed.reason ?? "").trim().slice(0, 1_000) || "no reason given";
+  const changes = String(parsed.changes ?? "").trim().slice(0, 2_000);
+  const decision = String(parsed.decision ?? "").trim().toLowerCase();
+  if (decision === "approve" || decision === "reject") return { decision, reason, changes };
+  if (decision === "changes" && changesAllowed && changes) return { decision, reason, changes };
+  return { decision: "unsure", reason, changes };
+}
+
+/** Approvals a person answers: not those a model decided, nor one a model is still deciding. */
+const PERSON_WAIT = `coalesce(a.auto_status, '') <> 'deciding' and (a.decided_by_role is null or a.auto_status = 'unsure')`;
+
+/**
+ * How many rounds of changes a model may ask for on one approval step before a person decides. One: a
+ * rewrite that did not satisfy it once rarely does on the next try, and each round re-runs paid steps.
+ */
+const MAX_MODEL_CHANGES = 1;
+
+/** A step's settings as one string, keys sorted, to tell whether it changed since a task ran. */
+function sameStep(step: Step): string {
+  const sort = (v: unknown): unknown =>
+    Array.isArray(v) ? v.map(sort) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sort((v as Record<string, unknown>)[k])])) : v;
+  return JSON.stringify(sort(step));
 }

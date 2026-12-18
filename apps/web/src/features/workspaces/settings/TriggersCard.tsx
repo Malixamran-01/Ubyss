@@ -29,6 +29,7 @@ import {
   Select,
   useContextMenu,
   type MenuItem,
+  ErrorLine,
 } from "../../../ui";
 import {
   BoltIcon,
@@ -395,7 +396,7 @@ function TriggerForm({
         ) : (
           <p className="m-0 text-[13px] text-muted">
             No app sends events yet. Connect GitHub, a feed or a signed webhook in{" "}
-            <Link to="/connections">Connections</Link>, then come back.
+            <Link to="/connections" className="underline underline-offset-2">Connections</Link>, then come back.
           </p>
         )
       ) : null}
@@ -665,7 +666,7 @@ function TestResult({ ws, result }: { ws: WorkspaceDetailDto; result: TriggerTes
           <span className="text-xs text-muted">
             Tried on {result.usedSample ? "the sample" : "the latest real event"}: {result.event.summary ?? result.event.type}
           </span>
-          {result.reason ? <span className={cx("text-xs", result.outcome === "failed" ? "text-bad" : "text-ink-2")}>{result.reason}</span> : null}
+          {result.reason ? <span className={cx("text-xs", "text-ink-2")}>{result.reason}</span> : null}
         </span>
       </span>
       {Object.keys(result.brief).length ? (
@@ -735,7 +736,7 @@ function EventsDrawer({ ws, trigger, onClose }: { ws: WorkspaceDetailDto; trigge
                       (e.summary ?? e.type)
                     )}
                   </span>
-                  <span className={cx("text-xs", e.outcome === "failed" ? "text-bad" : e.outcome === "held" ? "text-warn-ink" : "text-muted")}>
+                  <span className={cx("text-xs", e.outcome === "failed" ? "text-ink-2" : e.outcome === "held" ? "text-warn-ink" : "text-muted")}>
                     {OUTCOME[e.outcome]}
                     {e.reason ? `: ${e.reason}` : ""}
                   </span>
@@ -924,10 +925,7 @@ function TriggerList({ ws, list, onEdit, showWorkflow = true }: { ws: WorkspaceD
                     </span>
                   </span>
                 ) : t.lastError ? (
-                  <span className="flex items-start gap-1.5 text-bad">
-                    <WarnIcon />
-                    <span>Last time it started nothing: {t.lastError}</span>
-                  </span>
+                  <ErrorLine raw={t.lastError} label="Last time it started nothing" />
                 ) : (
                   <span className="text-muted">
                     {t.lastFiredAt ? (
@@ -980,7 +978,7 @@ export function TriggersCard({ ws }: { ws: WorkspaceDetailDto }) {
   const list = triggers.data ?? [];
 
   return (
-    <Card as="section" className="flex flex-col gap-4 p-5 lg:col-span-2">
+    <Card as="section" className="flex flex-col gap-4 p-5 col-span-full">
       <div className="flex flex-wrap items-start gap-3">
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <h2 className="m-0 text-[15px] font-medium">Triggers</h2>

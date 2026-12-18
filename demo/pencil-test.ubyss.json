@@ -1,0 +1,113 @@
+{
+  "key": "pencil-test",
+  "name": "Pencil puzzle",
+  "description": "A no-cost test of a human approval between two calculations. No purchase is made.",
+  "roles": [
+    {
+      "key": "assistant",
+      "name": "Assistant",
+      "description": "Unused. This puzzle needs no model."
+    }
+  ],
+  "budget": {
+    "taskUsd": 0.1,
+    "monthUsd": 1
+  },
+  "taskTypes": [
+    {
+      "key": "compare",
+      "name": "Compare two pencil packs",
+      "inputFields": [
+        {
+          "key": "guess",
+          "label": "Which shop is cheaper? Enter A or B",
+          "placeholder": "A or B",
+          "required": true,
+          "type": "text"
+        }
+      ],
+      "workflow": {
+        "version": 1,
+        "steps": [
+          {
+            "key": "compare_prices",
+            "kind": "text",
+            "template": "We need 12 pencils. Shop A sells 4 for ₹18, so 3 packs cost ₹54. Shop B sells 6 for ₹25, so 2 packs cost ₹50. Your guess was {{input.guess}}."
+          },
+          {
+            "key": "review",
+            "kind": "approval",
+            "needs": [
+              "compare_prices"
+            ],
+            "title": "Approve the pencil comparison?",
+            "show": "{{steps.compare_prices.output}}\n\nApprove to check the guess and reveal the savings. This is a test only. Nothing will be purchased."
+          },
+          {
+            "key": "check_guess",
+            "kind": "branch",
+            "needs": [
+              "review"
+            ],
+            "value": "{{input.guess}}",
+            "cases": [
+              {
+                "key": "right",
+                "label": "Shop B",
+                "when": {
+                  "match": "all",
+                  "rules": [
+                    {
+                      "op": "equals",
+                      "value": "B",
+                      "field": "",
+                      "ignoreCase": true
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "key": "correct",
+            "kind": "text",
+            "needs": [
+              {
+                "step": "check_guess",
+                "port": "right"
+              }
+            ],
+            "template": "Correct. Shop B is cheaper."
+          },
+          {
+            "key": "explain",
+            "kind": "text",
+            "needs": [
+              {
+                "step": "check_guess",
+                "port": "else"
+              }
+            ],
+            "template": "Shop B is the cheaper choice for 12 pencils."
+          },
+          {
+            "key": "verdict",
+            "kind": "merge",
+            "needs": [
+              "correct",
+              "explain"
+            ]
+          },
+          {
+            "key": "savings",
+            "kind": "text",
+            "needs": [
+              "verdict"
+            ],
+            "template": "{{steps.verdict.output}} Two packs from B give 12 pencils for ₹50. You save ₹54 − ₹50 = ₹4, or about 7.4% compared with A."
+          }
+        ]
+      }
+    }
+  ]
+}

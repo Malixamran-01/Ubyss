@@ -202,7 +202,7 @@ function SpanDetail({ span, trace }: { span: TraceSpanDto; trace: TraceDto }) {
       ) : null}
       {span.error ? (
         <Detail label="Error">
-          <span className="text-bad" title={span.error}>
+          <span className="text-ink" title={span.error}>
             {plainLine(span.error)}
           </span>
           {span.errorCode ? (

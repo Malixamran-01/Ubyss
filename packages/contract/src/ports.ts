@@ -12,6 +12,7 @@ export const portNames = [
   "knowledge",
   "trigger",
   "channel",
+  "speech",
   "device",
   "storage",
   "media",
@@ -47,7 +48,14 @@ export interface Pricing {
   inputPerMTok: number;
   /** USD per 1M output tokens. */
   outputPerMTok: number;
+  /** USD per 1M input tokens read from the prompt cache. Omitted: 0.1x the input price. */
+  cacheReadPerMTok?: number;
+  /** USD per 1M input tokens written to the prompt cache. Omitted: 1.25x the input price. */
+  cacheWritePerMTok?: number;
 }
+
+/** Where a model's price came from: the module's own list, the shared model catalog, or free (local and plan). */
+export type PriceSource = "module" | "catalog" | "free";
 
 /** What a model can make besides text. */
 export const mediaKinds = ["image", "video", "audio"] as const;
@@ -64,6 +72,16 @@ export interface ModelInfo {
   makes?: ("text" | MediaKind)[];
   /** Flat prices for media, when the provider charges per item rather than per token. */
   mediaPricing?: { perImageUsd?: number; perSecondUsd?: number; perMCharsUsd?: number };
+  /** Filled in by Ubyss from the model catalog when the module does not say. */
+  priceSource?: PriceSource;
+  /** When the catalog last checked the price (ISO time), for prices from the catalog. */
+  priceCheckedAt?: string;
+  /** Most tokens the model reads in one call. */
+  contextTokens?: number;
+  /** Most tokens the model writes in one call. */
+  maxOutputTokens?: number;
+  /** What the model can do, where the catalog knows. */
+  supports?: { tools?: boolean; vision?: boolean; json?: boolean; reasoning?: boolean };
 }
 
 export interface ChatMessage {
@@ -78,6 +96,11 @@ export interface GenerateRequest {
   maxTokens: number;
   effort?: Effort;
   responseFormat?: "text" | "json";
+  /**
+   * A hint for how varied the answer may be: 0 asks for the same answer to the same input, as an
+   * approval decider needs. Modules whose models cannot take it ignore it.
+   */
+  temperature?: number;
 }
 
 export interface GenerateResult {
@@ -409,6 +432,8 @@ export interface ChannelPortV1 {
   receive(req: ChannelRequest): Promise<ChannelReceipt>;
   /** What is new since the cursor (receiveMode "poll"). */
   poll?(cursor: string | null, ctx?: { signal?: AbortSignal }): Promise<{ events: ChannelEvent[]; cursor: string | null }>;
+  /** Inspect only pending approval threads sent by the connected mailbox. */
+  approvalReply?(thread: string, messageId: string, replyKey: string, signal: AbortSignal): Promise<Extract<ChannelEvent, { kind: "message" }> | null>;
   /** Tell the channel where to send events, when it can be told (Telegram's setWebhook). Returns what it said. */
   register?(hookUrl: string): Promise<string>;
   /** Chats the bot is in, to choose from. */
@@ -491,6 +516,7 @@ export interface PortImplementations {
   knowledge?: KnowledgePortV1;
   trigger?: TriggerPortV1;
   channel?: ChannelPortV1;
+  speech?: import("./speech").SpeechPortV1;
   device?: unknown;
   storage?: unknown;
   media?: unknown;

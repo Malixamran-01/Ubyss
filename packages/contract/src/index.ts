@@ -10,3 +10,5 @@ export * from "./tool-args";
 
 /** Time-ordered UUIDv7 ids keep B-tree inserts local and sort by creation (SRS 9.2). */
 export const newId = (): string => uuidv7();
+
+export * from "./speech";

@@ -16,6 +16,7 @@ interface ConnectionRow {
   module_version: string;
   dock: string;
   config: Record<string, string | number>;
+  config_revision: number;
   secret_id: string | null;
   secret_keys: string[];
   status: ConnectionStatus;
@@ -75,6 +76,7 @@ function toDto(row: ConnectionRow, registry?: ModuleRegistry): ConnectionDto {
     dock: row.dock,
     config: row.config,
     secretKeys: row.secret_keys,
+    ...(row.disabled_at ? { disabled: true } : {}),
     status: row.disabled_at ? "unreachable" : row.status,
     statusDetail: row.disabled_at ? "Disabled by the kill switch." : row.status_detail,
     spendLimitUsd: row.spend_limit_usd === null ? null : num(row.spend_limit_usd),
@@ -82,7 +84,7 @@ function toDto(row: ConnectionRow, registry?: ModuleRegistry): ConnectionDto {
     createdAt: iso(row.created_at)!,
     pluginId: row.plugin_id ?? null,
     ...(logoOfConnection(row) ? { logo: logoOfConnection(row)! } : {}),
-    ...(usesOAuth(row.config) ? { oauth: { signedIn: row.secret_keys.includes("oauth"), expiresAt: null } } : {}),
+    ...((row.module_id === "ubyss/gmail" || usesOAuth(row.config)) ? { oauth: { signedIn: row.secret_keys.includes("oauth"), expiresAt: null } } : {}),
     ...(row.personal_user_id ? { personal: { userId: row.personal_user_id, name: row.personal_name ?? "its owner" } } : {}),
   };
 }
@@ -92,7 +94,7 @@ export const PLAN_MODULE = "ubyss/chatgpt-plan";
 const isPlanBridge = (moduleId: string, config: Record<string, unknown>) => moduleId === "ubyss/bridge" && (config.plan === "yes" || config.plan === true);
 
 const ownerOnly = (name: string) =>
-  new UbyssError(403, "Not allowed", `${name} runs on its owner's own plan. Only they can sign it in or change it.`);
+  new UbyssError(403, "Not allowed", `${name} is personal. Only its owner can use its credentials.`);
 
 export class Connections {
   readonly runtime = new ModuleRuntime();
@@ -184,7 +186,7 @@ export class Connections {
     const { manifest, config, secrets } = this.parseValues(input.moduleId, input.values ?? {}, false);
     const id = newId();
     // A plan connection belongs to one person: whoever signs in with ChatGPT, or whoever owns the computer the tool runs on.
-    let personal: string | null = manifest.id === PLAN_MODULE ? actor.userId : null;
+    let personal: string | null = (manifest.id === PLAN_MODULE || manifest.id === "ubyss/gmail" || manifest.ports.includes("speech@1")) ? actor.userId : null;
     if (isPlanBridge(manifest.id, config)) {
       const [device] = await this.db.query<{ user_id: string }>(
         `select user_id from bridge_devices where org_id = $1 and name = $2 and revoked_at is null order by created_at desc limit 1`,
@@ -235,7 +237,7 @@ export class Connections {
           else secretId = await this.vault.store(q, actor.orgId, next);
           secretKeys = Object.keys(next);
         }
-        await q.query(`update connections set config = $2::jsonb, secret_id = $3, secret_keys = $4::jsonb, status = 'unknown' where id = $1`, [
+        await q.query(`update connections set config = $2::jsonb, secret_id = $3, secret_keys = $4::jsonb, config_revision = config_revision + 1, status = 'unknown', status_detail = null, last_checked_at = null where id = $1`, [
           id,
           json(merged),
           secretId,
@@ -297,18 +299,21 @@ export class Connections {
   }
 
   /** A live instance for one call. Secrets are decrypted here and stay inside the instance (MOD-009). */
-  async instance(actor: Actor, id: string): Promise<{ instance: ModuleInstance; row: ConnectionDto }> {
+  async instance(actor: Actor, id: string): Promise<{ instance: ModuleInstance; row: ConnectionDto; revision: number }> {
     let row = await this.row(this.db, actor, id);
-    if (this.oauth && usesOAuth(row.config) && row.secret_id && row.secret_keys.includes("oauth")) {
+    if ((row.module_id === "ubyss/gmail" || this.registry.get(row.module_id).manifest.ports.includes("speech@1")) && row.personal_user_id !== actor.userId) throw ownerOnly(row.name);
+    if (this.oauth && (row.module_id === "ubyss/gmail" || usesOAuth(row.config)) && row.secret_id && row.secret_keys.includes("oauth")) {
       const fresh = await this.oauth.refreshIfDue(await this.vault.reveal(this.db, row.secret_id)).catch(() => null);
       if (fresh) {
         await this.writeSecrets(actor, id, fresh, {});
         row = await this.row(this.db, actor, id);
       }
     }
-    const stamp = `${row.module_version}:${JSON.stringify(row.config)}:${row.secret_id ?? ""}:${row.secret_keys.join(",")}:${this.secretStamp.get(id) ?? 0}`;
+    const stamp = `${row.config_revision}:${row.module_version}:${JSON.stringify(row.config)}:${row.secret_id ?? ""}:${row.secret_keys.join(",")}:${this.secretStamp.get(id) ?? 0}`;
     const mod = this.registry.get(row.module_id);
-    const secrets = row.secret_id ? await this.vault.reveal(this.db, row.secret_id) : {};
+    this.runtime.hint(id, { moduleId: row.module_id, config: row.config });
+    // A live instance for the same settings needs no secrets read: only building one does.
+    const secrets = this.runtime.has(id, stamp) ? {} : row.secret_id ? await this.vault.reveal(this.db, row.secret_id) : {};
     const instance = this.runtime.get(id, stamp, () =>
       mod.create({
         config: row.config,
@@ -321,7 +326,7 @@ export class Connections {
         },
       }),
     );
-    return { instance, row: toDto(row, this.registry) };
+    return { instance, row: toDto(row, this.registry), revision: row.config_revision };
   }
 
   async models(actor: Actor, id: string): Promise<ModelInfo[]> {
@@ -354,10 +359,16 @@ export class Connections {
 
   /** "Test" action (CON-003): checks auth and lists discovered capabilities. */
   async test(actor: Actor, id: string): Promise<ConnectionTestDto> {
+    const target = await this.get(actor, id);
+    if (target.ports.includes("speech@1") && target.personal?.userId !== actor.userId) throw ownerOnly(target.name);
     let result: ConnectionTestDto;
     try {
       const { instance } = await this.instance(actor, id);
       const health = await instance.health(AbortSignal.timeout(20_000));
+      // A configuration check cannot verify credentials or overwrite real dictation results.
+      if (target.ports.includes("speech@1") && health.status === "unknown") {
+        return { ok: target.status === "working", status: target.status, detail: target.statusDetail || health.detail, capabilities: {} };
+      }
       const capabilities = health.status === "working" && instance.discover ? await instance.discover(AbortSignal.timeout(20_000)) : {};
       let detail = health.detail;
       // A dock learns what its module provides; a changed version is said out loud (MOD-011).
@@ -396,7 +407,7 @@ export class Connections {
   /** Periodic health check across an org (CON-005). */
   async checkAll(actor: Actor): Promise<void> {
     for (const c of await this.list(actor)) {
-      if (c.statusDetail === "Disabled by the kill switch.") continue;
+      if (c.statusDetail === "Disabled by the kill switch." || (c.personal && c.personal.userId !== actor.userId)) continue;
       await this.test(actor, c.id).catch(() => {});
     }
   }

@@ -259,6 +259,19 @@
                   "minimum": 16,
                   "maximum": 128000
                 },
+                "targetWords": {
+                  "type": "integer",
+                  "minimum": 5,
+                  "maximum": 50000
+                },
+                "keepModel": {
+                  "type": "boolean"
+                },
+                "qualityJudge": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
                 "output": {
                   "default": "text",
                   "type": "string",
@@ -588,6 +601,32 @@
                 "urgent": {
                   "default": false,
                   "type": "boolean"
+                },
+                "decider": {
+                  "type": "object",
+                  "properties": {
+                    "role": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "criteria": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4000
+                    },
+                    "whenUnsure": {
+                      "default": "ask",
+                      "type": "string",
+                      "enum": [
+                        "ask",
+                        "reject"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "role",
+                    "criteria"
+                  ]
                 }
               },
               "required": [

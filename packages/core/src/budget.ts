@@ -11,17 +11,36 @@ export function pricingFor(models: ModelInfo[], model: string): Pricing | null {
   return models.find((m) => m.id === model)?.pricing ?? null;
 }
 
-/** USD for one call. Cache reads cost 0.1x input and cache writes 1.25x input. */
+/** USD for one call. Cache prices come from the model's list; without them, reads cost 0.1x input and writes 1.25x. */
 export function costOf(pricing: Pricing | null, usage: GenerateResult["usage"]): number {
   if (!pricing) return 0;
   const input =
     usage.inputTokens * pricing.inputPerMTok +
-    (usage.cacheReadTokens ?? 0) * pricing.inputPerMTok * 0.1 +
-    (usage.cacheWriteTokens ?? 0) * pricing.inputPerMTok * 1.25;
+    (usage.cacheReadTokens ?? 0) * (pricing.cacheReadPerMTok ?? pricing.inputPerMTok * 0.1) +
+    (usage.cacheWriteTokens ?? 0) * (pricing.cacheWritePerMTok ?? pricing.inputPerMTok * 1.25);
   return (input + usage.outputTokens * pricing.outputPerMTok) / 1_000_000;
 }
 
 export const tokensOf = (text: string): number => Math.ceil(text.length / 4);
+
+/** Tokens per English word, on average, for the tokenizers in use. */
+export const TOKENS_PER_WORD = 1.4;
+
+/**
+ * The output cap a step really gets. A step with a target length is capped near it, with a quarter
+ * more for overrun and 1,024 tokens for thinking, never above the step's own cap.
+ */
+export function effectiveMaxTokens(step: { maxTokens: number; targetWords?: number | undefined }): number {
+  if (!step.targetWords) return step.maxTokens;
+  return Math.min(step.maxTokens, Math.ceil(step.targetWords * TOKENS_PER_WORD * 1.25) + 1_024);
+}
+
+/** What a step with a target length is told, after its prompt. */
+export function lengthNote(targetWords: number, output: string): string {
+  return output === "json"
+    ? `\n\n---\nKeep the JSON to about ${targetWords} words of content. Return only the JSON.`
+    : `\n\n---\nLength: at most ${targetWords} words. Give only what was asked for: no preamble, no alternatives, no notes about what you did.`;
+}
 
 /** Worst case for one call: the whole prompt plus every allowed output token. */
 export function upperBound(pricing: Pricing | null, promptChars: number, maxTokens: number): number {
@@ -80,6 +99,10 @@ export async function reserve(q: Queryable, req: ReservationRequest): Promise<st
     );
   }
 
+  // Separate statements give the sums a fresh READ COMMITTED snapshot after waiting.
+  // NO KEY UPDATE permits concurrent foreign-key checks. Always take workspace first.
+  await q.query(`select id from workspaces where id = $1 for no key update`, [req.workspaceId]);
+  if (req.connectionId) await q.query(`select id from connections where id = $1 for no key update`, [req.connectionId]);
   const since = monthStart();
   const [ws] = await q.query<{ budget_month_usd: string; spent: string; held: string }>(
     `select w.budget_month_usd,

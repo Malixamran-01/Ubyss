@@ -91,6 +91,16 @@ export const roleStepSchema = z.object({
   /** Template rendered with {{input.x}} and {{steps.key.output}}. */
   prompt: z.string().min(1),
   maxTokens: z.number().int().min(16).max(128_000).default(4_000),
+  /**
+   * The answer's length, in words. The step is told to keep to it and to leave out preamble and
+   * alternatives, and its output cap drops to fit (with room for thinking), so the estimate and the
+   * money held for it drop too.
+   */
+  targetWords: z.number().int().min(5).max(50_000).optional(),
+  /** A budget plan never moves this step to a cheaper model or lower effort. */
+  keepModel: z.boolean().optional(),
+  /** Use "auto" for the lowest priced eligible reviewer, or pin a model ID. */
+  qualityJudge: z.string().trim().min(1).max(200).optional(),
   /** What the step makes: text, JSON, or a file (image, video, audio) from a model that can make it. */
   output: z.enum(["text", "json", "image", "video", "audio"]).default("text"),
   /** Image, video and audio steps: the shape of what to make. */
@@ -108,6 +118,20 @@ export const roleStepSchema = z.object({
   pricePerCallUsd: z.number().min(0).optional(),
 });
 
+/**
+ * A model role that answers an approval in place of a person. It reads what the approval shows and
+ * the criteria, then approves, rejects or asks for changes, with a reason; when it is unsure, or cannot
+ * be reached, the approval goes to people (or is rejected, if `whenUnsure` says so).
+ */
+export const deciderSchema = z.object({
+  /** A role on the model port: any model, local or hosted. */
+  role: z.string().min(1),
+  /** What must hold to approve, and what means reject. A template, like the step's other text. */
+  criteria: z.string().min(1).max(4_000),
+  whenUnsure: z.enum(["ask", "reject"]).default("ask"),
+});
+export type Decider = z.infer<typeof deciderSchema>;
+
 export const approvalStepSchema = z.object({
   ...baseStep,
   kind: z.literal("approval"),
@@ -118,6 +142,8 @@ export const approvalStepSchema = z.object({
   revises: z.array(stepKey).default([]),
   /** A safety check: it reaches people even during quiet hours (NOTE-004). */
   urgent: z.boolean().default(false),
+  /** A model decides instead of a person; people are asked only when it is unsure. */
+  decider: deciderSchema.optional(),
 });
 
 /** Calls one tool of the Tool-port node filling `role` (WF-001). The tool is chosen when the role is filled. */

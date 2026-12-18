@@ -65,6 +65,8 @@ const IMPORTANT: ReadonlySet<InboxKind> = new Set(["approval", "question", "prob
 /** More than this many items for one person in one pass become a single summary push. */
 const SUMMARY_AFTER = 3;
 const STALE_SENDING_MS = 5 * 60_000;
+/** Items listed in one digest email; more are counted, not listed. */
+const DIGEST_ITEMS = 200;
 
 interface PrefsRow {
   desktop: boolean;
@@ -208,11 +210,15 @@ export class Notifier {
     if (patch.emailDigest && patch.emailDigest !== "off" && !this.emailEnabled) errors.push("This server has no email set up, so digests cannot be sent.");
     if (errors.length) throw invalid(errors);
 
-    const cur = toPrefsDto(await this.prefsRow(this.db, actor.userId));
+    // Read, merge and write under the row's lock, so two saves at once both keep their change.
+    await this.db.tx(async (q) => {
+    await q.query(`insert into notification_prefs (user_id) values ($1) on conflict (user_id) do nothing`, [actor.userId]);
+    const [locked] = await q.query<PrefsRow>(`select * from notification_prefs where user_id = $1 for update`, [actor.userId]);
+    const cur = toPrefsDto(locked ?? DEFAULT_PREFS);
     const next = { ...cur, ...patch };
     // Quiet hours are both set or both cleared.
     if ((next.quietStart === null) !== (next.quietEnd === null)) throw invalid(["Give quiet hours a start and an end, or clear both."]);
-    await this.db.query(
+    await q.query(
       `insert into notification_prefs (user_id, desktop, push, email_digest, digest_hour, quiet_start, quiet_end, time_zone, updated_at)
        values ($1, $2, $3, $4, $5, $6, $7, $8, now())
        on conflict (user_id) do update set desktop = excluded.desktop, push = excluded.push, email_digest = excluded.email_digest,
@@ -220,6 +226,7 @@ export class Notifier {
          time_zone = excluded.time_zone, updated_at = now()`,
       [actor.userId, next.desktop, next.push, next.emailDigest, next.digestHour, next.quietStart, next.quietEnd, next.timeZone],
     );
+    });
     return this.settings(actor);
   }
 
@@ -352,8 +359,9 @@ export class Notifier {
            left join workspaces w on w.id = i.workspace_id
            left join notification_rules r on r.user_id = i.user_id and r.workspace_id = i.workspace_id
            left join notification_prefs p on p.user_id = i.user_id
-          where i.delivery in ('pending', 'held') or (i.delivery = 'sending' and i.delivered_at < $1)
-          order by i.created_at
+          where i.delivery in ('pending', 'held', 'sending') and (i.delivery <> 'sending' or i.delivered_at < $1)
+          -- Urgent and new items first: a pile of items held for quiet hours must never crowd out a safety check.
+          order by i.urgent desc, (i.delivery = 'held'), i.created_at
           limit 500
           for update of i skip locked`,
         [new Date(now.getTime() - STALE_SENDING_MS)],
@@ -381,7 +389,16 @@ export class Notifier {
 
     const byUser = new Map<string, Candidate[]>();
     for (const row of claimed) byUser.set(row.user_id, [...(byUser.get(row.user_id) ?? []), row]);
-    for (const [userId, items] of byUser) {
+    for (const [userId, claimedItems] of byUser) {
+      // Renew this server's claim before each person. An item another server took over after the claim
+      // ran out is theirs now: sending it here as well would ring twice.
+      const renewedAt = new Date(Math.max(this.now().getTime(), now.getTime() + 1));
+      const kept = new Set((await this.db.query<{ id: string }>(
+        `update inbox_items set delivered_at = $3 where id = any($1::uuid[]) and delivery = 'sending' and delivered_at = $2 returning id`,
+        [claimedItems.map((i) => i.id), now, renewedAt],
+      )).map((r) => r.id));
+      const items = claimedItems.filter((i) => kept.has(i.id));
+      if (items.length === 0) continue;
       const first = items[0]!;
       const prefs = { desktop: first.desktop ?? DEFAULT_PREFS.desktop, push: first.push ?? DEFAULT_PREFS.push };
       const dtos = items.map((i) => toInboxDto(i));
@@ -400,7 +417,8 @@ export class Notifier {
         ];
         for (const p of pushes) report.pushes += await this.pushTo(first.org_id, userId, p);
       }
-      await this.db.query(`update inbox_items set delivery = 'sent', delivered_at = $2 where id = any($1::uuid[])`, [items.map((i) => i.id), now]);
+      await this.db.query(`update inbox_items set delivery = 'sent', delivered_at = $2 where id = any($1::uuid[]) and delivery = 'sending' and delivered_at = $3`,
+        [items.map((i) => i.id), now, renewedAt]);
       report.sent += items.length;
     }
     return report;
@@ -416,28 +434,54 @@ export class Notifier {
     let sent = 0;
     for (const person of people) {
       if (!digestDue(person, now)) continue;
+      try {
+        if (await this.sendDigest(person, now)) sent++;
+      } catch (err) {
+        // Give the slot back so the next pass tries again, with the same items.
+        await this.db.query(`update notification_prefs set last_digest_at = $3 where user_id = $1 and last_digest_at = $2`, [person.user_id, now, person.last_digest_at]);
+        console.error("[notify] digest failed", person.user_id, err);
+      }
+    }
+    return sent;
+  }
+
+  /** One person's digest: claims the slot, sends, marks what it covered. False when there was nothing to send. */
+  private async sendDigest(person: PrefsRow & { user_id: string; email: string; name: string }, now: Date): Promise<boolean> {
+    const mailer = this.opts.mailer!;
+    {
       // Claim the slot first, so two servers never send the same digest.
       const claimed = await this.db.query(
         `update notification_prefs set last_digest_at = $2 where user_id = $1 and last_digest_at is not distinct from $3 returning user_id`,
         [person.user_id, now, person.last_digest_at],
       );
-      if (claimed.length === 0) continue;
+      if (claimed.length === 0) return false;
       const since = person.last_digest_at ?? new Date(now.getTime() - 7 * 86_400_000);
       const items = await this.db.query<InboxRow & { level: AlertLevel | null }>(
         `select i.*, w.name as workspace_name, r.level from inbox_items i
            left join workspaces w on w.id = i.workspace_id
            left join notification_rules r on r.user_id = i.user_id and r.workspace_id = i.workspace_id
           where i.user_id = $1 and i.digested_at is null and i.created_at > $2 and coalesce(r.level, 'all') <> 'none'
-          order by i.created_at desc limit 200`,
+          order by i.created_at desc limit ${DIGEST_ITEMS}`,
         [person.user_id, since],
       );
-      if (items.length === 0) continue;
+      if (items.length === 0) return false;
+      // What this digest covers ends at the newest item it read: anything arriving while it sends waits for the next.
+      const upto = items[0]!.created_at;
+      // The email lists the newest items; the rest are counted, and everything in the period counts as sent.
+      const [rest] = items.length < DIGEST_ITEMS ? [{ n: "0" }] : await this.db.query<{ n: string }>(
+        `select count(*) as n from inbox_items i left join notification_rules r on r.user_id = i.user_id and r.workspace_id = i.workspace_id
+          where i.user_id = $1 and i.digested_at is null and i.created_at > $2 and i.created_at <= $3 and coalesce(r.level, 'all') <> 'none'`,
+        [person.user_id, since, upto],
+      );
+      const more = Math.max(0, Number(rest?.n ?? 0) - items.length);
       const dtos = items.map((i) => toInboxDto(i));
-      await this.opts.mailer.send({ to: person.email, ...digestEmail(dtos, person.name, this.link("/inbox"), person.email_digest) });
-      await this.db.query(`update inbox_items set digested_at = $2 where id = any($1::uuid[])`, [items.map((i) => i.id), now]);
-      sent++;
+      await mailer.send({ to: person.email, ...digestEmail(dtos, person.name, this.link("/inbox"), person.email_digest, more) });
+      await this.db.query(
+        `update inbox_items set digested_at = $4 where user_id = $1 and digested_at is null and created_at > $2 and created_at <= $3`,
+        [person.user_id, since, upto, now],
+      );
+      return true;
     }
-    return sent;
   }
 
   /** Send a test through every channel this person has on, so they can check it works. */
@@ -550,7 +594,7 @@ function digestDue(p: PrefsRow, now: Date): boolean {
   return local.weekday === 1 && last.date !== local.date;
 }
 
-function digestEmail(items: InboxItemDto[], name: string, inboxUrl: string, kind: DigestFrequency | "test"): { subject: string; text: string; html: string } {
+function digestEmail(items: InboxItemDto[], name: string, inboxUrl: string, kind: DigestFrequency | "test", more = 0): { subject: string; text: string; html: string } {
   const open = items.filter((i) => !i.resolved);
   const subject = kind === "test" ? "Ubyss: test email" : `Ubyss: ${summarize(items)}`;
   const line = (i: InboxItemDto) => `${i.resolved ? "(done) " : ""}${i.title}${i.path ? ` — ${i.path}` : ""}`;
@@ -558,10 +602,11 @@ function digestEmail(items: InboxItemDto[], name: string, inboxUrl: string, kind
     kind === "test"
       ? "This is a test. Your email digest will look like this."
       : `Here is your ${kind} summary. ${open.length} of ${items.length} still need${open.length === 1 ? "s" : ""} you.`;
-  const text = [`Hi ${name},`, "", intro, "", ...items.map((i) => `- ${line(i)}`), "", `Open your inbox: ${inboxUrl}`, "", "Change how often this comes in Settings > Notifications."].join("\n");
+  const extra = more > 0 ? `And ${more} more in your inbox.` : "";
+  const text = [`Hi ${name},`, "", intro, "", ...items.map((i) => `- ${line(i)}`), ...(extra ? ["", extra] : []), "", `Open your inbox: ${inboxUrl}`, "", "Change how often this comes in Settings > Notifications."].join("\n");
   const html = `<div style="font-family:system-ui,sans-serif;font-size:14px;color:#1b1b1f;max-width:560px">
 <p>Hi ${escapeHtml(name)},</p><p>${escapeHtml(intro)}</p>
-<ul style="padding-left:18px">${items.map((i) => `<li style="margin:4px 0">${escapeHtml(line(i))}</li>`).join("")}</ul>
+<ul style="padding-left:18px">${items.map((i) => `<li style="margin:4px 0">${escapeHtml(line(i))}</li>`).join("")}</ul>${extra ? `<p>${escapeHtml(extra)}</p>` : ""}
 <p><a href="${escapeHtml(inboxUrl)}" style="color:#2E5BFF">Open your inbox</a></p>
 <p style="color:#6b6b74;font-size:12px">Change how often this comes in Settings &gt; Notifications.</p></div>`;
   return { subject, text, html };

@@ -49,6 +49,16 @@ switch, and egress limited to the hosts the module declares.
   channels. Urgent approvals reach people even in quiet hours.
 - The **trace** shows every attempt: node, prompt size, tokens, cost, time, what the rules said, and who
   decided each approval.
+- **Approvals a model decides.** An approval step with a `decider`, and "Ask first" rules when the workspace has
+  a permission decider, are answered by a model role: it checks what it is shown against written criteria and
+  approves or rejects with a reason. People are asked only when it is unsure (or the approval is rejected, if
+  set so). The decision's cost counts on the step, and the task, trace and audit log name the role.
+- **Resume, don't restart.** A failed or cancelled task can be resumed: what finished is kept (and not paid for
+  again), the step that stopped and everything after it run again, and failed sub-tasks carry on in place.
+  Edits saved to the workflow since it ran are picked up, so the usual fix is: change the step, then resume.
+  Agent and automation steps that run again may repeat what they did outside.
+- **Time limits count work, not waiting.** A step's `timeoutMs` pauses while it, or a sub-task under it, waits
+  on a person. A timeout's message says how long it waited on people.
 
 ## Money
 
@@ -57,6 +67,21 @@ switch, and egress limited to the hosts the module declares.
   with the real figure afterwards.
 - A workspace that has used its monthly budget refuses new tasks with the reason. A step whose hold does not fit
   in what is left of the task budget fails, and an On failure connector can catch it.
+- **Model prices** come from the connection first (its module's list, or prices typed in), then from the model
+  catalog: LiteLLM's price map and OpenRouter's model list, refreshed daily. The catalog also gives prompt-cache
+  prices, context and output limits. Models on this machine or a private network, and plan connections, cost $0.
+  `GET /v1/model-catalog?q=` searches it.
+- **Budget plans** (a workspace beta, `plannerEnabled`): `POST /v1/workspaces/:id/plan` returns each model step's
+  expected tokens and cost (from its last runs, else from its prompt and length), the total at each effort, and,
+  for a `budgetUsd` below the total, a plan that moves steps to a lower effort or another model the person may
+  use. It weighs each model's success rate on that step and its quality reviews, never moves a step with
+  `keepModel`, a file step, or one named in `keep`, and says when even the cheapest plan does not fit. A task
+  started with `plan` runs moved steps on their planned model, takes `budgetUsd` as a hard ceiling (never above
+  the workspace's limit per task), and lowers a step's output cap to what the money left can pay for.
+- **Length and review:** a role step's `targetWords` tells the model the length and caps its output near it.
+  `qualityJudge` (`"auto"` or a model id) has another model on the same connection score the answer for
+  requirements, grounding and creativity, only when that costs at most 5% of the step or $0.001. People can rate
+  a text step's output too; ratings correct the reviewer's scores and guide later plans.
 - Insights show spend by workspace, connection and model over a period, and the **Map** of which workspaces
   called which connections, with the tasks behind each line.
 
@@ -64,7 +89,8 @@ switch, and egress limited to the hosts the module declares.
 
 Each connection, and each tool of it, can be set to Allow, Ask first or Never, per workspace or for the whole
 organisation. A task whose workflow uses something never allowed is refused before it starts. "Ask first" puts
-an approval before each call. Rules are checked before money is held.
+an approval before each call. Rules are checked before money is held. A workspace can let a model role answer
+"Ask first" in place of people, with criteria, and people are asked when it is unsure.
 
 ## Triggers and channels
 

@@ -10,24 +10,37 @@ Every step has a `key` (lowercase letters, digits, underscores, starting with a 
 
 | kind | Calls | Key fields | Output |
 |---|---|---|---|
-| `role` | a model role | `role`, `prompt`, `output` (`text`, `json`, `image`, `video`, `audio`), `maxTokens`, `media` | the model's answer, or a file |
+| `role` | a model role | `role`, `prompt`, `output` (`text`, `json`, `image`, `video`, `audio`), `maxTokens`, `media`; with the budget beta, `targetWords`, `keepModel`, `qualityJudge` | the model's answer, or a file |
 | `tool` | one tool of a tool role | `role`, `args` (each value a template) | the tool's result |
 | `lookup` | a knowledge role | `role`, `query`, `limit` | numbered passages with where each came from |
 | `agent` | an outside agent (A2A, Claude Code, Codex…) | `role`, `prompt`, `data`, `onQuestion` (`ask`/`fail`), `maxCostUsd` | the agent's answer |
 | `automation` | an outside workflow (n8n, a webhook) | `role`, `inputs`, `maxCostUsd` | its result |
 | `workspace` | a task type, here (`"self"`) or in another workspace | `workspace`, `taskType`, `inputs`, `until`, `repeat` | the sub-task's output |
-| `approval` | a person | `title`, `show` (template), `revises` (keys re-run on "changes"), `urgent` | — |
+| `approval` | a person, or a model role (`decider`) | `title`, `show` (template), `revises` (keys re-run on "changes"), `urgent`, `decider` | — |
 | `branch` | nothing (If / Switch) | `value`, `cases[{key,label,when}]`, `mode` (`first`/`all`) | outputs: each case key, `else` |
 | `classify` | a model picks a category | `role`, `value`, `categories[{key,label,description}]`, `other` | outputs: each category, `other` |
 | `merge` | nothing | `mode` (`first`, `concat`, `json`), `separator` | the merged inputs |
 | `text` | nothing, no cost | `template` | the rendered text |
 | `stop` | nothing | `outcome` (`succeed`/`fail`), `message` | ends the task |
 
+An approval with a `decider` is answered by a model instead of a person:
+`"decider": { "role": "<a model role>", "criteria": "<what must hold to approve; a template>", "whenUnsure": "ask" }`.
+The model reads what the approval shows and the criteria and approves, rejects or (when the step `revises`
+something) asks for changes, with a reason. When it is unsure or cannot be reached, the approval goes to people
+(`"whenUnsure": "reject"` rejects instead). After one round of changes it asked for on a step, its next
+answer goes to people when it would ask again, so a model cannot loop. For "Ask first", the model is also told what the step calls
+and what it will send. Any model role works, local or hosted. Write criteria a model can
+check from what `show` gives it: the condition to approve, and what means reject.
+
 Every step may also have `needs`, `optional`, `join`, `disabled` and `loop`. Steps that call something take
-`retry: { maxAttempts, backoffMs, factor }` and `timeoutMs`. Agent and automation steps are not retried unless
+`retry: { maxAttempts, backoffMs, factor }` and `timeoutMs`. Time spent waiting on people (approvals,
+questions, "Ask first", on the step or in sub-tasks under it) does not count against `timeoutMs`. Agent and automation steps are not retried unless
 you say so, because outside runs are not idempotent.
 
 ## Templates
+
+`{{today}}` is the date the step runs (`2026-12-15`, UTC). Models do not know the date: give it to any prompt
+that judges "recent" or "in the last N months".
 
 Prompts, args, queries, values and messages are templates:
 

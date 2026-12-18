@@ -18,7 +18,7 @@ describe("a connection on one person's own plan", () => {
     const listed = (await h.ubyss.connections.list(h.actor)).find((c) => c.id === h!.connectionId)!;
     expect(listed.personal).toEqual({ userId: other, name: "Sam" });
     // Nobody else signs it in or changes it.
-    await expect(h.ubyss.connections.oauthTarget(h.actor, h.connectionId)).rejects.toThrow(/its owner's own plan/);
+    await expect(h.ubyss.connections.oauthTarget(h.actor, h.connectionId)).rejects.toMatchObject({ status: 403, detail: expect.stringMatching(/only its owner/i) });
 
     const refused = await h.ubyss.orchestrator.start(h.actor, { workspaceId: h.workspaceId, taskTypeId: h.taskTypeId, brief: { topic: "Tide pools" } });
     await h.settle();

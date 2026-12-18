@@ -1,3 +1,4 @@
+import { WorkspaceAvatar, AvatarPicker, useSuggestedAvatar } from "../../ui/WorkspaceAvatar";
 import type { BuilderAnswers, TemplateDto } from "@ubyss/contract";
 import {
   keepPreviousData,
@@ -22,7 +23,6 @@ import {
   Textarea,
 } from "../../ui";
 import { NodePicker, type NodeValue } from "../connections/NodePicker";
-import { WorkspaceMark } from "../../ui/marks";
 import { useForgetKept, useKept } from "../../lib/kept";
 
 type Start = "guided" | "template" | "blank" | "import";
@@ -151,6 +151,9 @@ export function NewWorkspacePage() {
     null,
   );
   const [pkgError, setPkgError] = useState<string | null>(null);
+  const suggested = useSuggestedAvatar();
+  const [chosen, setChosen] = useState<string>();
+  const avatar = chosen ?? suggested;
   const [name, setName] = useKept("new-workspace:name", "");
   const [node, setNode] = useKept<NodeValue>("new-workspace:node", {
     connectionId: null,
@@ -193,6 +196,7 @@ export function NewWorkspacePage() {
   const create = useMutation({
     mutationFn: async () => {
       const common = {
+        avatar,
         ...(name.trim() ? { name: name.trim() } : {}),
         defaultNode: node,
       };
@@ -399,6 +403,7 @@ export function NewWorkspacePage() {
           aria-label="Details"
           className="flex flex-col gap-4 rounded-2xl p-5"
         >
+          <AvatarPicker value={avatar} onChange={setChosen} />
           <Field label="Name" htmlFor="ws-name">
             <Input
               id="ws-name"
@@ -499,7 +504,7 @@ export function NewWorkspacePage() {
         <Card className="overflow-hidden rounded-2xl">
           <div className="flex flex-col gap-3 border-b border-line-soft p-4">
             <div className="flex items-center gap-2.5">
-              <WorkspaceMark color="var(--series-1)" size={12} />
+              <WorkspaceAvatar value={avatar} size={36} />
               <span className="flex flex-col">
                 <span className="text-[15px] font-medium">{shownName}</span>
                 <span className="text-xs text-muted">

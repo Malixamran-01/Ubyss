@@ -1,3 +1,4 @@
+import { WorkspaceAvatar } from "../ui/WorkspaceAvatar";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -93,7 +94,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
           group: "Workspaces",
           text: w.name,
           label: <Highlight text={w.name} terms={terms} />,
-          icon: <span className="block h-2 w-2 rounded-[2px] bg-ink-2" aria-hidden />,
+          icon: <WorkspaceAvatar id={w.id} />,
           run: go(`/workspaces/${w.id}`),
         });
 

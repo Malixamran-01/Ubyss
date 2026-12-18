@@ -1,3 +1,4 @@
+import { WorkspaceAvatar } from "../../ui/WorkspaceAvatar";
 import type {
   AuditEntryDto,
   UsageInsightsDto,
@@ -11,11 +12,9 @@ import { useCan } from "../../lib/auth";
 import { duration, money, plural } from "../../lib/format";
 import { initials, moduleLook } from "../../lib/palette";
 import { ExecutionMap } from "./ExecutionMap";
-import { markFor } from "../../shell/Sidebar";
 import {
   Mark,
   markForModule,
-  WorkspaceMark,
   type MarkName,
 } from "../../ui/marks";
 import {
@@ -513,7 +512,7 @@ function Spend({ days }: { days: number }) {
           rows={u.byWorkspace}
           empty="No spend yet."
           to={(r) => `/workspaces/${r.id}`}
-          tile={(r) => <WorkspaceMark color={markFor(r.id)} />}
+          tile={(r) => <WorkspaceAvatar id={r.id} />}
         />
         <Breakdown
           title="By connection"

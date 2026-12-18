@@ -7,6 +7,11 @@ data-e2e
 .github
 .claude
 coverage
+test-results
+playwright-report
+e2e/.auth
+demo/.demo-account.txt
 *.log
 .env
 .env.*
+apps/web/public/speech

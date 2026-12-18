@@ -80,10 +80,33 @@ describe("Access control (ACC-005)", () => {
 
   it("requires a session or token, and the CSRF header for browser writes", async () => {
     expect((await api("GET", "/v1/health", undefined, {})).status).toBe(200);
+    // When the database does not answer, health says so instead of "ok".
+    const query = ubyss.db.query.bind(ubyss.db);
+    ubyss.db.query = (async () => { throw new Error("connection refused"); }) as typeof ubyss.db.query;
+    try {
+      expect((await api("GET", "/v1/health", undefined, {})).status).toBe(503);
+    } finally { ubyss.db.query = query; }
     expect((await api("GET", "/v1/workspaces", undefined, {})).status).toBe(401);
     expect((await api("GET", "/v1/workspaces")).status).toBe(200);
     const noHeader = await api("POST", "/v1/workspaces", { templateKey: "research-brief" }, { cookie: "owner", csrf: false });
     expect(noHeader.status).toBe(403);
+  });
+
+  it("serves the app for pages but a 404 for a missing file", async () => {
+    const { mkdtempSync, writeFileSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const { tmpdir } = await import("node:os");
+    const dist = mkdtempSync(join(tmpdir(), "ubyss-web-"));
+    writeFileSync(join(dist, "index.html"), "<!doctype html><title>Ubyss</title>");
+    await app.close();
+    app = await buildApp({ ubyss, webDist: dist });
+    const page = await app.inject({ method: "GET", url: "/workspaces/abc?tab=tasks" });
+    expect(page.statusCode).toBe(200);
+    expect(page.body).toContain("<title>Ubyss</title>");
+    // An uninstalled speech model must fail as missing, not load the app's page as a model file.
+    for (const url of ["/speech/whisper-small/config.json", "/assets/old-123.js", "/logo.png?v=2"]) {
+      expect((await app.inject({ method: "GET", url })).statusCode).toBe(404);
+    }
   });
 
   it("lets each role do exactly what it may", async () => {
@@ -235,6 +258,60 @@ describe("REST API", () => {
     const a = JSON.parse((await send()).body);
     const b = JSON.parse((await send()).body);
     expect(b.id).toBe(a.id);
+  });
+
+  it("pages finished tasks back through time and keeps every task in progress in the first read", async () => {
+    const ws = await setupWorkspace();
+    const start = async (topic: string) =>
+      (await api<RunDetailDto>("POST", `/v1/workspaces/${ws.id}/tasks`, { taskTypeId: ws.taskTypes[0]!.id, brief: { topic } })).body.id;
+    const waiting = await start("Oldest, still waiting");
+    await advance();
+    const settled: string[] = [];
+    for (const topic of ["One", "Two", "Three"]) {
+      const id = await start(topic);
+      expect((await api("POST", `/v1/tasks/${id}/cancel`)).status).toBe(200);
+      settled.push(id);
+    }
+    type Row = { id: string; status: string; createdAt: string };
+    const first = (await api<Row[]>("GET", `/v1/workspaces/${ws.id}/tasks?limit=2`)).body;
+    // The waiting task is older than all of them but never falls off; two newest finished follow.
+    expect(first.map((t) => t.id).sort()).toEqual([waiting, settled[2], settled[1]].sort());
+    const last = first.filter((t) => t.status === "cancelled").at(-1)!;
+    const older = await api<Row[]>("GET", `/v1/workspaces/${ws.id}/tasks?limit=2&before=${encodeURIComponent(`${last.createdAt}|${last.id}`)}`);
+    expect(older.body.map((t) => t.id)).toEqual([settled[0]]);
+    expect((await api("GET", `/v1/workspaces/${ws.id}/tasks?before=nonsense`)).status).toBe(422);
+  });
+
+  it("pages the inbox by view, counts every view and marks all read", async () => {
+    const me = (await api<{ user: { id: string }; org: { id: string } }>("GET", "/v1/me")).body;
+    const add = (kind: string, minutesAgo: number, resolved = false) =>
+      ubyss.db.query(
+        `insert into inbox_items (id, org_id, user_id, kind, title, resolved, created_at, delivery)
+         values (gen_random_uuid(), $1, $2, $3, $4, $5, now() - make_interval(mins => $6), 'sent')`,
+        [me.org.id, me.user.id, kind, `${kind} ${minutesAgo}`, resolved, minutesAgo],
+      );
+    // Twelve results across two weeks (older than the working set's 7 days), two open approvals, one problem.
+    for (let n = 0; n < 12; n++) await add("result", n * 60 * 30, true);
+    await add("approval", 5);
+    await add("approval", 6);
+    await add("problem", 7);
+    type Item = { id: string; title: string; createdAt: string };
+    const counts = (await api<Record<string, number>>("GET", "/v1/inbox/counts")).body;
+    expect(counts).toMatchObject({ all: 15, needs: 2, done: 12, problems: 1, attention: 3, unread: 1 });
+
+    const seen: string[] = [];
+    let before = "";
+    for (;;) {
+      const page = (await api<Item[]>("GET", `/v1/inbox?view=done&limit=5${before ? `&before=${encodeURIComponent(before)}` : ""}`)).body;
+      seen.push(...page.map((i) => i.title));
+      if (page.length < 5) break;
+      before = `${page.at(-1)!.createdAt}|${page.at(-1)!.id}`;
+    }
+    // Every result once, newest first, including the ones past the last week.
+    expect(seen).toEqual(Array.from({ length: 12 }, (_, n) => `result ${n * 60 * 30}`));
+
+    expect((await api<{ marked: number }>("POST", "/v1/inbox/read-all", {})).body.marked).toBe(1);
+    expect((await api<Record<string, number>>("GET", "/v1/inbox/counts")).body).toMatchObject({ unread: 0, attention: 2, needs: 2 });
   });
 
   it("never returns saved secrets", async () => {

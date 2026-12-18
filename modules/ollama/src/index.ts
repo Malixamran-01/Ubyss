@@ -33,7 +33,7 @@ export default defineModule({
   create(ctx) {
     const host = ollamaHost(ctx.config.host);
     const chosen = String(ctx.config.models ?? "").trim();
-    const inner = openaiCompatible.create({ ...ctx, config: { baseUrl: `${host}/v1`, inputPricePerMTok: 0, outputPricePerMTok: 0, ...(chosen ? { models: chosen } : {}) }, secrets: {} });
+    const inner = openaiCompatible.create({ ...ctx, config: { baseUrl: `${host}/v1`, localPreset: "ollama", ...(chosen ? { models: chosen } : {}) }, secrets: {} });
     return {
       ports: inner.ports,
       async health(signal) {

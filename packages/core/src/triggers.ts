@@ -295,6 +295,8 @@ export interface TriggersOptions {
   masterKey: Buffer | string;
 }
 
+class SlotAlreadyTaken extends Error {}
+
 export class Triggers {
   private readonly db: Db;
   private readonly orchestrator: Orchestrator;
@@ -308,6 +310,8 @@ export class Triggers {
   private again = false;
   private polling = false;
   private readonly pollBackoff = new Map<string, { failures: number; until: number }>();
+  /** Schedule slots that failed for a reason outside the trigger, by trigger: how many times in a row. */
+  private readonly slotFailures = new Map<string, number>();
   private timers: NodeJS.Timeout[] = [];
 
   constructor(db: Db, orchestrator: Orchestrator, connections: Connections, registry: ModuleRegistry, opts: TriggersOptions) {
@@ -808,11 +812,18 @@ export class Triggers {
     if (this.busy) return 0;
     this.busy = true;
     try {
-      const due = await this.db.query<TriggerRow>(`${SELECT} where t.kind = 'schedule' and t.enabled and t.next_fire_at <= $1 order by t.next_fire_at limit 50`, [now]);
+      // JS Date drops microseconds. Round-trip the original instant as PostgreSQL
+      // text for every conditional write, leaving the indexed time predicate intact.
+      const due = await this.db.query<TriggerRow & { slot_at: string }>(
+        `select due.*, due.next_fire_at::text as slot_at from (
+           ${SELECT} where t.kind = 'schedule' and t.enabled and t.next_fire_at <= $1
+           order by t.next_fire_at limit 50
+         ) due order by due.next_fire_at`,
+        [now],
+      );
       let started = 0;
       for (const row of due) {
-        // Move the clock first, so a failure or a slow start can never fire the same slot twice.
-        await this.db.query(`update triggers set next_fire_at = $2 where id = $1`, [row.id, row.schedule ? nextFire(row.schedule, now) : null]);
+        const next = row.schedule ? nextFire(row.schedule, now) : null;
         // A slot while the last task is still at work is skipped, so slow tasks never pile up behind a fast schedule.
         // A task waiting on a person does not count: it costs nothing while it waits.
         const [busy] = await this.db.query<{ id: string }>(
@@ -820,11 +831,11 @@ export class Triggers {
           [row.workspace_id, json([{ trigger: row.id }])],
         );
         if (busy) {
-          await this.db.query(`update triggers set last_error = $2 where id = $1`, [row.id, "Skipped a run: the task it started last time was still at work. It runs again at the next time"]);
+          await this.db.query(`update triggers set next_fire_at = $3, last_error = $2 where id = $1 and enabled and next_fire_at = $4`, [row.id, "Skipped a run: the task it started last time was still at work. It runs again at the next time", next, row.slot_at]);
           continue;
         }
         try {
-          await this.fire(row, {}, now);
+          await this.fire(row, {}, now, undefined, undefined, { expected: row.slot_at, next });
           started += 1;
         } catch {
           // The reason is on the trigger for people to read.
@@ -836,7 +847,7 @@ export class Triggers {
     }
   }
 
-  private async fire(row: TriggerRow, ctx: { payload?: unknown; event?: unknown; subject?: string | null; chain?: Hop[] }, at = new Date(), brief?: Record<string, string>, as?: Actor): Promise<string> {
+  private async fire(row: TriggerRow, ctx: { payload?: unknown; event?: unknown; subject?: string | null; chain?: Hop[] }, at = new Date(), brief?: Record<string, string>, as?: Actor, slot?: { expected: string; next: Date | null }): Promise<string> {
     try {
       let who: Actor | null = as ?? null;
       if (!who) {
@@ -852,12 +863,36 @@ export class Triggers {
         taskTypeId: row.task_type_id,
         brief: brief ?? this.briefOf(row, ctx, at),
         trigger: { id: row.id, kind: row.kind, name: row.name, ...(ctx.subject ? { subject: ctx.subject } : {}), ...(ctx.chain?.length ? { chain: ctx.chain } : {}) },
-      });
-      await this.db.query(`update triggers set last_fired_at = $2, last_run_id = $3, last_error = null where id = $1`, [row.id, at, run.id]);
+      }, slot ? async (q, runId) => {
+        // Claim the exact slot in the run transaction. A rollback leaves it due.
+        const claimed = await q.query(
+          `update triggers set next_fire_at = $3, last_fired_at = $4, last_run_id = $5, last_error = null
+            where id = $1 and enabled and next_fire_at = $2 returning id`,
+          [row.id, slot.expected, slot.next, at, runId],
+        );
+        if (!claimed.length) throw new SlotAlreadyTaken();
+      } : undefined);
+      this.slotFailures.delete(row.id);
+      if (!slot) await this.db.query(`update triggers set last_fired_at = $2, last_run_id = $3, last_error = null where id = $1`, [row.id, at, run.id]);
       return run.id;
     } catch (err) {
       const reason = err instanceof UbyssError ? (err.detail ?? err.title) : err instanceof Error ? err.message : String(err);
-      await this.db.query(`update triggers set last_error = $2 where id = $1`, [row.id, reason.slice(0, 500)]);
+      if (err instanceof SlotAlreadyTaken) throw err;
+      if (slot) {
+        // Permanent validation failures skip this slot. Infrastructure failures retry the slot, backing off
+        // (15 s, 30 s, 1 min … at most 15 min), and never past the next slot: then that one is due instead.
+        let retryAt: Date | null;
+        if (err instanceof UbyssError && err.status < 500) retryAt = slot.next;
+        else {
+          const failures = (this.slotFailures.get(row.id) ?? 0) + 1;
+          this.slotFailures.set(row.id, failures);
+          const retry = new Date(at.getTime() + Math.min(15 * 60_000, 15_000 * 2 ** (failures - 1)));
+          retryAt = slot.next && retry >= slot.next ? slot.next : retry;
+        }
+        if (retryAt === slot.next) this.slotFailures.delete(row.id);
+        await this.db.query(`update triggers set last_error = $2, next_fire_at = $3 where id = $1 and enabled and next_fire_at = $4`,
+          [row.id, reason.slice(0, 500), retryAt, slot.expected]);
+      } else await this.db.query(`update triggers set last_error = $2 where id = $1`, [row.id, reason.slice(0, 500)]);
       throw err;
     }
   }
@@ -1003,6 +1038,12 @@ export class Triggers {
     const gone = await this.db.query<{ id: string }>(`delete from trigger_events where received_at < now() - ($1 || ' days')::interval and processed_at is not null returning id`, [String(KEEP_DAYS)]);
     // The write journal only needs to outlast an echo's way back.
     await this.db.query(`delete from outbound_writes where at < now() - interval '1 day'`);
+    // Claims on the call caps left by a server that stopped mid-step.
+    await this.db.query(`delete from call_claims where at < now() - interval '1 day'`);
+    // Events every server has relayed: a browser away for longer refetches instead of replaying.
+    await this.db.query(`delete from outbox where published_at < now() - interval '1 day'`);
+    // Keys of chat events already handled: kept long enough that a chat service re-sending one is still recognised.
+    await this.db.query(`delete from channel_inbox where payload is null and received_at < now() - ($1 || ' days')::interval`, [String(KEEP_DAYS)]);
     return gone.length;
   }
 

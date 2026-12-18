@@ -1,6 +1,6 @@
 import type { ChannelEvent, OutgoingMessage } from "@ubyss/contract";
 import { defineModule } from "@ubyss/module-sdk";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readDecision } from "./channels";
 import { harness, type Harness } from "./test-helpers";
 
@@ -98,6 +98,67 @@ describe("reading a reply as a decision", () => {
 describe("channels", () => {
   beforeEach(async () => {
     await setup();
+  });
+
+  it("retries a failed poll event after cursor commit without replaying its successful sibling", async () => {
+    const { channels, db, orchestrator } = h.ubyss;
+    await channels.create(h.actor, h.workspaceId, { name: "Ops", connectionId: chatId, address: "C1", taskTypeId: h.taskTypeId });
+    await linkAda();
+    const first = say("Research sea turtles");
+    const second = say("Research wind farms");
+    chat.write(first, second);
+    const start = vi.spyOn(orchestrator, "start").mockRejectedValueOnce(Error("database busy"));
+    const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      expect(await channels.pollAll()).toBe(1);
+      expect(await db.query("select cursor from channel_cursors where connection_id=$1", [chatId])).toEqual([{ cursor: "3" }]);
+      expect(await db.query("select 1 from channel_inbox where payload is not null")).toHaveLength(1);
+      await db.query("update channel_inbox set available_at=now()");
+      expect(await channels.pollAll()).toBe(1);
+      chat.write(first, second);
+      expect(await channels.pollAll()).toBe(0);
+      expect(start).toHaveBeenCalledTimes(3);
+      expect(await db.query("select id from runs")).toHaveLength(2);
+      expect(await db.query("select 1 from channel_inbox where payload is not null")).toHaveLength(0);
+    } finally { start.mockRestore(); warning.mockRestore(); }
+  });
+
+  it("sets an incoming event aside after eight failed tries instead of retrying it forever", async () => {
+    const { channels, db, orchestrator } = h.ubyss;
+    await channels.create(h.actor, h.workspaceId, { name: "Ops", connectionId: chatId, address: "C1", taskTypeId: h.taskTypeId });
+    await linkAda();
+    chat.write(say("Research sea turtles"));
+    const start = vi.spyOn(orchestrator, "start").mockRejectedValue(Error("database busy"));
+    const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      for (let i = 0; i < 10; i++) {
+        await channels.pollAll();
+        await db.query("update channel_inbox set available_at=now()");
+      }
+      expect(start).toHaveBeenCalledTimes(8);
+      expect(await db.query("select attempts, error from channel_inbox where payload is null and error is not null")).toEqual([{ attempts: 8, error: "database busy" }]);
+    } finally { start.mockRestore(); warning.mockRestore(); }
+  });
+
+  it("leases only the active send and quarantines ambiguous deliveries", async () => {
+    const { channels, connections, db } = h.ubyss;
+    const c = await channels.create(h.actor, h.workspaceId, { name: "Ops", connectionId: chatId, address: "C1" });
+    await db.query(`insert into channel_messages(id, org_id, channel_id, direction, status, payload, next_try_at)
+      select gen_random_uuid(), $1, $2, 'out', 'pending', jsonb_build_object('title', 'Test', 'text', n::text), now()
+      from generate_series(1, 3) n`, [h.actor.orgId, c.id]);
+    const port = (await connections.instance(h.actor, chatId)).instance.ports.channel!;
+    const send = port.send.bind(port);
+    let concurrent = 0;
+    vi.spyOn(port, "send").mockImplementationOnce(async (...args) => {
+      concurrent = await channels.sendPending();
+      return send(...args);
+    });
+    expect(await channels.sendPending()).toBe(1);
+    expect(concurrent).toBe(2);
+    expect(chat.sent.map(m => m.message.text).sort()).toEqual(["1", "2", "3"]);
+    await db.query("update channel_messages set status='sending', next_try_at=now()-interval '3 minutes'");
+    expect(await channels.sendPending()).toBe(0);
+    expect(await db.query("select 1 from channel_messages where status='failed' and error like 'Delivery unconfirmed%'")).toHaveLength(3);
   });
 
   it("checks what a channel is linked to", async () => {

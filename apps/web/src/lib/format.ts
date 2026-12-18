@@ -56,3 +56,28 @@ export const stepLabel = (key: string): string => {
 };
 
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+/** A date bucket for long lists: Today, Yesterday, This week, Earlier this month, then each month. */
+export type DayBucket = { key: string; label: string };
+export function dayBucket(iso: string, now = new Date()): DayBucket {
+  const d = new Date(iso);
+  const start = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.round((start(now) - start(d)) / 86_400_000);
+  if (days <= 0) return { key: "today", label: "Today" };
+  if (days === 1) return { key: "yesterday", label: "Yesterday" };
+  if (days < 7) return { key: "week", label: "This week" };
+  if (d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth()) return { key: "month", label: "Earlier this month" };
+  const label = d.toLocaleDateString(undefined, { month: "long", ...(d.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }) });
+  return { key: `${d.getFullYear()}-${d.getMonth()}`, label };
+}
+
+/** Splits a newest-first list into its date buckets, keeping the order. */
+export function byDay<T>(items: T[], dateOf: (item: T) => string, now = new Date()): { bucket: DayBucket; items: T[] }[] {
+  const out: { bucket: DayBucket; items: T[] }[] = [];
+  for (const item of items) {
+    const bucket = dayBucket(dateOf(item), now);
+    const last = out[out.length - 1];
+    if (last && last.bucket.key === bucket.key) last.items.push(item);
+    else out.push({ bucket, items: [item] });
+  }
+  return out;
+}

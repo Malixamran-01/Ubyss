@@ -244,3 +244,5 @@ export default defineModule({
     };
   },
 });
+
+export { gmail } from "./gmail";

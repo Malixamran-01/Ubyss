@@ -1,3 +1,4 @@
+import * as Icons from "../../ui/icons";
 import { useQuery } from "@tanstack/react-query";
 import {
   Link,
@@ -92,7 +93,7 @@ export function WorkspaceLayout() {
       ? [{ to: "team", label: "Team", icon: <TeamIcon /> }]
       : []),
     ...(pathname.startsWith(`${base}/settings`)
-      ? [{ to: "settings", label: "Settings", icon: <GearIcon size={16} /> }]
+      ? [{ to: "settings", label: "Settings", icon: <GearIcon /> }]
       : []),
   ] as { to: string; label: string; count?: number; icon: ReactNode }[];
   // In the workflow editor the canvas needs the room: the header shrinks to one row and the page stops scrolling.
@@ -120,10 +121,9 @@ export function WorkspaceLayout() {
   return (
     <div className={split ? "relative flex h-screen min-h-0 overflow-hidden" : "contents"}>
     <div
-      data-page-scroll={split ? "" : undefined}
       className={
         split
-          ? "relative flex min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain"
+          ? "relative flex min-w-0 flex-1 flex-col overflow-hidden"
           : editing
             ? "flex min-h-screen flex-col lg:h-screen lg:min-h-0 lg:overflow-hidden"
             : "flex min-h-screen flex-col"
@@ -134,8 +134,8 @@ export function WorkspaceLayout() {
       <header
         className={cx(
           "z-20 flex h-12 shrink-0 items-center gap-2 border-b border-line bg-bg pr-3 pl-4 md:pl-6",
-          !editing && "sticky",
-          !editing && (split ? "top-0" : "top-14 md:top-0"),
+          // Split view: the header sits above the list's own scroll area, so the scrollbar starts below it.
+          !editing && !split && "sticky top-14 md:top-0",
         )}
       >
         <h1 className="m-0 max-w-[40%] min-w-0 truncate text-[15px] leading-6 font-medium">
@@ -162,11 +162,7 @@ export function WorkspaceLayout() {
           ]}
           className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-ink-2 transition-colors hover:bg-raised hover:text-ink"
         >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
-            <circle cx="5" cy="12" r="1.5" />
-            <circle cx="12" cy="12" r="1.5" />
-            <circle cx="19" cy="12" r="1.5" />
-          </svg>
+          <Icons.MoreIcon size={16} />
         </MenuButton>
         <span className="mx-2 h-5 w-px shrink-0 bg-line max-sm:hidden" aria-hidden />
         {/* The tabs scroll sideways on narrow screens instead of wrapping. */}
@@ -195,13 +191,13 @@ export function WorkspaceLayout() {
         </nav>
         {split ? <PanelToggles mode={panel} onToggle={togglePanel} /> : null}
       </header>
-      {editing ? (
-        <div className="flex min-h-0 flex-1 flex-col">
-          <Outlet />
-        </div>
-      ) : (
+      {/* Keep the composer mounted when the workspace crosses the split-view breakpoint. */}
+      <div data-page-scroll={split ? "" : undefined}
+        className={editing ? "flex min-h-0 flex-1 flex-col" : split
+          ? "flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain [scrollbar-gutter:stable]"
+          : "contents"}>
         <Outlet />
-      )}
+      </div>
       <RenameWorkspaceDialog
         ws={renaming ? w : null}
         onClose={() => setRenaming(false)}

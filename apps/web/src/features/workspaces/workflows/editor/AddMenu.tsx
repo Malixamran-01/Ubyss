@@ -1,3 +1,4 @@
+import * as Icons from "../../../../ui/icons";
 import type { ConnectionDto, StepKind, ToolInfo } from "@ubyss/contract";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
@@ -54,9 +55,7 @@ function AppTools({ app, query, onPick, onBack }: { app: ConnectionDto; query: s
   return (
     <div className="flex flex-col gap-1">
       <button type="button" data-add-item onClick={onBack} className="flex h-8 items-center gap-1 self-start rounded-lg px-1.5 text-[13px] text-ink-2 hover:bg-sunken hover:text-ink">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-          <path d="m15 18-6-6 6-6" />
-        </svg>
+        <Icons.BackIcon size={16} />
         All steps
       </button>
       <h3 className="m-0 px-1.5 pt-1 pb-1 text-xs font-normal text-muted">

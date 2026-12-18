@@ -1,4 +1,5 @@
 import type {
+  Decider,
   PolicyEffect,
   PolicyRuleDto,
   WorkspaceDetailDto,
@@ -12,7 +13,8 @@ import {
 import { api } from "../../../lib/api";
 import { useWorkspaceCan } from "../../../lib/auth";
 import { moduleLook } from "../../../lib/palette";
-import { Card, cx, ErrorNote, Pill, Tile } from "../../../ui";
+import { useEffect, useId, useState } from "react";
+import { Button, Card, cx, ErrorNote, Field, Pill, Segmented, Select, Textarea, Tile } from "../../../ui";
 
 const CHOICES: { value: PolicyEffect; label: string }[] = [
   { value: "allow", label: "Allow" },
@@ -111,7 +113,7 @@ export function PoliciesCard({ ws }: { ws: WorkspaceDetailDto }) {
   };
 
   return (
-    <Card as="section" className="flex flex-col gap-3 p-[18px] lg:col-span-2">
+    <Card as="section" className="flex flex-col gap-3 p-[18px] col-span-full">
       <div className="flex flex-col gap-1">
         <h2 className="m-0 text-[15px] font-semibold">
           What this workspace may use
@@ -229,6 +231,93 @@ export function PoliciesCard({ ws }: { ws: WorkspaceDetailDto }) {
         same task counts as asked. <strong>Never</strong> stops the step with
         the reason, in the task and in its trace.
       </p>
+      <AskFirstDecider ws={ws} canEdit={canEdit} />
     </Card>
+  );
+}
+
+/**
+ * Who answers "Ask first": people in the inbox, or a model role of this workspace that checks each
+ * request against the conditions and passes anything it is unsure of to people.
+ */
+function AskFirstDecider({ ws, canEdit }: { ws: WorkspaceDetailDto; canEdit: boolean }) {
+  const qc = useQueryClient();
+  const roleId = useId();
+  const criteriaId = useId();
+  const models = ws.roles.filter((r) => r.port === "model@1");
+  const saved = ws.permissionDecider;
+  const [draft, setDraft] = useState<Decider | null>(saved);
+  useEffect(() => setDraft(saved), [saved]);
+  const save = useMutation({
+    mutationFn: (decider: Decider | null) => api.setPermissionDecider(ws.id, decider),
+    onSuccess: (next) => qc.setQueryData(["workspace", ws.id], next),
+  });
+  const dirty = JSON.stringify(draft) !== JSON.stringify(saved);
+  return (
+    <section className="flex flex-col gap-3 border-t border-line-soft pt-3">
+      <div className="flex flex-col gap-1">
+        <h3 className="m-0 text-[13px] font-medium">Who answers Ask first</h3>
+        <p className="m-0 text-xs text-muted">
+          A model can answer for you: it reads what the step is about to do and your conditions, allows or rejects it
+          with its reason, and asks a person only when it is unsure. Any model role works, local or hosted
+        </p>
+      </div>
+      <Segmented
+        label="Who answers Ask first"
+        disabled={!canEdit}
+        value={draft ? "model" : "person"}
+        onChange={(v) => setDraft(v === "model" ? { role: models[0]?.key ?? "", criteria: "", whenUnsure: "ask" } : null)}
+        options={[
+          { value: "person", label: "A person" },
+          { value: "model", label: "A model" },
+        ]}
+      />
+      {draft ? (
+        <>
+          {models.length === 0 ? <p className="m-0 text-xs text-muted">This workspace has no model role yet. Add one in Team</p> : null}
+          <Field label="Role" htmlFor={roleId}>
+            <Select id={roleId} disabled={!canEdit} value={draft.role} onChange={(e) => setDraft({ ...draft, role: e.target.value })}>
+              {models.map((r) => (
+                <option key={r.key} value={r.key}>
+                  {r.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="Allow when" htmlFor={criteriaId}>
+            <Textarea
+              id={criteriaId}
+              rows={3}
+              disabled={!canEdit}
+              placeholder="Read-only lookups on public repositories. Reject anything that posts, deletes or spends money"
+              value={draft.criteria}
+              onChange={(e) => setDraft({ ...draft, criteria: e.target.value })}
+            />
+          </Field>
+          <span className="-mb-2 text-[13px] font-medium">When it is unsure</span>
+          <Segmented
+            label="When it is unsure"
+            disabled={!canEdit}
+            value={draft.whenUnsure}
+            onChange={(whenUnsure) => setDraft({ ...draft, whenUnsure })}
+            options={[
+              { value: "ask", label: "Ask a person" },
+              { value: "reject", label: "Reject" },
+            ]}
+          />
+        </>
+      ) : null}
+      <ErrorNote error={save.error} />
+      {canEdit && dirty ? (
+        <div className="flex gap-2">
+          <Button variant="primary" size="sm" disabled={save.isPending || (!!draft && (!draft.role || !draft.criteria.trim()))} onClick={() => save.mutate(draft)}>
+            {save.isPending ? "Saving…" : "Save"}
+          </Button>
+          <Button variant="ghost" size="sm" onClick={() => setDraft(saved)}>
+            Cancel
+          </Button>
+        </div>
+      ) : null}
+    </section>
   );
 }

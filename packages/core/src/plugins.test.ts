@@ -36,7 +36,7 @@ describe("the featured catalogue", () => {
     expect(shopify.fields.map((f) => f.key)).toEqual(["baseUrl", "token"]);
     const gmail = FEATURED.find((p) => p.id === "gmail")!;
     expect(gmail.auth).toBe("oauth");
-    expect(gmail.fields.map((f) => f.key)).toEqual(["clientId", "clientSecret"]);
+    expect(gmail).toMatchObject({ moduleId: "ubyss/gmail", fields: [], values: {} });
     expect(FEATURED.find((p) => p.id === "notion")).toMatchObject({ auth: "oauth", fields: [], values: { url: "https://mcp.notion.com/mcp", auth: "oauth" } });
   });
 });

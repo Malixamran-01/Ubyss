@@ -1,4 +1,4 @@
-import type { ClientMessage, ServerMessage } from "@ubyss/contract";
+import { REALTIME_MAX_TOPICS, REALTIME_TOPICS_PER_MESSAGE, type ClientMessage, type ServerMessage } from "@ubyss/contract";
 import type { Ubyss, Principal } from "@ubyss/core";
 import type { FastifyInstance } from "fastify";
 
@@ -34,9 +34,19 @@ export function registerRealtime(app: FastifyInstance, ubyss: Ubyss): void {
         return;
       }
       if (msg.type !== "subscribe" || !Array.isArray(msg.topics)) return;
+      // Never drop a topic quietly: what is not followed is named back, so the client can tell.
+      const wanted = [...new Set(msg.topics.filter((t): t is string => typeof t === "string" && !subscribed.has(t)))];
+      const room = Math.min(REALTIME_TOPICS_PER_MESSAGE, Math.max(0, REALTIME_MAX_TOPICS - subscribed.size));
+      const limited = wanted.slice(room);
       const allowed: string[] = [];
-      for (const topic of msg.topics.slice(0, 100)) if (await canSee(ubyss, p, topic)) allowed.push(topic);
+      const forbidden: string[] = [];
+      for (const topic of wanted.slice(0, room)) {
+        if (await canSee(ubyss, p, topic)) allowed.push(topic);
+        else forbidden.push(topic);
+      }
       for (const t of allowed) subscribed.add(t);
+      if (forbidden.length) send({ type: "refused", topics: forbidden, reason: "forbidden" });
+      if (limited.length) send({ type: "refused", topics: limited, reason: "limit" });
       if (typeof msg.lastSeq === "number" && allowed.length > 0) {
         const missed = ubyss.bus.replay(allowed, msg.lastSeq);
         if (missed === null) send({ type: "refetch", topics: allowed });

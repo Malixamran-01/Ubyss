@@ -8,6 +8,7 @@ import { Access } from "./access";
 import { Channels } from "./channels";
 import { Accounts } from "./accounts";
 import { Connections } from "./connections";
+import { ModelCatalog, type CatalogSource } from "./catalog";
 import { bridgeSigningKey, Devices } from "./devices";
 import type { Actor } from "./errors";
 import { EventBus, OutboxRelay } from "./events";
@@ -43,7 +44,10 @@ export interface UbyssOptions {
   /** Relying party for passkeys (ACC-002). Defaults to localhost. */
   webauthn?: WebAuthnConfig;
   /** The plugin catalogue: the MCP registry to search (null turns the directory off), and the base URL OAuth sign-ins return to. */
+  gmail?: { clientId: string; clientSecret: string };
   plugins?: { registry?: string | null; publicUrl?: string; /** Sign in with ChatGPT: this host's stable, opaque id. */ hostId?: string };
+  /** Where the model catalog fetches prices (null turns a list off); `false` turns refreshing off. */
+  catalog?: { urls?: Partial<Record<CatalogSource, string | null>> } | false;
 }
 
 export interface Ubyss {
@@ -53,6 +57,8 @@ export interface Ubyss {
   registry: ModuleRegistry;
   engine: ExecutionEngine;
   connections: Connections;
+  /** Prices, limits and abilities of models from public lists (COST-008). */
+  catalog: ModelCatalog;
   workspaces: Workspaces;
   orchestrator: Orchestrator;
   /** Schedules and webhooks that start tasks. */
@@ -88,6 +94,9 @@ export async function createUbyss(opts: UbyssOptions): Promise<Ubyss> {
   const vault = new SecretVault(opts.masterKey);
   const engine = new PostgresEngine(opts.db);
   const connections = new Connections(opts.db, registry, vault, opts.fetch);
+  const catalog = new ModelCatalog(opts.db, { ...(opts.fetch ? { fetch: opts.fetch } : {}), ...(opts.catalog ? opts.catalog : {}) });
+  connections.runtime.catalog = catalog;
+  await catalog.load().catch(() => {});
   const workspaces = new Workspaces(opts.db);
   const orchestrator = new Orchestrator(opts.db, engine, connections, bus, opts.orchestrator);
   const insights = new Insights(opts.db);
@@ -104,7 +113,7 @@ export async function createUbyss(opts: UbyssOptions): Promise<Ubyss> {
   const devices = new Devices(opts.db, bridgeSigningKey(opts.masterKey));
   const notifier = new Notifier(opts.db, bus, vault, { ...(opts.fetch ? { fetch: opts.fetch } : {}), ...opts.notifications });
   const plugins = new Plugins(opts.db, new McpDirectory(opts.plugins?.registry === undefined ? DEFAULT_REGISTRY : opts.plugins.registry, opts.fetch));
-  const oauth = new OAuthFlows(opts.plugins?.publicUrl ?? opts.notifications?.publicUrl ?? "http://localhost:8787", opts.fetch, opts.plugins?.hostId);
+  const oauth = new OAuthFlows(opts.plugins?.publicUrl ?? opts.notifications?.publicUrl ?? "http://localhost:8787", opts.fetch, opts.plugins?.hostId, opts.gmail);
   connections.oauth = oauth;
 
   let worker: EngineWorker | undefined;
@@ -118,6 +127,7 @@ export async function createUbyss(opts: UbyssOptions): Promise<Ubyss> {
     registry,
     engine,
     connections,
+    catalog,
     workspaces,
     orchestrator,
     triggers,
@@ -159,6 +169,7 @@ export async function createUbyss(opts: UbyssOptions): Promise<Ubyss> {
       otel?.start();
       // Schedules, kept events and sources that poll. Each schedule moves its own clock before it starts anything.
       triggers.start();
+      if (opts.catalog !== false) catalog.start();
       worker = engine.startWorker(orchestrator.advance, workerOpts);
       const every = workerOpts.healthCheckMs ?? 10 * 60_000;
       if (every > 0) {
@@ -171,6 +182,7 @@ export async function createUbyss(opts: UbyssOptions): Promise<Ubyss> {
 
     async stop() {
       clearInterval(healthTimer);
+      catalog.stop();
       await triggers.stop();
       await worker?.stop();
       otel?.stop();

@@ -91,7 +91,14 @@ Send `Idempotency-Key: <uuid>` to make a retry safe. The answer has the task `id
   output, files, cost so far.
 - `GET /v1/tasks/:id/trace`: every step attempt, node, tokens, cost, rule decisions, approvals and who decided.
 - `POST /v1/tasks/:id/cancel`: stops it and everything under it; money held for unfinished steps is released.
+- `POST /v1/tasks/:id/resume` `{ "workflow": "saved" }`: carries on a failed or cancelled task where it stopped.
+  Finished steps keep their results and cost nothing again; the failed step and everything after it run again;
+  a failed sub-task resumes in place. `"saved"` (default) uses workflow edits made since it ran, so fix the cause
+  first, then resume; `"original"` runs it as it was. Retries and the per-task call caps count afresh.
 - `GET /v1/tasks`: what is running now across workspaces.
+- `GET /v1/workspaces/:id/tasks`: every task still in progress plus the newest 50 finished ones (`limit` up to 100).
+  For older finished tasks pass `before=<createdAt>|<id>` of the last one you have, and repeat until a page
+  comes back shorter than `limit`.
 - `GET /v1/files/:id`: a file a step made (images, audio, video).
 
 Poll every few seconds while running; a task waiting on a person will not move until someone answers.
@@ -109,12 +116,19 @@ match small typos, and the title counts more than the brief, which counts more t
 
 ## Approvals and questions
 
-`GET /v1/inbox` lists what waits on people: approvals and agents' questions, with the task and step.
+`GET /v1/inbox` lists what waits on people: approvals and agents' questions, with the task and step (open items
+and the last week). For the whole history read it a page at a time: `GET /v1/inbox?view=needs&limit=40`, then
+`&before=<createdAt>|<id>` of the last item. Views are `needs` (open approvals and questions), `done`, `problems`
+and `attention` (open asks and unread problems). `GET /v1/inbox/counts` counts each view; `POST /v1/inbox/read-all`
+marks unread results and problems read (approvals and questions stay until answered).
 
 ```json
 POST /v1/approvals/:approvalId
 { "decision": "approve", "note": "Looks right" }
 ```
+
+A step whose approval a model decides shows `decider: { role, state, reason, decision }` in `GET /v1/tasks/:id`:
+`deciding`, `unsure` (now in the inbox for people) or `decided`.
 
 `decision` is `approve`, `reject` or `changes` (asks the steps the approval `revises` to run again with the
 note as feedback). For an agent's question, `approve` with the answer as `note`. Needs the token scope
@@ -135,6 +149,13 @@ When the month is used up new tasks are refused; a step that does not fit in wha
 ```json
 PUT /v1/workspaces/$WS/policies
 { "connectionId": "<id>", "tool": "send_email", "effect": "ask" }
+```
+
+Let a model answer "Ask first" here, people only when it is unsure (`null` hands it back to people):
+
+```json
+PUT /v1/workspaces/$WS/permission-decider
+{ "decider": { "role": "gatekeeper", "criteria": "Allow read-only lookups. Reject anything that posts, deletes or spends money.", "whenUnsure": "ask" } }
 ```
 
 `effect`: `allow`, `ask` (an approval before each call), `deny`, or `default` (remove the rule). Leave `tool`
@@ -183,3 +204,27 @@ An Agent step's outside agent gets a key good only for its own task while the st
 (`UBYSS_GATEWAY_URL`, `UBYSS_GATEWAY_TOKEN` for command-line agents). `GET /v1/gateway/context` gives
 the brief, finished outputs, money left and the tool and knowledge roles it may call; `POST /v1/gateway/call`
 calls one, under the same rules, budget and trace.
+
+## Budget plans (workspace beta)
+
+Turn it on: `PATCH /v1/workspaces/$WS/budget { "plannerEnabled": true }` (needs `workspace:edit`). Then:
+
+```json
+POST /v1/workspaces/$WS/plan
+{ "taskTypeId": "<id>", "brief": { "topic": "…" }, "budgetUsd": 2, "effort": null, "keep": ["draft"] }
+```
+
+Read `usualUsd`, `plannedUsd`, `floorUsd`, `fits` and `note`; each step's `usual`, `chosen` and `options`.
+Tell the user what moved and why before starting. Start with the plan's moved steps:
+
+```json
+POST /v1/workspaces/$WS/tasks
+{ "taskTypeId": "<id>", "brief": { … }, "plan": { "budgetUsd": 2, "steps": { "research": { "connectionId": "<id>", "model": "<model>", "effort": "low" } } } }
+```
+
+Only send steps whose `chosen` differs from `usual`. A step that should not move gets `keepModel: true` in the
+workflow. Rate a finished text step: `PUT /v1/tasks/$TASK/steps/$STEP/rating { "requirements": 80, "grounding": null, "creativity": 70 }`.
+
+## Gmail approvals
+
+Use a signed-in personal `ubyss/gmail` connection. Choose the address returned by channel setup and `sends: ["approvals"]`. Leave the task type unset. The account owner replies directly with `okay` or `reject`. Never reply on their behalf. For a no-model test import `demo/pencil-test.ubyss.json`, link the channel before starting Compare two pencil packs, estimate with guess B, then run and check for waiting status and a sent approval. After approval the final step reports ₹4 in savings.

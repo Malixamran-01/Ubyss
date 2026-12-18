@@ -1,7 +1,10 @@
-import type { WorkspaceDetailDto, WorkspaceDto } from "@ubyss/contract";
+import * as Icons from "../../../ui/icons";
+import { WorkspaceAvatar } from "../../../ui/WorkspaceAvatar";
+import { BudgetDialog, type BudgetSettings } from "./BudgetDialog";
+import type { TaskPlanInput, WorkspaceDetailDto, WorkspaceDto } from "@ubyss/contract";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, cleanBrief } from "../../../lib/api";
 import { useWorkspaceCan } from "../../../lib/auth";
 import { money } from "../../../lib/format";
@@ -70,16 +73,55 @@ export function NewTaskCard({
   const main = taskType?.inputFields[0];
   const text = main ? (brief[main.key] ?? "") : "";
 
+  const scope = ws.id + "/" + taskType?.id;
+  const [saved, savePlan] = useState<BudgetSettings | null>(null);
+  const [draft, editPlan] = useState<BudgetSettings | null>(null);
+  const cancel = useCallback(() => editPlan(null), []);
+  const settings = draft ?? saved;
+  const active = ws.plannerEnabled && settings?.scope === scope ? settings : null;
+  useEffect(() => {
+    if (!ws.plannerEnabled || settings?.scope !== scope) {
+      editPlan(null);
+      savePlan(null);
+    }
+  }, [ws.plannerEnabled, scope, settings?.scope]);
+  const [settled, settle] = useState(settings);
+  useEffect(() => {
+    const timer = setTimeout(() => settle(settings), 250);
+    return () => clearTimeout(timer);
+  }, [settings]);
+  const amount = active?.amount ? Number(active.amount) : null;
+  const valid = amount === null || (amount >= 0.000001 && amount <= ws.budgetTaskUsd && Number(amount.toFixed(6)) === amount);
+  const current = !!active && active === settled && brief === debounced && valid;
+  const preview = useQuery({
+    queryKey: ["plan", scope, cleanBrief(own(debounced)), settled],
+    queryFn: () => api.plan(ws.id, taskType!.id, {
+      brief: cleanBrief(own(debounced)), budgetUsd: amount, effort: active!.effort, keep: active!.keep,
+    }),
+    enabled: current && canRun && !!taskType,
+    placeholderData: (prior, query) => query?.queryKey[1] === scope ? prior : undefined,
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+  const plan = current && !preview.isPlaceholderData ? preview.data : undefined;
+  const submission: TaskPlanInput | undefined = plan ? {
+    ...(amount !== null ? { budgetUsd: amount } : {}),
+    steps: Object.fromEntries(plan.steps.flatMap(({ key, usual, chosen: c }) =>
+      usual.connectionId === c.connectionId && usual.model === c.model && usual.effort === c.effort
+        ? [] : [[key, { connectionId: c.connectionId, model: c.model, effort: c.effort }]],
+    )),
+  } : undefined;
   const estimate = useQuery({
     queryKey: ["estimate", ws.id, taskType?.id, cleanBrief(own(debounced))],
     queryFn: () => api.estimate(ws.id, taskType!.id, cleanBrief(own(debounced))),
-    enabled: !!taskType,
+    enabled: !!taskType && !active,
   });
   const start = useMutation({
-    mutationFn: () => api.startTask(ws.id, taskType!.id, cleanBrief(own(brief))),
+    mutationFn: () => api.startTask(ws.id, taskType!.id, cleanBrief(own(brief)), submission),
     onSuccess: (run) => {
       qc.setQueryData(["task", run.id], run);
       void qc.invalidateQueries({ queryKey: ["tasks", ws.id] });
+      savePlan(null);
       clearBrief();
       void navigate({ to: `/workspaces/${ws.id}/tasks/${run.id}` });
     },
@@ -90,9 +132,8 @@ export function NewTaskCard({
   // Only roles that required steps call must have a node; optional steps are skipped without one.
   const requiredRoles = new Set(taskType.steps.flatMap((s) => ("role" in s && !s.optional && !s.disabled ? [s.role] : [])));
   const unfilled = ws.roles.filter((r) => requiredRoles.has(r.key) && (!r.connectionId || !r.model));
-  const asksYou = taskType.steps.some((s) => s.kind === "approval");
   const set = (key: string, value: string) => setBrief((b) => ({ ...b, [key]: value }));
-  const ready = canRun && !!main && !!text.trim() && unfilled.length === 0;
+  const ready = !draft && (!active || (plan?.fits && !preview.isFetching && !preview.isError) === true) && canRun && !!main && !!text.trim() && unfilled.length === 0;
   const missing = rest.filter((f) => f.required && !f.default && !(brief[f.key] ?? "").trim());
   const go = () => ready && missing.length === 0 && !start.isPending && start.mutate();
   const detailsSet = rest.filter((f) => (brief[f.key] ?? "").trim()).length;
@@ -119,9 +160,16 @@ export function NewTaskCard({
         </p>
       ) : null}
       <ErrorNote error={start.error} />
+      {draft && active && <BudgetDialog value={draft} limit={ws.budgetTaskUsd} plan={plan ?? preview.data} valid={valid}
+        busy={!current || preview.isFetching || preview.isPlaceholderData} error={current ? preview.error : null} change={editPlan} cancel={cancel}
+        apply={() => { savePlan(draft); cancel(); }}
+        remove={saved ? () => { savePlan(null); cancel(); } : undefined} />}
+      {saved && !draft && plan && !plan.fits && <p className="m-0 text-[13px]">The brief now exceeds the budget. Edit the plan before starting.</p>}
+      {saved && !draft && <ErrorNote error={preview.error} />}
 
       {main ? (
         <MessageBar
+          key={taskType.id}
           id={docked ? "brief-main" : "home-brief"}
           inputRef={mainRef}
           label={main.label}
@@ -170,9 +218,7 @@ export function NewTaskCard({
                     </div>
                   }
                 >
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" aria-hidden>
-                    <path d="M12 5v14M5 12h14" />
-                  </svg>
+                  <Icons.PlusIcon size={16} />
                   {detailsSet ? <span className="font-mono text-xs text-muted">{detailsSet}</span> : null}
                 </PopoverButton>
             ) : null
@@ -181,15 +227,18 @@ export function NewTaskCard({
       ) : null}
 
       {/* Under the box, like a model and its usage under a chat box: what it costs, which workflow runs it, and this month's spend. */}
-      <div className="flex min-w-0 items-center gap-1 px-1 text-[13px]">
-        <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted" aria-live="polite">
-          {estimate.data
+      <div className="flex min-w-0 flex-wrap items-center gap-1 px-1 text-[13px]">
+        <span className="min-w-0 basis-full truncate font-mono text-xs text-muted empty:hidden sm:flex-1" aria-live="polite">
+          {active ? (plan ? '≈ ' + money(plan.plannedUsd) : 'Budget') : estimate.data
             ? `≈ ${money(estimate.data.medianUsd)}–${money(estimate.data.p90Usd)}${estimate.data.confidence === "none" ? " rough" : ""}${
                 estimate.data.medianSeconds ? ` · ${Math.max(1, Math.round(estimate.data.medianSeconds / 60))} min` : ""
               }`
             : "Estimating…"}
-          <span className="font-sans">{asksYou ? " · asks you before delivering" : ""}</span>
         </span>
+        {ws.plannerEnabled && canRun && <button type="button" className={cx(quiet, "shrink-0")} aria-haspopup="dialog" aria-expanded={!!draft}
+          onClick={() => editPlan(saved ?? { scope, amount: "", effort: null, keep: [] })}>
+          {saved ? "Edit budget" : "Budget"} <span className="text-xs text-muted">Beta</span>
+        </button>}
         {workspaces && onWorkspace ? (
           <MenuButton
             label={`Workspace: ${ws.name}`}
@@ -197,17 +246,16 @@ export function NewTaskCard({
             width={260}
             items={workspaces.map((w, n) => ({
               label: w.name,
+              icon: <WorkspaceAvatar id={w.id} size={16} />,
               checked: w.id === ws.id ? true : undefined,
               hint: n < 9 ? String(n + 1) : undefined,
               onSelect: () => onWorkspace(w.id),
             }))}
             className={quiet}
           >
-            <span className="h-2 w-2 shrink-0 rounded-[2px] bg-ink-2" aria-hidden />
+            <WorkspaceAvatar id={ws.id} size={16} />
             <span className="max-w-[160px] truncate">{ws.name}</span>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} className="text-muted" aria-hidden>
-              <path d="m6 9 6 6 6-6" />
-            </svg>
+            <Icons.DownIcon size={14} className="text-muted" />
           </MenuButton>
         ) : null}
         <MenuButton
@@ -217,7 +265,7 @@ export function NewTaskCard({
           items={[
             ...ws.taskTypes.map((t, n) => ({
               label: t.name,
-              description: `${t.steps.length} steps${t.description ? ` · ${t.description}` : ""}`,
+              description: `${t.steps.length} step${t.steps.length === 1 ? "" : "s"}`,
               checked: t.id === taskType.id ? true : undefined,
               hint: n < 9 ? String(n + 1) : undefined,
               onSelect: () => setTypeId(t.id),
@@ -227,18 +275,12 @@ export function NewTaskCard({
           ]}
           className={quiet}
         >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" className="text-muted" aria-hidden>
-            <rect x="3" y="3.5" width="7" height="6" rx="1.5" />
-            <rect x="14" y="14.5" width="7" height="6" rx="1.5" />
-            <path d="M6.5 9.5v3a2 2 0 0 0 2 2h5.5" />
-          </svg>
+          <Icons.LibraryIcon size={16} className="text-muted" />
           <span className="max-w-[200px] truncate">{taskType.name}</span>
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} className="text-muted" aria-hidden>
-            <path d="m6 9 6 6 6-6" />
-          </svg>
+          <Icons.DownIcon size={14} className="text-muted" />
         </MenuButton>
         <PopoverButton
-          label="Spend this month"
+          label={`Spend this month ${money(ws.monthSpendUsd)}`}
           className={quiet}
           card={
             <div className="flex flex-col gap-3 text-[13px]">
@@ -256,7 +298,7 @@ export function NewTaskCard({
                 <dt className="text-ink-2">Limit per task</dt>
                 <dd className="m-0 font-mono text-xs text-ink">{money(ws.budgetTaskUsd)}</dd>
                 <dt className="text-ink-2">This task, estimated</dt>
-                <dd className="m-0 font-mono text-xs text-ink">{estimate.data ? `${money(estimate.data.medianUsd)}–${money(estimate.data.p90Usd)}` : "—"}</dd>
+                <dd className="m-0 font-mono text-xs text-ink">{active && plan ? money(plan.plannedUsd) : estimate.data ? `${money(estimate.data.medianUsd)}–${money(estimate.data.p90Usd)}` : "—"}</dd>
               </dl>
               <p className="m-0 text-xs text-muted">Resets on the 1st. Owners hear about it at 80%; at the limit, new tasks wait until an owner allows them</p>
               <Link to="/insights" className="self-start text-[13px] text-accent-ink no-underline hover:text-ink">

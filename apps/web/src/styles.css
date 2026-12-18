@@ -45,9 +45,10 @@
   --warn-line: rgba(217, 164, 65, 0.35);
   --warn-strong: #d9a441;
   --warn-row: rgba(217, 164, 65, 0.06);
-  --bad: #e5484d;
-  --bad-soft: rgba(229, 72, 77, 0.12);
-  --bad-line: rgba(229, 72, 77, 0.35);
+  /* A soft red for small marks and short words; errors are never whole red lines or boxes. */
+  --bad: #eb6b66;
+  --bad-soft: rgba(235, 107, 102, 0.1);
+  --bad-line: rgba(235, 107, 102, 0.3);
   --alert: #e5484d;
   --loop: #8e7cc3;
 
@@ -122,9 +123,9 @@
   --warn-line: rgba(217, 154, 30, 0.45);
   --warn-strong: #b7791f;
   --warn-row: rgba(217, 154, 30, 0.07);
-  --bad: #c42b2b;
-  --bad-soft: rgba(196, 43, 43, 0.08);
-  --bad-line: rgba(196, 43, 43, 0.35);
+  --bad: #b83a3a;
+  --bad-soft: rgba(184, 58, 58, 0.07);
+  --bad-line: rgba(184, 58, 58, 0.3);
   --alert: #c42b2b;
   --loop: #6b56a8;
 
@@ -356,7 +357,8 @@
   border-radius: 8px;
 }
 .prose-text table {
-  width: 100%;
+  width: max-content;
+  min-width: 100%;
   border-collapse: collapse;
   font-size: 13px;
   line-height: 20px;
@@ -366,6 +368,9 @@
 .prose-text td {
   padding: 6px 10px;
   vertical-align: top;
+  /* In a narrow panel the table scrolls sideways; cells never shrink to a letter a line. */
+  min-width: 64px;
+  max-width: 320px;
   border-top: 1px solid var(--line);
 }
 .prose-text thead th {
@@ -740,4 +745,9 @@ html[data-resizing],
 html[data-resizing] * {
   cursor: col-resize !important;
   user-select: none !important;
+}
+
+/* Short codes in a table cell (a repo, an id) stay on one line. */
+.prose-text td code {
+  white-space: nowrap;
 }

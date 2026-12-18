@@ -1,3 +1,4 @@
+import { speechProviders } from "@ubyss/contract";
 import type { PluginAuth, PluginCategory, PluginDto, PluginFieldDto } from "@ubyss/contract";
 import { siteLogo } from "./logos";
 
@@ -168,6 +169,7 @@ const url = (key: string, label: string, placeholder?: string): PluginFieldDto =
 const secret = (key: string, label: string, required = true): PluginFieldDto => ({ key, label, type: "secret", required });
 
 const LIST: PluginDto[] = [
+  ...speechProviders.map(p => own("speech-" + p.id, p.name + " dictation", "ai", "api", "ubyss/speech-" + p.id, p.description, [secret("apiKey", "API key", p.id !== "self-hosted")], p.site)),
   // ------------------------------------------------------------ AI models
   own("anthropic", "Anthropic", "ai", "model", "ubyss/anthropic", "Claude models: Opus, Sonnet and Haiku.", [secret("apiKey", "API key")], "anthropic.com"),
   // Your own plan, no API key. Each belongs to the person who connects it: only tasks they start use it.
@@ -282,7 +284,9 @@ const LIST: PluginDto[] = [
   mcp("agentmail", "AgentMail", "chat", "https://mcp.agentmail.to/mcp", "Inboxes your agents can send and receive from.", { site: "agentmail.to" }),
   mcp("resend", "Resend", "chat", "https://mcp.resend.com/mcp", "Send email and manage audiences."),
   api("slack-api", "Slack with a bot token", "chat", "https://slack.com/api", "bearer", "Slack's Web API with a bot token you create.", { site: "slack.com", key: "Bot token", help: "Starts with xoxb-" }),
-  api("gmail", "Gmail", "chat", "https://gmail.googleapis.com/gmail/v1", google("gmail.modify"), "Read, label, draft and send email.", { site: "mail.google.com" }),
+  { id: "gmail", name: "Gmail", category: "chat", publisher: "Google", source: "featured", kind: "api",
+    moduleId: "ubyss/gmail", values: {}, fields: [], auth: "oauth", website: "https://mail.google.com", verified: true,
+    description: "Send email in workflows and answer approvals from your connected Gmail account." },
   api("outlook", "Outlook Mail", "chat", GRAPH, microsoft("Mail.ReadWrite Mail.Send"), "Read and send email in Outlook and Microsoft 365.", { site: "outlook.com" }),
   api("teams", "Microsoft Teams", "chat", GRAPH, microsoft("ChannelMessage.Send Team.ReadBasic.All Chat.ReadWrite"), "Post to channels and chats.", { site: "teams.microsoft.com" }),
   api("discord", "Discord", "chat", "https://discord.com/api/v10", "header:Authorization", "Post and read messages with a bot.", { site: "discord.com", prefix: "Bot ", key: "Bot token" }),

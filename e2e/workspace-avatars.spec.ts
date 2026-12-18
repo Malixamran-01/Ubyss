@@ -1,0 +1,38 @@
+import { expect, test } from "@playwright/test";
+import sharp from "sharp";
+
+test("choose a workspace avatar, upload from settings and restore a preset", async ({ page }) => {
+  await page.goto("/workspaces/new");
+  await page.getByRole("button", { name: "Blank", exact: true }).click();
+  await page.locator("#ws-name").fill("Avatar studio");
+  const open = page.getByRole("button", { name: "Change avatar" });
+  const dialog = page.getByRole("dialog", { name: "Workspace avatar" });
+  const use = dialog.getByRole("button", { name: "Use avatar" });
+  await open.click();
+  const grid = dialog.locator("button[aria-pressed] img");
+  await expect(grid).toHaveCount(48);
+  await expect.poll(() => grid.evaluateAll(images => images.filter(i => (i as HTMLImageElement).naturalWidth > 0).length)).toBe(48);
+  await dialog.getByRole("button", { name: "Sunrise" }).click();
+  await use.click();
+  await page.getByRole("button", { name: "Create workspace" }).click();
+  await page.waitForURL(/workspaces\/[^/]+\/workflows\//);
+  const path = new URL(page.url()).pathname.split("/workflows/")[0]!;
+  await page.goto(path + "/settings");
+  const icon = page.locator('a[href="' + path + '"] img').first();
+  await expect(icon).toHaveAttribute("src", "/avatars/48.svg");
+  await page.setViewportSize({ width: 375, height: 620 });
+  await open.click();
+  await expect(use).toBeInViewport({ ratio: 1 });
+  await expect(dialog.getByRole("heading")).toBeInViewport({ ratio: 1 });
+  const buffer = await sharp({ create: { width: 500, height: 300, channels: 3, background: "#254899" } }).png().toBuffer();
+  await dialog.getByLabel("Upload workspace image").setInputFiles({ name: "studio.png", mimeType: "image/png", buffer });
+  await use.click();
+  await expect(open.locator("img")).toHaveAttribute("src", /\/avatar\//);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.reload();
+  await expect(icon).toHaveJSProperty("naturalWidth", 256);
+  await open.click();
+  await dialog.getByRole("button", { name: "Frog" }).click();
+  await use.click();
+  await expect(icon).toHaveAttribute("src", "/avatars/28.svg");
+});

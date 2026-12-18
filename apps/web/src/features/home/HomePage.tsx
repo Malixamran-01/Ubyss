@@ -1,3 +1,4 @@
+import { WorkspaceAvatar } from "../../ui/WorkspaceAvatar";
 import type {
   InboxItemDto,
   RunSummaryDto,
@@ -5,7 +6,7 @@ import type {
 } from "@ubyss/contract";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { api } from "../../lib/api";
 import { greeting, money, stepLabel } from "../../lib/format";
 import { markFor } from "../../shell/Sidebar";
@@ -17,7 +18,7 @@ import {
   StatusGlyph,
 } from "../../ui";
 import { PlusIcon } from "../../ui/icons";
-import { Mark, WorkspaceMark, type MarkName } from "../../ui/marks";
+import { Mark, type MarkName } from "../../ui/marks";
 import { plainText } from "../../ui/Prose";
 import { railLabel, railOf, StepRail } from "../../ui/rail";
 import { useDecide } from "../inbox/ApprovalActions";
@@ -146,7 +147,7 @@ function NeedsYouRow({ item }: { item: InboxItemDto }) {
         <span className="flex min-w-0 flex-wrap items-center gap-x-2 text-xs text-muted">
           {item.workspaceId ? (
             <span className="inline-flex items-center gap-1.5">
-              <WorkspaceMark color={markFor(item.workspaceId)} size={8} />
+              <WorkspaceAvatar id={item.workspaceId} size={16} />
               {item.workspaceName}
             </span>
           ) : null}
@@ -179,6 +180,28 @@ function NeedsYouRow({ item }: { item: InboxItemDto }) {
   );
 }
 
+/** A quiet last row that shows the rest of a short list in place. */
+function MoreRow({ hidden, open, onToggle, noun }: { hidden: number; open: boolean; onToggle: () => void; noun: string }) {
+  return (
+    <li className="border-t border-line-soft">
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={open}
+        className="flex w-full items-center px-4 py-2.5 text-left text-[13px] text-ink-2 transition-colors hover:bg-raised/40 hover:text-ink"
+      >
+        {open ? "Show fewer" : `Show ${hidden} more ${noun}`}
+      </button>
+    </li>
+  );
+}
+
+/** Home shows the newest few of each list; the rest are a click away, so the page has an end. */
+const HOME_NEEDS = 6;
+const HOME_RUNNING = 5;
+const HOME_WORKSPACES = 8;
+const HOME_SPEND = 5;
+
 function RunningRow({ run }: { run: RunSummaryDto }) {
   const segs = railOf(run);
   return (
@@ -193,7 +216,7 @@ function RunningRow({ run }: { run: RunSummaryDto }) {
         <span className="flex min-w-[200px] flex-1 flex-col gap-1">
           <span className="text-sm font-medium">{run.title}</span>
           <span className="flex items-center gap-2 text-xs text-muted">
-            <WorkspaceMark color={markFor(run.workspaceId)} size={8} />
+            <WorkspaceAvatar id={run.workspaceId} size={16} />
             {run.workspaceName}
             {run.currentStep ? (
               <span className="text-ink-2">{stepLabel(run.currentStep)}</span>
@@ -252,20 +275,26 @@ export function HomePage() {
     queryKey: ["workspaces"],
     queryFn: api.workspaces,
   });
-  const inbox = useQuery({ queryKey: ["inbox"], queryFn: api.inbox });
+  // Only the newest few that need you: the inbox holds the rest, counted on the server.
+  const attention = useQuery({
+    queryKey: ["inbox", "page", "attention", "home"],
+    queryFn: () => api.inboxPage({ view: "attention", limit: HOME_NEEDS }),
+  });
+  const counts = useQuery({ queryKey: ["inbox", "counts", ""], queryFn: () => api.inboxCounts() });
   const active = useQuery({ queryKey: ["active"], queryFn: api.activeTasks });
+  const [, setInboxFilter] = useKept<"all" | "needs" | "done" | "problems">("inbox:filter", "all");
+  const [, setInboxWs] = useKept("inbox:workspace", "");
+  const [allRunning, setAllRunning] = useState(false);
+  const [allWorkspaces, setAllWorkspaces] = useState(false);
 
   const wsList = workspaces.data ?? [];
-  const needsYou = (inbox.data ?? []).filter(
-    (i) =>
-      !i.resolved &&
-      (i.kind === "approval" ||
-        (!i.readAt && (i.kind === "problem" || i.kind === "budget"))),
-  );
+  const needsYou = attention.data ?? [];
+  const needsCount = counts.data?.attention ?? needsYou.length;
   const running = (active.data ?? []).filter(
     (r) => r.status === "queued" || r.status === "running",
   );
   const spent = wsList.reduce((n, w) => n + w.monthSpendUsd, 0);
+  const bySpend = [...wsList].sort((a, b) => b.monthSpendUsd - a.monthSpendUsd);
   const budget = wsList.reduce((n, w) => n + w.budgetMonthUsd, 0);
   const hasConnection = (connections.data?.length ?? 0) > 0;
   const loaded = connections.isSuccess && workspaces.isSuccess;
@@ -284,7 +313,7 @@ export function HomePage() {
         <Figure
           mark={<Mark name="approval" />}
           tone="text-warn-ink"
-          value={needsYou.length}
+          value={needsCount}
           label="Needs you now"
         />
         <Figure
@@ -333,13 +362,27 @@ export function HomePage() {
 
       <div className="flex flex-wrap items-start gap-6">
         <div className="flex min-w-0 flex-[999_1_460px] flex-col gap-3">
-          <SectionTitle count={needsYou.length}>Needs you</SectionTitle>
+          <SectionTitle count={needsCount}>Needs you</SectionTitle>
           {needsYou.length ? (
             <Card as="section" className="overflow-hidden p-0">
               <ul className="m-0 list-none p-0">
                 {needsYou.map((i) => (
                   <NeedsYouRow key={i.id} item={i} />
                 ))}
+                {needsCount > needsYou.length ? (
+                  <li className="border-t border-line-soft">
+                    <Link
+                      to="/inbox"
+                      onClick={() => {
+                        setInboxFilter("all");
+                        setInboxWs("");
+                      }}
+                      className="flex items-center px-4 py-2.5 text-[13px] text-ink-2 no-underline transition-colors hover:bg-raised/40 hover:text-ink"
+                    >
+                      See all {needsCount} in the inbox
+                    </Link>
+                  </li>
+                ) : null}
               </ul>
             </Card>
           ) : null}
@@ -355,9 +398,12 @@ export function HomePage() {
           {running.length ? (
             <Card as="section" className="overflow-hidden p-0">
               <ul className="m-0 list-none p-0">
-                {running.map((r) => (
+                {(allRunning ? running : running.slice(0, HOME_RUNNING)).map((r) => (
                   <RunningRow key={r.id} run={r} />
                 ))}
+                {running.length > HOME_RUNNING ? (
+                  <MoreRow hidden={running.length - HOME_RUNNING} open={allRunning} onToggle={() => setAllRunning((o) => !o)} noun="running" />
+                ) : null}
               </ul>
             </Card>
           ) : null}
@@ -371,7 +417,7 @@ export function HomePage() {
           {wsList.length ? (
             <Card as="section" className="overflow-hidden p-0">
               <ul className="m-0 list-none p-0">
-                {wsList.map((w) => {
+                {(allWorkspaces ? wsList : wsList.slice(0, HOME_WORKSPACES)).map((w) => {
                   const pct =
                     w.budgetMonthUsd > 0
                       ? Math.min(1, w.monthSpendUsd / w.budgetMonthUsd)
@@ -385,7 +431,7 @@ export function HomePage() {
                         to={`/workspaces/${w.id}`}
                         className="flex items-center gap-3 px-4 py-3 text-ink no-underline transition-colors hover:bg-raised/40"
                       >
-                        <WorkspaceMark color={markFor(w.id)} />
+                        <WorkspaceAvatar id={w.id} />
                         <span className="min-w-0 flex-1 truncate text-sm">
                           {w.name}
                         </span>
@@ -430,6 +476,9 @@ export function HomePage() {
                     </li>
                   );
                 })}
+                {wsList.length > HOME_WORKSPACES ? (
+                  <MoreRow hidden={wsList.length - HOME_WORKSPACES} open={allWorkspaces} onToggle={() => setAllWorkspaces((o) => !o)} noun="workspaces" />
+                ) : null}
               </ul>
             </Card>
           ) : null}
@@ -470,19 +519,28 @@ export function HomePage() {
                   ))}
               </div>
               <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
-                {[...wsList]
-                  .sort((a, b) => b.monthSpendUsd - a.monthSpendUsd)
-                  .map((w) => (
-                    <li key={w.id} className="flex items-center gap-2 text-xs">
-                      <WorkspaceMark color={markFor(w.id)} size={8} />
-                      <span className="flex-1 truncate text-ink-2">
-                        {w.name}
-                      </span>
-                      <span className="font-mono text-muted">
-                        {money(w.monthSpendUsd)}
-                      </span>
-                    </li>
-                  ))}
+                {bySpend.slice(0, HOME_SPEND).map((w) => (
+                  <li key={w.id} className="flex items-center gap-2 text-xs">
+                    <WorkspaceAvatar id={w.id} />
+                    <span className="flex-1 truncate text-ink-2">
+                      {w.name}
+                    </span>
+                    <span className="font-mono text-muted">
+                      {money(w.monthSpendUsd)}
+                    </span>
+                  </li>
+                ))}
+                {bySpend.length > HOME_SPEND ? (
+                  <li className="flex items-center gap-2 text-xs">
+                    <span className="w-5 shrink-0" aria-hidden />
+                    <span className="flex-1 truncate text-muted">
+                      {bySpend.length - HOME_SPEND} other workspaces
+                    </span>
+                    <span className="font-mono text-muted">
+                      {money(bySpend.slice(HOME_SPEND).reduce((n, w) => n + w.monthSpendUsd, 0))}
+                    </span>
+                  </li>
+                ) : null}
               </ul>
             </Card>
           ) : null}

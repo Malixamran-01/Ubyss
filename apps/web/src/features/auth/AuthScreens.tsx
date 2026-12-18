@@ -1,5 +1,5 @@
 import type { AuthStateDto, MfaChallengeDto } from "@ubyss/contract";
-import { BrandMark } from "../../ui/brand";
+import { Brand } from "../../ui/brand";
 import { browserSupportsWebAuthn, startAuthentication, type PublicKeyCredentialRequestOptionsJSON } from "@simplewebauthn/browser";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
@@ -11,10 +11,7 @@ function AuthCard({ title, subtitle, children }: { title: string; subtitle?: Rea
   return (
     <main className="flex min-h-screen items-center justify-center bg-bg px-4 py-10">
       <div className="flex w-full max-w-[420px] flex-col gap-6">
-        <div className="flex items-center justify-center gap-2.5">
-          <BrandMark height={22} />
-          <span className="text-lg font-medium">Ubyss</span>
-        </div>
+        <Brand height={36} className="justify-center" />
         <section className="flex flex-col gap-5 rounded-2xl border border-line bg-surface p-7">
           <header className="flex flex-col gap-1.5">
             <h1 className="m-0 text-[22px] font-medium tracking-[-0.01em]">{title}</h1>

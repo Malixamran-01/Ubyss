@@ -23,7 +23,7 @@ import { api } from "../../../../lib/api";
 import { useWorkspaceCan } from "../../../../lib/auth";
 import { ClockIcon } from "../../../../ui/icons";
 import { useWriteToolChecks } from "./writeTools";
-import { Button, cx, ErrorNote, Field, Fold, Input, Segmented, Select, Textarea, Tile } from "../../../../ui";
+import { Button, cx, ErrorNote, Field, Fold, Input, Segmented, Select, StatusGlyph, Textarea, Tile } from "../../../../ui";
 import { NodePicker, type NodeValue } from "../../../connections/NodePicker";
 import { CONNECTOR_LOOK, KIND_LOOK, loopLabel, needFrom, newLoop, resultKey, titleOf, type Draft } from "./graph";
 import { BranchFields, ClassifyFields, MergeFields, StopFields, TextFields } from "./Logic";
@@ -394,7 +394,7 @@ export function StepPanel({
       {step.kind === "role" ? <RoleFields draft={draft} step={step} ws={ws} onChange={onChange} /> : null}
       {step.kind === "tool" ? <ToolFields draft={draft} step={step} ws={ws} onChange={onChange} /> : null}
       {step.kind === "lookup" ? <LookupFields draft={draft} step={step} ws={ws} onChange={onChange} /> : null}
-      {step.kind === "approval" ? <ApprovalFields draft={draft} step={step} before={before} onChange={onChange} /> : null}
+      {step.kind === "approval" ? <ApprovalFields draft={draft} step={step} ws={ws} before={before} onChange={onChange} /> : null}
       {step.kind === "workspace" ? <WorkspaceFields draft={draft} step={step} ws={ws} targets={targets} onChange={onChange} /> : null}
       {step.kind === "agent" ? <AgentFields draft={draft} step={step} ws={ws} onChange={onChange} /> : null}
       {step.kind === "automation" ? <AutomationFields draft={draft} step={step} ws={ws} onChange={onChange} /> : null}
@@ -589,15 +589,57 @@ function RoleFields({ draft, step, ws, onChange }: { draft: Draft; step: RoleSte
       {media ? (
         <MediaShape step={step} onChange={onChange} />
       ) : (
-        <Field label="Most output tokens" htmlFor={tokId}>
-          <Input
-            id={tokId}
-            inputMode="numeric"
-            className="!w-32"
-            value={String(step.maxTokens)}
-            onChange={(e) => onChange({ ...step, maxTokens: Number(e.target.value.replace(/\D/g, "")) || 16 })}
-          />
-        </Field>
+        <>
+          <Field label="Maximum output tokens" htmlFor={tokId}>
+              <Input className="font-mono tabular-nums"
+                id={tokId}
+                inputMode="numeric"
+                value={String(step.maxTokens)}
+                onChange={(e) => onChange({ ...step, maxTokens: Number(e.target.value.replace(/\D/g, "")) || 16 })}
+              />
+            </Field>
+          {ws.plannerEnabled && <Fold title="Task budget" summary="Beta">
+          <Field label="Target length in words" htmlFor={tokId + "-words"} help="Optional. Enter 5 to 50,000 words.">
+            <Input id={tokId + "-words"} inputMode="numeric" placeholder="No target" className="font-mono tabular-nums"
+              key={step.key + "-" + (step.targetWords ?? "")} defaultValue={step.targetWords ?? ""}
+              onBlur={e => {
+                const raw = e.currentTarget.value.trim();
+                const { targetWords, ...rest } = step;
+                if (!raw) {
+                  if (targetWords) onChange(rest);
+                  return;
+                }
+                const n = Math.min(50000, Math.max(5, Math.round(Number(raw))));
+                if (!Number.isFinite(n)) { e.currentTarget.value = String(targetWords ?? ""); return; }
+                e.currentTarget.value = String(n);
+                if (n !== targetWords) onChange({ ...rest, targetWords: n });
+              }} />
+          </Field>
+          <Field label="Quality review" htmlFor={tokId + "-judge"}
+            help="Auto sends the prompt and answer to another model on this connection. Reviews are skipped above 5% of the step cost or $0.001.">
+            <Select id={tokId + "-judge"} value={step.qualityJudge ?? ""}
+              onChange={e => {
+                const { qualityJudge: _, ...rest } = step;
+                onChange(e.target.value ? { ...rest, qualityJudge: e.target.value } : rest);
+              }}>
+              <option value="">Off</option>
+              <option value="auto">Auto · lowest cost</option>
+              {step.qualityJudge && step.qualityJudge !== "auto" && <option value={step.qualityJudge}>{step.qualityJudge} (pinned)</option>}
+            </Select>
+          </Field>
+          <label className="flex items-center gap-2 text-[13px]">
+            <input
+              type="checkbox"
+              checked={!!step.keepModel}
+              onChange={(e) => {
+                const { keepModel: _k, ...rest } = step;
+                onChange(e.target.checked ? { ...rest, keepModel: true } : rest);
+              }}
+            />
+            Keep the default model and effort
+          </label>
+          </Fold>}
+        </>
       )}
     </>
   );
@@ -699,8 +741,8 @@ function WriteToolNote({ draft, stepKey, connectionId, ws }: { draft: Draft; ste
   if (!check || !connectionId) return null;
   if (check.effect === "deny") {
     return (
-      <div role="alert" className="flex flex-col gap-1 rounded-[10px] border border-bad/30 bg-bad-soft p-3 text-[13px]">
-        <span className="text-bad">
+      <div role="alert" className="flex flex-col gap-1 rounded-[10px] border border-line bg-raised p-3 text-[13px]">
+        <span className="text-ink"><span className="mr-1.5 inline-flex align-[-2px] text-bad"><StatusGlyph glyph="fail" size={14} /></span>
           A rule never lets tasks use {check.tool} on {check.connectionName}, so this step fails every time
         </span>
         <span className="text-xs text-ink-2">Change it in Settings, under What this workspace may use, or pick another tool</span>
@@ -749,8 +791,8 @@ function ToolFields({ draft, step, ws, onChange }: { draft: Draft; step: Extract
       <section className="flex flex-col gap-2" aria-label="Tool arguments">
         <span className="text-[13px] font-medium">Arguments</span>
         {fit && fit.missing.length ? (
-          <div role="alert" className="flex flex-col gap-2 rounded-[10px] border border-bad/30 bg-bad-soft p-3 text-[13px]">
-            <span className="text-bad">{missingInputsText(tool!.name, fit.missing)} The step fails until it does.</span>
+          <div role="alert" className="flex flex-col gap-2 rounded-[10px] border border-line bg-raised p-3 text-[13px]">
+            <span className="text-ink"><span className="mr-1.5 inline-flex align-[-2px] text-bad"><StatusGlyph glyph="fail" size={14} /></span>{missingInputsText(tool!.name, fit.missing)} The step fails until it does.</span>
             <div className="flex flex-wrap gap-2">
               {fit.missing.map((f) => (
                 <Button key={f.key} size="sm" onClick={() => setArgs([...args.filter(([k]) => k !== f.key), [f.key, ""]])}>
@@ -920,14 +962,66 @@ function AutomationFields({ draft, step, ws, onChange }: { draft: Draft; step: E
   );
 }
 
-function ApprovalFields({ draft, step, before, onChange }: { draft: Draft; step: Extract<Step, { kind: "approval" }>; before: string[]; onChange: (s: Step) => void }) {
+function ApprovalFields({
+  draft,
+  step,
+  ws,
+  before,
+  onChange,
+}: {
+  draft: Draft;
+  step: Extract<Step, { kind: "approval" }>;
+  ws: WorkspaceDetailDto;
+  before: string[];
+  onChange: (s: Step) => void;
+}) {
   const titleId = useId();
+  const decider = step.decider;
+  const firstModel = ws.roles.find((r) => r.port === "model@1")?.key ?? "";
   return (
     <>
       <Field label="Title" htmlFor={titleId}>
         <Input id={titleId} value={step.title} onChange={(e) => onChange({ ...step, title: e.target.value })} />
       </Field>
       <TemplateField label="Show the approver" value={step.show} onChange={(show) => onChange({ ...step, show })} refs={refsFor(draft, step.key)} />
+      <span className="-mb-2 text-[13px] font-medium">Who decides</span>
+      <Segmented
+        label="Who decides"
+        value={decider ? "model" : "person"}
+        onChange={(v) => {
+          const { decider: _d, ...rest } = step;
+          onChange(v === "model" ? { ...rest, decider: { role: firstModel, criteria: "", whenUnsure: "ask" } } : rest);
+        }}
+        options={[
+          { value: "person", label: "A person" },
+          { value: "model", label: "A model" },
+        ]}
+      />
+      {decider ? (
+        <>
+          <RolePicker ws={ws} port="model@1" value={decider.role} onChange={(role) => onChange({ ...step, decider: { ...decider, role } })} />
+          <TemplateField
+            label="Approve when"
+            value={decider.criteria}
+            onChange={(criteria) => onChange({ ...step, decider: { ...decider, criteria } })}
+            refs={refsFor(draft, step.key)}
+          />
+          <p className="m-0 -mt-2 text-xs text-muted">
+            The model reads what the approval shows and these conditions, then approves, rejects{step.revises.length ? " or asks for changes" : ""} with its reason. Any model works,
+            local or hosted.
+          </p>
+          <span className="-mb-2 text-[13px] font-medium">When it is unsure</span>
+          <Segmented
+            label="When it is unsure"
+            value={decider.whenUnsure}
+            onChange={(whenUnsure) => onChange({ ...step, decider: { ...decider, whenUnsure } })}
+            options={[
+              { value: "ask", label: "Ask a person" },
+              { value: "reject", label: "Reject" },
+            ]}
+          />
+        </>
+      ) : null}
       <fieldset className="m-0 flex flex-col gap-1.5 border-0 p-0">
         <legend className="mb-1 p-0 text-[13px] font-medium">If they ask for changes, re-run</legend>
         {before.length === 0 ? <p className="m-0 text-xs text-muted">No earlier steps. Connect one first.</p> : null}

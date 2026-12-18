@@ -237,6 +237,43 @@ describe("workspace steps", () => {
     expect(run.output).toContain("[mock-small]");
   });
 
+  it("does not count time a sub-task waits on a person against the step's time limit, and says so when it runs out", async () => {
+    h = await harness();
+    const caller = await blank(h, "Caller");
+    await h.ubyss.workspaces.saveTaskType(
+      h.actor,
+      caller.id,
+      "custom",
+      tt("custom", [{ kind: "workspace", key: "brief", workspace: h.workspaceId, taskType: "research-brief", inputs: { topic: "{{input.request}}" }, optional: false, timeoutMs: 60_000 }]),
+    );
+    const types = (await h.ubyss.workspaces.get(h.actor, caller.id)).taskTypes;
+    const started = await h.ubyss.orchestrator.start(h.actor, { workspaceId: caller.id, taskTypeId: types[0]!.id, brief: { request: "Solar" } });
+    await h.settle();
+    const wake = () => h.ubyss.db.tx((q) => h.ubyss.engine.wake(q, started.id));
+
+    // The sub-task's approval has been open for an hour, far past the step's one-minute limit: the parent still waits.
+    await h.ubyss.db.query(`update run_steps set started_at = now() - interval '1 hour' where step_key = 'brief'`);
+    await h.ubyss.db.query(`update approvals set requested_at = now() - interval '59 minutes 30 seconds'`);
+    await wake();
+    await h.settle();
+    expect((await h.ubyss.orchestrator.get(h.actor, started.id)).status).toBe("waiting");
+
+    // Answered: the hour of waiting is not counted, so the step is still in time.
+    const item = (await h.ubyss.orchestrator.inbox(h.actor, { kind: "approval" }))[0]!;
+    await h.ubyss.db.query(`update approvals set decided_at = now() where id = $1`, [item.approvalId]);
+    await wake();
+    await h.settle();
+    expect((await h.ubyss.orchestrator.get(h.actor, started.id)).status).not.toBe("failed");
+
+    // Work alone past the limit fails it, and the message names the waiting that did not count.
+    await h.ubyss.db.query(`update run_steps set started_at = now() - interval '2 hours' where step_key = 'brief'`);
+    await wake();
+    await h.settle();
+    const run = await h.ubyss.orchestrator.get(h.actor, started.id);
+    expect(run.status).toBe("failed");
+    expect(run.error).toMatch(/took longer than 60 s of work\. It also waited 60 min on people, which does not count/);
+  });
+
   it("cancels the whole tree when the task is cancelled, and fails the parent when a sub-task is cancelled", async () => {
     h = await harness();
     const caller = await blank(h, "Caller");

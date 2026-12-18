@@ -1,12 +1,12 @@
+import { WorkspaceAvatar } from "../../ui/WorkspaceAvatar";
 import type { InboxItemDto } from "@ubyss/contract";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState, type ReactNode } from "react";
-import { api } from "../../lib/api";
+import { api, cursorOf, INBOX_PAGE } from "../../lib/api";
 import { useCan } from "../../lib/auth";
-import { ago } from "../../lib/format";
-import { markFor } from "../../shell/Sidebar";
-import { Button, cx, Empty, PageHeader, Select } from "../../ui";
+import { ago, byDay } from "../../lib/format";
+import { Button, cx, Empty, Loader, PageHeader, Select } from "../../ui";
 import {
   ApproveIcon,
   BudgetIcon,
@@ -24,8 +24,6 @@ type Filter = "all" | "needs" | "done" | "problems";
 
 const isNeeds = (i: InboxItemDto) =>
   (i.kind === "approval" || i.kind === "question") && !i.resolved;
-const isProblem = (i: InboxItemDto) =>
-  i.kind === "problem" || i.kind === "budget";
 
 /** Each kind of item has one mark, in the colour of what it asks: waiting, done or wrong. */
 const KIND: Record<string, { icon: ReactNode; tone: string; word: string }> = {
@@ -150,11 +148,7 @@ function Row({ item, first }: { item: InboxItemDto; first: boolean }) {
           <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted">
             {item.workspaceId ? (
               <span className="inline-flex items-center gap-1.5">
-                <span
-                  className="h-2 w-2 rounded-[2px]"
-                  style={{ background: markFor(item.workspaceId) }}
-                  aria-hidden
-                />
+                <WorkspaceAvatar id={item.workspaceId} size={16} />
                 {item.workspaceName}
               </span>
             ) : null}
@@ -234,119 +228,153 @@ function Row({ item, first }: { item: InboxItemDto; first: boolean }) {
   );
 }
 
+const VIEW = { all: undefined, needs: "needs", done: "done", problems: "problems" } as const;
+
+/**
+ * The inbox is read a page at a time (newest first) and split by day, so it never turns into one
+ * endless list: the header and tabs stay pinned, and "Show older" is the only way further back.
+ */
 export function InboxPage() {
   const qc = useQueryClient();
-  const inbox = useQuery({ queryKey: ["inbox"], queryFn: api.inbox });
   const workspaces = useQuery({
     queryKey: ["workspaces"],
     queryFn: api.workspaces,
   });
   const [filter, setFilter] = useKept<Filter>("inbox:filter", "all");
   const [ws, setWs] = useKept("inbox:workspace", "");
-  const all = (inbox.data ?? []).filter((i) => !ws || i.workspaceId === ws);
-  const counts = {
-    all: all.length,
-    needs: all.filter(isNeeds).length,
-    done: all.filter((i) => i.kind === "result").length,
-    problems: all.filter(isProblem).length,
-  };
-  const items = all.filter(
-    (i) =>
-      filter === "all" ||
-      (filter === "needs"
-        ? isNeeds(i)
-        : filter === "done"
-          ? i.kind === "result"
-          : isProblem(i)),
-  );
-  const unread = all.filter(
-    (i) =>
-      !i.readAt &&
-      !i.resolved &&
-      i.kind !== "approval" &&
-      i.kind !== "question",
+  const counts = useQuery({
+    queryKey: ["inbox", "counts", ws],
+    queryFn: () => api.inboxCounts(ws || undefined),
+  });
+  const pages = useInfiniteQuery({
+    queryKey: ["inbox", "page", filter, ws],
+    queryFn: ({ pageParam }) =>
+      api.inboxPage({
+        ...(VIEW[filter] ? { view: VIEW[filter] } : {}),
+        ...(ws ? { workspaceId: ws } : {}),
+        ...(pageParam ? { before: pageParam } : {}),
+      }),
+    initialPageParam: "",
+    getNextPageParam: (last) =>
+      last.length < INBOX_PAGE ? undefined : cursorOf(last[last.length - 1]!),
+  });
+  // A page read again after new items arrived can repeat one from the next page: show it once.
+  const seen = new Set<string>();
+  const items = (pages.data?.pages.flat() ?? []).filter(
+    (i) => !seen.has(i.id) && !!seen.add(i.id),
   );
   const markAll = useMutation({
-    mutationFn: () => Promise.all(unread.map((i) => api.markRead(i.id))),
+    mutationFn: () => api.markAllRead(ws || undefined),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ["inbox"] }),
   });
+  const n = counts.data;
 
-  const tabs: { key: Filter; label: string; icon: ReactNode }[] = [
-    { key: "all", label: "All", icon: <InboxIcon size={16} /> },
-    { key: "needs", label: "Needs you", icon: <ApproveIcon /> },
-    { key: "done", label: "Done", icon: <ResultIcon /> },
-    { key: "problems", label: "Problems", icon: <ProblemIcon /> },
+  const tabs: { key: Filter; label: string; icon: ReactNode; count?: number }[] = [
+    { key: "all", label: "All", icon: <InboxIcon />, count: n?.all },
+    { key: "needs", label: "Needs you", icon: <ApproveIcon />, count: n?.needs },
+    { key: "done", label: "Done", icon: <ResultIcon />, count: n?.done },
+    { key: "problems", label: "Problems", icon: <ProblemIcon />, count: n?.problems },
   ];
 
   return (
-    <main className="mx-auto flex w-full max-w-[1040px] flex-col gap-4 px-4 py-5 md:px-9 md:py-7">
-      <PageHeader
-        title="Inbox"
-        actions={
-          <>
-            <label htmlFor="inbox-ws" className="sr-only">
-              Workspace
-            </label>
-            <Select
-              id="inbox-ws"
-              value={ws}
-              onChange={(e) => setWs(e.target.value)}
-            >
-              <option value="">All workspaces</option>
-              {workspaces.data?.map((w) => (
-                <option key={w.id} value={w.id}>
-                  {w.name}
-                </option>
-              ))}
-            </Select>
-            <Button
-              disabled={unread.length === 0 || markAll.isPending}
-              onClick={() => markAll.mutate()}
-            >
-              Mark all read
-            </Button>
-          </>
-        }
-      />
-      <nav aria-label="Filter" className="flex gap-6 border-b border-line">
-        {tabs.map((t) => (
-          <button
-            key={t.key}
-            type="button"
-            aria-current={filter === t.key ? "page" : undefined}
-            onClick={() => setFilter(t.key)}
-            className={cx(
-              "group -mb-px flex items-center gap-2 border-b-2 px-0.5 py-2.5 text-sm transition-colors",
-              filter === t.key
-                ? "border-chart text-ink"
-                : "border-transparent text-ink-2 hover:text-ink",
-            )}
-          >
-            <span
-              className={
+    <main className="mx-auto flex w-full max-w-[1040px] flex-col gap-6 px-4 pb-8 md:px-9">
+      {/* Pinned: the title, filters and tabs stay in reach however far down the list goes. */}
+      <div className="sticky top-14 z-10 -mx-4 flex flex-col gap-4 bg-bg px-4 pt-5 md:top-0 md:-mx-9 md:px-9 md:pt-7">
+        <PageHeader
+          title="Inbox"
+          actions={
+            <>
+              <label htmlFor="inbox-ws" className="sr-only">
+                Workspace
+              </label>
+              <Select
+                id="inbox-ws"
+                value={ws}
+                onChange={(e) => setWs(e.target.value)}
+              >
+                <option value="">All workspaces</option>
+                {workspaces.data?.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.name}
+                  </option>
+                ))}
+              </Select>
+              <Button
+                disabled={!n?.unread || markAll.isPending}
+                onClick={() => markAll.mutate()}
+                title={n?.unread ? `Marks ${n.unread} unread notes read. Approvals and questions stay until answered` : undefined}
+              >
+                Mark all read
+              </Button>
+            </>
+          }
+        />
+        <nav aria-label="Filter" className="no-scrollbar flex gap-3 overflow-x-auto border-b border-line sm:gap-6">
+          {tabs.map((t) => (
+            <button
+              key={t.key}
+              type="button"
+              aria-current={filter === t.key ? "page" : undefined}
+              onClick={() => setFilter(t.key)}
+              className={cx(
+                "group flex shrink-0 items-center gap-1 border-b-2 px-0.5 py-2.5 text-sm whitespace-nowrap transition-colors sm:gap-2",
                 filter === t.key
-                  ? "text-accent-ink"
-                  : "text-muted group-hover:text-ink-2"
-              }
+                  ? "border-chart text-ink"
+                  : "border-transparent text-ink-2 hover:text-ink",
+              )}
             >
-              {t.icon}
-            </span>
-            {t.label}
-            <span className="font-mono text-xs text-muted">
-              {counts[t.key]}
-            </span>
-          </button>
-        ))}
-      </nav>
-      {items.length > 0 ? (
-        <div
-          role="list"
-          className="overflow-hidden rounded-[14px] border border-line bg-surface"
-        >
-          {items.map((i, n) => (
-            <Row key={i.id} item={i} first={n === 0} />
+              <span
+                className={
+                  filter === t.key
+                    ? "text-accent-ink"
+                    : "text-muted group-hover:text-ink-2"
+                }
+              >
+                {t.icon}
+              </span>
+              {t.label}
+              <span className="font-mono text-xs text-muted">
+                {t.count ?? ""}
+              </span>
+            </button>
           ))}
+        </nav>
+      </div>
+      {pages.isPending ? (
+        <div className="grid place-items-center py-10 text-muted">
+          <Loader />
         </div>
+      ) : items.length > 0 ? (
+        <>
+          {byDay(items, (i) => i.createdAt).map(({ bucket, items: rows }) => (
+            <section key={bucket.key} aria-labelledby={`inbox-day-${bucket.key}`} className="flex flex-col gap-2">
+              <h2 id={`inbox-day-${bucket.key}`} className="m-0 px-1 text-sm font-medium text-ink-2">
+                {bucket.label}
+              </h2>
+              <div
+                role="list"
+                className="overflow-hidden rounded-[14px] border border-line bg-surface"
+              >
+                {rows.map((i, k) => (
+                  <Row key={i.id} item={i} first={k === 0} />
+                ))}
+              </div>
+            </section>
+          ))}
+          <div className="flex justify-center">
+            {pages.hasNextPage ? (
+              <Button
+                disabled={pages.isFetchingNextPage}
+                onClick={() => void pages.fetchNextPage()}
+              >
+                {pages.isFetchingNextPage ? <Loader size={12} /> : null}
+                Show older
+              </Button>
+            ) : (
+              <p className="m-0 text-[13px] text-muted">Nothing older</p>
+            )}
+          </div>
+        </>
       ) : (
         <Empty title="Nothing here">
           Approvals, results and problems show up here as soon as they happen.

@@ -5,6 +5,7 @@ import {
   taskTypeTemplateSchema,
   upstreamOf,
   type CallTargetDto,
+  type Decider,
   type Effort,
   type InputField,
   type RoleInput,
@@ -26,12 +27,16 @@ import { referencedSteps } from "./render";
 import { blankWorkspace, composeWorkspace, type BuilderAnswers } from "./builder";
 import { builtInTemplates, findTemplate } from "./templates";
 
+import { prepareAvatar, writeAvatar } from "./workspace-avatar";
+
 interface WorkspaceRow {
+  avatar: string | null;
   id: string;
   org_id: string;
   name: string;
   description: string;
   template_key: string | null;
+  planner_enabled: boolean;
   budget_task_usd: string | number;
   budget_month_usd: string | number;
   version: number;
@@ -123,7 +128,36 @@ export class Workspaces {
       ...toWorkspaceDto(ws, num(spend?.total)),
       roles: roles.map((r) => toRoleDto(r, num(r.spend), num(r.runs), num(r.failures))),
       taskTypes: taskTypes.map(toTaskTypeDto),
+      permissionDecider: (ws as { permission_decider?: Decider | null }).permission_decider ?? null,
     };
+  }
+
+  /**
+   * Who answers "Ask first" rules in this workspace: people (null), or a model role that checks what
+   * it is asked against the criteria and hands anything it is unsure about to people.
+   */
+  async setPermissionDecider(actor: Actor, workspaceId: string, decider: Decider | null): Promise<WorkspaceDetailDto> {
+    await this.db.tx(async (q) => {
+      await this.row(q, actor, workspaceId);
+      if (decider) {
+        const problems = await this.checkDecider(q, workspaceId, decider, "Ask first answers");
+        if (problems.length) throw invalid(problems);
+      }
+      await q.query(`update workspaces set permission_decider = $2::jsonb, version = version + 1 where id = $1`, [workspaceId, decider ? json(decider) : null]);
+      const [ws] = await q.query<{ version: number }>(`select version from workspaces where id = $1`, [workspaceId]);
+      await this.snapshot(q, actor, workspaceId, ws!.version);
+      await audit(q, actor, "workspace.permission_decider", workspaceId, { role: decider?.role ?? null });
+    });
+    return this.get(actor, workspaceId);
+  }
+
+  /** A decider calls a model role of this workspace, with something to check. */
+  private async checkDecider(q: Queryable, workspaceId: string, decider: Decider, name: string): Promise<string[]> {
+    const [role] = await q.query<{ name: string; port: string }>(`select name, port from roles where workspace_id = $1 and key = $2`, [workspaceId, decider.role]);
+    if (!role) return [`${name} uses role "${decider.role}", which this workspace does not have.`];
+    if (role.port !== "model@1") return [`${name} must be decided by a model role, but ${role.name} is filled by ${PORT_WORDS[role.port as keyof typeof PORT_WORDS] ?? role.port}.`];
+    if (!decider.criteria.trim()) return [`${name} needs criteria: say what must hold to approve.`];
+    return [];
   }
 
   async row(q: Queryable, actor: Actor, id: string): Promise<WorkspaceRow & RunCounts> {
@@ -144,6 +178,7 @@ export class Workspaces {
   async create(
     actor: Actor,
     input: {
+      avatar?: string;
       templateKey?: string;
       answers?: BuilderAnswers;
       blank?: boolean;
@@ -182,7 +217,7 @@ export class Workspaces {
   private async createFromTemplateObject(
     actor: Actor,
     template: WorkspaceTemplate,
-    input: { name?: string; defaultNode?: RoleAssignment; private?: boolean },
+    input: { avatar?: string; name?: string; defaultNode?: RoleAssignment; private?: boolean },
   ): Promise<WorkspaceDetailDto> {
     // Every step's role must exist, so a package cannot smuggle in a workflow nobody can fill.
     const roleKeys = new Set(template.roles.map((r) => r.key));
@@ -209,6 +244,7 @@ export class Workspaces {
     if (problems.length) throw invalid(problems);
     if (input.defaultNode?.connectionId) await this.assertConnection(this.db, actor, input.defaultNode.connectionId);
     const id = newId();
+    const avatar = input.avatar === undefined ? null : await prepareAvatar(input.avatar);
     await this.db.tx(async (q) => {
       await q.query(
         `insert into workspaces (id, org_id, name, description, template_key, budget_task_usd, budget_month_usd, created_by, private)
@@ -225,6 +261,7 @@ export class Workspaces {
           input.private ?? false,
         ],
       );
+      if (avatar) await writeAvatar(q, id, avatar);
       for (const role of template.roles) {
         // The default node is a model, so it only fills roles on the Model port.
         const node = role.port === "model@1" ? input.defaultNode : undefined;
@@ -276,7 +313,7 @@ export class Workspaces {
     return this.get(actor, workspaceId);
   }
 
-  async updateBudget(actor: Actor, workspaceId: string, budget: { taskUsd?: number; monthUsd?: number }): Promise<WorkspaceDetailDto> {
+  async updateBudget(actor: Actor, workspaceId: string, budget: { taskUsd?: number; monthUsd?: number; plannerEnabled?: boolean }): Promise<WorkspaceDetailDto> {
     const errors: string[] = [];
     if (budget.taskUsd !== undefined && !(budget.taskUsd > 0)) errors.push("The per-task budget must be above zero.");
     if (budget.monthUsd !== undefined && !(budget.monthUsd > 0)) errors.push("The monthly budget must be above zero.");
@@ -285,8 +322,9 @@ export class Workspaces {
       await this.row(q, actor, workspaceId);
       await q.query(
         `update workspaces set budget_task_usd = coalesce($2, budget_task_usd), budget_month_usd = coalesce($3, budget_month_usd),
+                planner_enabled = coalesce($4, planner_enabled),
                 version = version + 1 where id = $1`,
-        [workspaceId, budget.taskUsd ?? null, budget.monthUsd ?? null],
+        [workspaceId, budget.taskUsd ?? null, budget.monthUsd ?? null, budget.plannerEnabled ?? null],
       );
       const [ws] = await q.query<{ version: number }>(`select version from workspaces where id = $1`, [workspaceId]);
       await this.snapshot(q, actor, workspaceId, ws!.version);
@@ -295,12 +333,28 @@ export class Workspaces {
   }
 
   /** Rename a workspace or change its one-line description. */
-  async rename(actor: Actor, workspaceId: string, input: { name?: string; description?: string }): Promise<WorkspaceDetailDto> {
+  async avatarImage(actor: Actor, id: string, revision: string) {
+    const [row] = await this.db.query<{ image: Uint8Array }>(
+      `select i.image from workspace_images i join workspaces w on w.id = i.workspace_id
+       where w.id = $1 and w.org_id = $2 and w.avatar = $3 and w.archived_at is null and (not w.private or w.created_by = $4)`,
+      [id, actor.orgId, revision, actor.userId],
+    );
+    if (!row) throw notFound("Workspace image");
+    return Buffer.from(row.image);
+  }
+
+  async rename(actor: Actor, workspaceId: string, input: { avatar?: string; name?: string; description?: string }): Promise<WorkspaceDetailDto> {
+    const avatar = input.avatar === undefined ? null : await prepareAvatar(input.avatar);
     const name = input.name?.trim();
     if (input.name !== undefined && !name) throw invalid(["A workspace needs a name."]);
     if (name && name.length > 80) throw invalid(["Keep the name under 80 characters."]);
     await this.db.tx(async (q) => {
       await this.row(q, actor, workspaceId);
+      if (avatar) {
+        await writeAvatar(q, workspaceId, avatar);
+        await audit(q, actor, "workspace.avatar_changed", workspaceId, {});
+        if (name === undefined && input.description === undefined) return;
+      }
       await q.query(`update workspaces set name = coalesce($2, name), description = coalesce($3, description), version = version + 1 where id = $1`, [
         workspaceId,
         name ?? null,
@@ -309,7 +363,7 @@ export class Workspaces {
       const [ws] = await q.query<{ version: number }>(`select version from workspaces where id = $1`, [workspaceId]);
       await this.snapshot(q, actor, workspaceId, ws!.version);
     });
-    await audit(this.db, actor, "workspace.renamed", workspaceId, { name: name ?? null });
+    if (name !== undefined || input.description !== undefined) await audit(this.db, actor, "workspace.renamed", workspaceId, { name: name ?? null });
     return this.get(actor, workspaceId);
   }
 
@@ -538,6 +592,7 @@ export class Workspaces {
       }
       if (step.kind === "approval") {
         for (const r of step.revises) if (!before.has(r)) problems.push(`${name} sends changes back to "${r}", which does not run before it.`);
+        if (step.decider) problems.push(...(await this.checkDecider(q, workspaceId, step.decider, name)));
       }
       if (step.kind !== "workspace") continue;
 
@@ -649,6 +704,7 @@ export function toTemplateDto(t: WorkspaceTemplate): TemplateDto {
 
 function toWorkspaceDto(row: WorkspaceRow & RunCounts, monthSpend: number): WorkspaceDto {
   return {
+    avatar: row.avatar,
     private: !!row.private,
     waitingTasks: num(row.waiting_tasks),
     runningTasks: num(row.running_tasks),
@@ -656,6 +712,7 @@ function toWorkspaceDto(row: WorkspaceRow & RunCounts, monthSpend: number): Work
     name: row.name,
     description: row.description,
     templateKey: row.template_key,
+    plannerEnabled: row.planner_enabled,
     budgetTaskUsd: num(row.budget_task_usd),
     budgetMonthUsd: num(row.budget_month_usd),
     monthSpendUsd: monthSpend,
@@ -712,7 +769,7 @@ function templatesOf(s: Step): string[] {
     case "role":
       return [s.prompt];
     case "approval":
-      return [s.show];
+      return [s.show, ...(s.decider ? [s.decider.criteria] : [])];
     case "tool":
       return Object.values(s.args);
     case "lookup":

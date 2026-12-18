@@ -1,4 +1,4 @@
-import type { UbyssEvent, InboxItemDto, RunDetailDto, RunSummaryDto, ServerMessage } from "@ubyss/contract";
+import { REALTIME_TOPICS_PER_MESSAGE, type UbyssEvent, type InboxItemDto, type RunDetailDto, type RunSummaryDto, type ServerMessage } from "@ubyss/contract";
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
 import { useEffect, useSyncExternalStore } from "react";
 import { showDesktop } from "./notify";
@@ -8,6 +8,9 @@ import { showDesktop } from "./notify";
  * query cache directly, so a step finishing updates the task list, the task
  * panel, Home and the inbox at once.
  */
+/** Rows a live list may hold beyond what it was loaded with. */
+const LIST_PAGE = 100;
+
 class Realtime {
   private ws: WebSocket | null = null;
   private readonly counts = new Map<string, number>();
@@ -56,8 +59,7 @@ class Realtime {
     ws.onopen = () => {
       this.retry = 0;
       this.setConnected(true);
-      const topics = [...this.counts.keys()];
-      if (topics.length) ws.send(JSON.stringify({ type: "subscribe", topics, lastSeq: this.lastSeq }));
+      this.send(ws, [...this.counts.keys()]);
     };
     ws.onmessage = (e) => this.handle(JSON.parse(String(e.data)) as ServerMessage);
     ws.onclose = () => {
@@ -65,6 +67,13 @@ class Realtime {
       this.setConnected(false);
       if (this.running) this.reconnectTimer = setTimeout(() => this.connect(), Math.min(10_000, 500 * 2 ** this.retry++));
     };
+  }
+
+  /** Subscribe in batches the server accepts in one message. */
+  private send(ws: WebSocket, topics: string[]) {
+    for (let i = 0; i < topics.length; i += REALTIME_TOPICS_PER_MESSAGE) {
+      ws.send(JSON.stringify({ type: "subscribe", topics: topics.slice(i, i + REALTIME_TOPICS_PER_MESSAGE), lastSeq: this.lastSeq }));
+    }
   }
 
   private setConnected(value: boolean) {
@@ -84,9 +93,7 @@ class Realtime {
       this.counts.set(t, n + 1);
       return n === 0;
     });
-    if (added.length && this.ws?.readyState === WebSocket.OPEN) {
-      this.ws.send(JSON.stringify({ type: "subscribe", topics: added, lastSeq: this.lastSeq }));
-    }
+    if (added.length && this.ws?.readyState === WebSocket.OPEN) this.send(this.ws, added);
     return () => {
       const removed = topics.filter((t) => {
         const n = (this.counts.get(t) ?? 1) - 1;
@@ -106,13 +113,18 @@ class Realtime {
     return () => this.deltaListeners.delete(fn);
   };
 
-  /** Coalesce refetches that many events ask for at once. */
+  /**
+   * Coalesce refetches that many events ask for at once. The first request starts the clock and later ones
+   * join it, so a steady stream of events still refreshes every 250 ms instead of putting it off forever.
+   */
   private invalidateSoon(key: QueryKey) {
     this.pending.set(JSON.stringify(key), key);
-    clearTimeout(this.flushTimer);
+    if (this.flushTimer !== undefined) return;
     this.flushTimer = setTimeout(() => {
-      for (const k of this.pending.values()) void this.client?.invalidateQueries({ queryKey: k });
+      this.flushTimer = undefined;
+      const keys = [...this.pending.values()];
       this.pending.clear();
+      for (const k of keys) void this.client?.invalidateQueries({ queryKey: k });
     }, 250);
   }
 
@@ -127,7 +139,13 @@ class Realtime {
       void qc.invalidateQueries();
       return;
     }
-    if (msg.envelope.seq > 0) this.lastSeq = Math.max(this.lastSeq, msg.envelope.seq);
+    if (msg.type === "refused") {
+      // Topics past the socket's limit get no live updates; their views still load fresh data when opened.
+      if (msg.reason === "limit") console.warn(`Live updates are off for ${msg.topics.length} topics: the limit per connection was reached.`);
+      return;
+    }
+    // The server replays by the order it published in, so remember the last event received, not the highest seq.
+    if (msg.envelope.seq > 0) this.lastSeq = msg.envelope.seq;
     if (msg.envelope.event.type === "notification") {
       showDesktop(msg.envelope.event.item, msg.envelope.at, this.navigate);
       return;
@@ -143,7 +161,8 @@ class Realtime {
         const upsert = (old: RunSummaryDto[] | undefined) => {
           if (!old) return old;
           const i = old.findIndex((r) => r.id === run.id);
-          if (i === -1) return [run, ...old];
+          // A new task goes on top; the list keeps the length it was loaded with (at least a page), so it never grows without end.
+          if (i === -1) return [run, ...old].slice(0, Math.max(old.length, LIST_PAGE));
           const next = [...old];
           next[i] = run;
           return next;
@@ -155,6 +174,8 @@ class Realtime {
         });
         this.invalidateSoon(["workspaces"]);
         if (["succeeded", "failed", "cancelled"].includes(run.status)) {
+          // Older pages of finished tasks only change when a task settles (or is resumed from one).
+          this.invalidateSoon(["tasks", run.workspaceId, "older"]);
           this.invalidateSoon(["task", run.id]);
           this.invalidateSoon(["workspace", run.workspaceId]);
           this.invalidateSoon(["connections"]);
@@ -186,11 +207,14 @@ class Realtime {
         qc.setQueryData<InboxItemDto[]>(["inbox"], (old) => {
           if (!old) return old;
           const i = old.findIndex((x) => x.id === event.item.id);
-          if (i === -1) return [event.item, ...old];
+          if (i === -1) return [event.item, ...old].slice(0, Math.max(old.length, LIST_PAGE));
           const next = [...old];
           next[i] = event.item;
           return next;
         });
+        // The paged views and their counts are read again, batched with other events every 250 ms.
+        this.invalidateSoon(["inbox", "page"]);
+        this.invalidateSoon(["inbox", "counts"]);
         break;
       }
       case "notification":

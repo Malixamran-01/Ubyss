@@ -1,5 +1,6 @@
 import { NodeCallError, type AgentSkill, type KnowledgeSource, type ModuleDto, type ModelInfo, type ToolInfo, type WorkflowInfo } from "@ubyss/contract";
 import { currentModuleId } from "./legacy";
+import type { ConnectionHint, ModelCatalog } from "./catalog";
 import { CAUSE_HEADER, causeHeader } from "./cause";
 import type { UbyssModule, ModuleInstance, ModuleManifest } from "@ubyss/module-sdk";
 
@@ -115,14 +116,33 @@ export function egressFetch(manifest: ModuleManifest, config: Record<string, unk
   }) as typeof fetch;
 }
 
+/** What a connection offers, read from it at most once per ten minutes. */
+type ListKind = "models" | "tools" | "skills" | "workflows" | "sources";
+const LIST_MS = 10 * 60_000;
+
 /** Live module instances, one per connection, rebuilt when the connection changes. */
 export class ModuleRuntime {
   private readonly instances = new Map<string, { stamp: string; instance: ModuleInstance }>();
-  private readonly modelCache = new Map<string, { at: number; models: ModelInfo[] }>();
-  private readonly toolCache = new Map<string, { at: number; tools: ToolInfo[] }>();
-  private readonly skillCache = new Map<string, { at: number; skills: AgentSkill[] }>();
-  private readonly workflowCache = new Map<string, { at: number; workflows: WorkflowInfo[] }>();
-  private readonly sourceCache = new Map<string, { at: number; sources: KnowledgeSource[] }>();
+  /**
+   * Lists by connection and kind. A read in progress is shared, so requests at the same moment call the
+   * provider once; a read that started before the connection changed (or its lists were forgotten) is
+   * not kept, so an older answer never replaces a newer one.
+   */
+  private readonly lists = new Map<string, { at: number; value: Promise<unknown>; generation: number }>();
+  private readonly generations = new Map<string, number>();
+  private readonly hints = new Map<string, ConnectionHint>();
+  /** Fills in prices and limits a module does not state (COST-008). */
+  catalog: ModelCatalog | undefined;
+
+  /** What the catalog needs to price a connection's models: its module and settings. */
+  hint(connectionId: string, hint: ConnectionHint): void {
+    this.hints.set(connectionId, hint);
+  }
+
+  /** True when a live instance was built from exactly these settings. */
+  has(connectionId: string, stamp: string): boolean {
+    return this.instances.get(connectionId)?.stamp === stamp;
+  }
 
   get(connectionId: string, stamp: string, build: () => ModuleInstance): ModuleInstance {
     const cached = this.instances.get(connectionId);
@@ -130,66 +150,58 @@ export class ModuleRuntime {
     void cached?.instance.close?.();
     const instance = build();
     this.instances.set(connectionId, { stamp, instance });
-    this.modelCache.delete(connectionId);
-    this.toolCache.delete(connectionId);
+    this.forgetLists(connectionId);
     return instance;
   }
 
-  async models(connectionId: string, instance: ModuleInstance): Promise<ModelInfo[]> {
-    const cached = this.modelCache.get(connectionId);
-    if (cached && Date.now() - cached.at < 10 * 60_000) return cached.models;
-    const models = (await instance.ports.model?.listModels()) ?? [];
-    this.modelCache.set(connectionId, { at: Date.now(), models });
-    return models;
+  private list<T>(connectionId: string, kind: ListKind, read: () => Promise<T>): Promise<T> {
+    const key = `${connectionId}:${kind}`;
+    const generation = this.generations.get(connectionId) ?? 0;
+    const cached = this.lists.get(key);
+    if (cached && cached.generation === generation && Date.now() - cached.at < LIST_MS) return cached.value as Promise<T>;
+    const value = read();
+    const entry = { at: Date.now(), value, generation };
+    this.lists.set(key, entry);
+    // A failed read is not kept: the next request tries again.
+    value.catch(() => {
+      if (this.lists.get(key) === entry) this.lists.delete(key);
+    });
+    return value;
   }
 
-  async tools(connectionId: string, instance: ModuleInstance): Promise<ToolInfo[]> {
-    const cached = this.toolCache.get(connectionId);
-    if (cached && Date.now() - cached.at < 10 * 60_000) return cached.tools;
-    const tools = (await instance.ports.tool?.listTools()) ?? [];
-    this.toolCache.set(connectionId, { at: Date.now(), tools });
-    return tools;
+  models(connectionId: string, instance: ModuleInstance): Promise<ModelInfo[]> {
+    return this.list(connectionId, "models", async () => {
+      const listed = (await instance.ports.model?.listModels()) ?? [];
+      return this.catalog ? this.catalog.enrich(listed, this.hints.get(connectionId)) : listed;
+    });
   }
 
-  async skills(connectionId: string, instance: ModuleInstance): Promise<AgentSkill[]> {
-    const cached = this.skillCache.get(connectionId);
-    if (cached && Date.now() - cached.at < 10 * 60_000) return cached.skills;
-    const skills = (await instance.ports.agent?.listSkills()) ?? [];
-    this.skillCache.set(connectionId, { at: Date.now(), skills });
-    return skills;
+  tools(connectionId: string, instance: ModuleInstance): Promise<ToolInfo[]> {
+    return this.list(connectionId, "tools", async () => (await instance.ports.tool?.listTools()) ?? []);
   }
 
-  async workflows(connectionId: string, instance: ModuleInstance): Promise<WorkflowInfo[]> {
-    const cached = this.workflowCache.get(connectionId);
-    if (cached && Date.now() - cached.at < 10 * 60_000) return cached.workflows;
-    const workflows = (await instance.ports.workflow?.listWorkflows()) ?? [];
-    this.workflowCache.set(connectionId, { at: Date.now(), workflows });
-    return workflows;
+  skills(connectionId: string, instance: ModuleInstance): Promise<AgentSkill[]> {
+    return this.list(connectionId, "skills", async () => (await instance.ports.agent?.listSkills()) ?? []);
   }
 
-  async sources(connectionId: string, instance: ModuleInstance): Promise<KnowledgeSource[]> {
-    const cached = this.sourceCache.get(connectionId);
-    if (cached && Date.now() - cached.at < 10 * 60_000) return cached.sources;
-    const sources = (await instance.ports.knowledge?.listSources()) ?? [];
-    this.sourceCache.set(connectionId, { at: Date.now(), sources });
-    return sources;
+  workflows(connectionId: string, instance: ModuleInstance): Promise<WorkflowInfo[]> {
+    return this.list(connectionId, "workflows", async () => (await instance.ports.workflow?.listWorkflows()) ?? []);
   }
 
-  /** Lists are read again on next use. */
+  sources(connectionId: string, instance: ModuleInstance): Promise<KnowledgeSource[]> {
+    return this.list(connectionId, "sources", async () => (await instance.ports.knowledge?.listSources()) ?? []);
+  }
+
+  /** Lists are read again on next use; a read already under way is not kept. */
   forgetLists(connectionId: string): void {
-    this.sourceCache.delete(connectionId);
-    this.modelCache.delete(connectionId);
-    this.toolCache.delete(connectionId);
-    this.skillCache.delete(connectionId);
-    this.workflowCache.delete(connectionId);
+    this.generations.set(connectionId, (this.generations.get(connectionId) ?? 0) + 1);
+    for (const kind of ["models", "tools", "skills", "workflows", "sources"] as const) this.lists.delete(`${connectionId}:${kind}`);
   }
 
   evict(connectionId: string): void {
     this.forgetLists(connectionId);
-    this.toolCache.delete(connectionId);
     const cached = this.instances.get(connectionId);
     void cached?.instance.close?.();
     this.instances.delete(connectionId);
-    this.modelCache.delete(connectionId);
   }
 }

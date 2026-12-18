@@ -1299,7 +1299,7 @@ export class LocalModels {
     try {
       const res = await session.promptWithMeta(prompt, {
         maxTokens: Math.min(s.maxTokens, req.maxTokens || s.maxTokens),
-        temperature: s.temperature,
+        temperature: req.temperature ?? s.temperature,
         topK: s.topK,
         topP: s.topP,
         minP: s.minP,

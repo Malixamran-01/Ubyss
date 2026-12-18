@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { harness, type Harness } from "./test-helpers";
 import { fillBrief, nextFire } from "./triggers";
 
@@ -46,6 +46,75 @@ describe("filling a brief from what set a trigger off", () => {
 
 describe("triggers", () => {
   const schedule = { mode: "interval" as const, everyMinutes: 60 };
+
+  it("keeps all six fractional digits through enqueue failure, retry and busy skip", async () => {
+    const { db, triggers, engine } = h.ubyss;
+    const { trigger } = await triggers.create(h.actor, h.workspaceId, {
+      name: "Precision", kind: "schedule", taskTypeId: h.taskTypeId, schedule, brief: { topic: "Tides" },
+    });
+    const due = "2026-12-16T14:41:52.040476Z";
+    const now = new Date("2026-12-16T14:41:52.041Z");
+    const setDue = () => db.query("update triggers set next_fire_at=$2 where id=$1", [trigger.id, due]);
+    await setDue();
+    expect(await triggers.fireDue(new Date("2026-12-16T14:41:52.040Z"))).toBe(0);
+    const wake = vi.spyOn(engine, "wake").mockRejectedValueOnce(Error("queue offline"));
+    try {
+      expect(await triggers.fireDue(now)).toBe(0);
+      // An outage retries the same slot, 15 s later, not on every tick.
+      expect(await db.query("select 1 from triggers where id=$1 and next_fire_at=$2 and last_error='queue offline'", [trigger.id, new Date(now.getTime() + 15_000)])).toHaveLength(1);
+    } finally { wake.mockRestore(); }
+    expect(await triggers.fireDue(now)).toBe(0);
+    const later = new Date(now.getTime() + 15_000);
+    expect(await triggers.fireDue(later)).toBe(1);
+    expect(await triggers.fireDue(later)).toBe(0);
+    await setDue();
+    expect(await triggers.fireDue(now)).toBe(0);
+    expect(await db.query("select 1 from triggers where id=$1 and next_fire_at > $2 and last_error like 'Skipped%'", [trigger.id, now])).toHaveLength(1);
+    expect(await db.query("select id from runs")).toHaveLength(1);
+  });
+
+  it("backs off a slot that keeps failing outside the trigger, up to 15 minutes", async () => {
+    const { db, triggers, engine } = h.ubyss;
+    const { trigger } = await triggers.create(h.actor, h.workspaceId, {
+      name: "Outage", kind: "schedule", taskTypeId: h.taskTypeId, schedule, brief: { topic: "Tides" },
+    });
+    const start = new Date("2026-12-16T10:00:00.000Z");
+    await db.query("update triggers set next_fire_at=$2 where id=$1", [trigger.id, start]);
+    const wake = vi.spyOn(engine, "wake").mockRejectedValue(Error("queue offline"));
+    const nextAt = async () => new Date((await db.query<{ t: Date }>("select next_fire_at as t from triggers where id=$1", [trigger.id]))[0]!.t).getTime();
+    try {
+      const gaps: number[] = [];
+      let now = start;
+      for (let i = 0; i < 10; i++) {
+        await triggers.fireDue(now);
+        const next = await nextAt();
+        gaps.push(next - now.getTime());
+        now = new Date(next);
+      }
+      // 15 s, 30 s, 1 min, 2 min, 4 min, 8 min, then every 15 min while the outage lasts.
+      expect(gaps).toEqual([15_000, 30_000, 60_000, 120_000, 240_000, 480_000, 900_000, 900_000, 900_000, 900_000]);
+    } finally { wake.mockRestore(); }
+    expect(await db.query("select id from runs")).toHaveLength(0);
+  });
+
+  it("rejects a stale claim if another scheduler moves the slot within the same millisecond", async () => {
+    const { db, triggers, orchestrator } = h.ubyss;
+    const { trigger } = await triggers.create(h.actor, h.workspaceId, {
+      name: "Rescheduled", kind: "schedule", taskTypeId: h.taskTypeId, schedule, brief: { topic: "Tides" },
+    });
+    const move = (stamp: string) => db.query("update triggers set next_fire_at=$2 where id=$1", [trigger.id, stamp]);
+    await move("2026-12-16T14:41:52.040000Z");
+    const start = orchestrator.start.bind(orchestrator);
+    const spy = vi.spyOn(orchestrator, "start").mockImplementationOnce(async (...args) => {
+      await move("2026-12-16T14:41:52.040001Z");
+      return start(...args);
+    });
+    try {
+      expect(await triggers.fireDue(new Date("2026-12-16T14:41:52.040Z"))).toBe(0);
+      expect(spy).toHaveBeenCalledOnce();
+    } finally { spy.mockRestore(); }
+    expect(await triggers.fireDue(new Date("2026-12-16T14:41:52.041Z"))).toBe(1);
+  });
 
   it("a schedule starts its task when due, once per slot, as the person who made it", async () => {
     const { trigger, hookPath } = await h.ubyss.triggers.create(h.actor, h.workspaceId, { name: "Morning brief", kind: "schedule", taskTypeId: h.taskTypeId, schedule, brief: { topic: "News for {{date}}" } });

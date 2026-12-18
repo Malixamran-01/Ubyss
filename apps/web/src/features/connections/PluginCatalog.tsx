@@ -1,3 +1,5 @@
+import * as Icons from "../../ui/icons";
+import { Loader } from "../../ui";
 import {
   PLUGIN_CATEGORIES,
   type ConnectionDto,
@@ -29,7 +31,7 @@ import {
 } from "../../ui";
 import { LocalModelsConnect, OllamaPanel } from "./LocalModels";
 import { PlanBridgeSetup } from "./PlanBridgeSetup";
-import { Mark, SHELF_MARK, type MarkName } from "../../ui/marks";
+import { Mark, type MarkName } from "../../ui/marks";
 import { useForgetKept, useKept, useKeptFields } from "../../lib/kept";
 
 type Source = "featured" | "custom" | "directory";
@@ -71,38 +73,6 @@ const FREE = new Set([
 ]);
 
 const lookOf = (p: PluginDto) => moduleLook(`plugin:${p.id}`, p.name);
-
-const Icon = ({
-  d,
-  size = 16,
-  className,
-}: {
-  d: string;
-  size?: number;
-  className?: string;
-}) => (
-  <svg
-    width={size}
-    height={size}
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth={1.5}
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden
-    className={className}
-  >
-    <path d={d} />
-  </svg>
-);
-const CHECK = "M20 6 9 17l-5-5";
-const BACK = "m15 18-6-6 6-6";
-const SEARCH = "m21 21-4.34-4.34M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16Z";
-const BADGE =
-  "M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76ZM9 12l2 2 4-4";
-const LINK =
-  "M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6";
 
 /**
  * Sign in to a connection with OAuth: a window opens at the service, and this
@@ -172,46 +142,6 @@ export function signInWithOAuth(
 }
 
 /** One shelf button in the rail. */
-function ShelfButton({
-  active,
-  label,
-  count,
-  mark,
-  onClick,
-}: {
-  active: boolean;
-  label: string;
-  count?: number;
-  mark?: MarkName;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      aria-pressed={active}
-      onClick={onClick}
-      className={cx(
-        "flex min-h-8 w-full shrink-0 items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[13px] leading-5 transition-colors duration-150",
-        active
-          ? "bg-selected text-ink shadow-[inset_0_0_0_1px_var(--accent-line)]"
-          : "text-ink-2 hover:bg-raised hover:text-ink",
-      )}
-    >
-      {mark ? (
-        <Mark
-          name={mark}
-          size={16}
-          className={active ? "text-accent-ink" : "text-muted"}
-        />
-      ) : null}
-      <span className="min-w-0 flex-1">{label}</span>
-      {count !== undefined ? (
-        <span className="font-mono text-xs text-muted">{count}</span>
-      ) : null}
-    </button>
-  );
-}
-
 const KIND_MARK: Record<PluginDto["kind"], MarkName> = {
   mcp: "tool",
   api: "api",
@@ -273,7 +203,7 @@ export function PluginCard({
                 className="flex shrink-0 text-accent-ink"
                 title="The registry checked the publisher's domain"
               >
-                <Icon d={BADGE} size={14} />
+                <Icons.BadgeIcon size={14} />
                 <span className="sr-only">Verified publisher</span>
               </span>
             ) : null}
@@ -283,7 +213,7 @@ export function PluginCard({
               className="flex shrink-0 items-center gap-1 text-xs text-good"
               title={`Connected${connected > 1 ? ` ${connected} times` : ""}`}
             >
-              <Icon d={CHECK} size={14} />
+              <Icons.CheckIcon size={14} />
               {connected > 1 ? (
                 <span className="font-mono">{connected}</span>
               ) : (
@@ -298,7 +228,7 @@ export function PluginCard({
         <span className="mt-auto flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-2">
           <span className="inline-flex items-center gap-1.5">
             <Mark name={KIND_MARK[p.kind]} size={14} className="text-muted" />
-            {KIND[p.kind]}
+            {p.moduleId.startsWith("ubyss/speech-") ? "Speech" : p.moduleId === "ubyss/gmail" ? "Email" : KIND[p.kind]}
           </span>
           <span className="inline-flex items-center gap-1.5">
             <Mark name={AUTH_MARK[p.auth]} size={14} className="text-muted" />
@@ -332,12 +262,16 @@ function valuesFor(
 
 function Connect({
   p,
+  speechHost,
+  gmailEnabled,
   redirectUri,
   onBack,
   onDone,
   onClose,
 }: {
   p: PluginDto;
+  speechHost?: string;
+  gmailEnabled?: boolean | undefined;
   redirectUri: string | undefined;
   onBack: () => void;
   onDone: (c: ConnectionDto) => void;
@@ -361,7 +295,11 @@ function Connect({
   } | null>(null);
   const first = useRef<HTMLInputElement>(null);
   useEffect(() => first.current?.focus(), []);
-  const oauthApi = p.kind === "api" && p.auth === "oauth";
+  const speechProvider = p.moduleId.startsWith("ubyss/speech-");
+  const selfHosted = p.moduleId === "ubyss/speech-self-hosted";
+  const missingEndpoint = selfHosted && !speechHost;
+  const gmail = p.moduleId === "ubyss/gmail";
+  const oauthApi = !gmail && p.kind === "api" && p.auth === "oauth";
   const local = p.moduleId === "ubyss/local-models";
   // A coding tool on the person's own plan: the setup steps pick the device, so there is no field to type it in.
   const planBridge =
@@ -381,8 +319,8 @@ function Connect({
     }
     const test = await api.testConnection(conn.id);
     return {
-      ok: test.ok,
-      message: test.ok ? test.detail : test.detail,
+      ok: test.ok || (speechProvider && test.status === "unknown"),
+      message: test.detail,
       conn,
       // An MCP server that turned the request away may take OAuth instead of a key.
       canSignIn: !test.ok && p.kind === "mcp" && test.status === "signed_out",
@@ -441,7 +379,7 @@ function Connect({
   });
 
   const busy = save.isPending || signIn.isPending;
-  const action =
+  const action = speechProvider ? "Save connection" : gmail ? "Sign in with Google" :
     p.id === "chatgpt-plan"
       ? "Sign in with ChatGPT"
       : p.auth === "oauth"
@@ -457,7 +395,7 @@ function Connect({
       className="flex min-h-0 flex-1 flex-col"
       onSubmit={(e) => {
         e.preventDefault();
-        save.mutate();
+        if (!missingEndpoint && (!gmail || gmailEnabled)) save.mutate();
       }}
     >
       <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto overscroll-contain px-6 py-5">
@@ -466,7 +404,7 @@ function Connect({
           onClick={onBack}
           className="-ml-1.5 flex h-8 items-center gap-1 self-start rounded-lg px-1.5 text-[13px] text-ink-2 transition-colors hover:bg-raised hover:text-ink"
         >
-          <Icon d={BACK} />
+          <Icons.BackIcon />
           All apps
         </button>
         <div className="flex items-start gap-3">
@@ -480,7 +418,7 @@ function Connect({
           <div className="flex min-w-0 flex-1 flex-col gap-1">
             <h3 className="m-0 text-base font-medium text-ink">{p.name}</h3>
             <p className="m-0 text-[13px] text-muted">
-              {KIND[p.kind]} · {SHELF.get(p.category)} ·{" "}
+              {p.moduleId.startsWith("ubyss/speech-") ? "Speech" : p.moduleId === "ubyss/gmail" ? "Email" : KIND[p.kind]} · {SHELF.get(p.category)} ·{" "}
               {p.website ? (
                 <a
                   href={p.website}
@@ -489,7 +427,7 @@ function Connect({
                   className="inline-flex items-center gap-1 text-accent-ink hover:underline"
                 >
                   {p.publisher}
-                  <Icon d={LINK} size={12} />
+                  <Icons.OpenIcon size={12} />
                 </a>
               ) : (
                 p.publisher
@@ -520,7 +458,7 @@ function Connect({
           </PlanNote>
         ) : null}
         <p className="m-0 rounded-lg border border-line bg-raised px-3 py-2.5 text-[13px] leading-5 text-ink-2">
-          {FREE.has(p.moduleId)
+          {missingEndpoint ? "Ask your administrator to configure UBYSS_SPEECH_URL and UBYSS_SPEECH_MODEL on the server." : speechProvider ? `Only you can use this connection. Dictation sends audio to ${selfHosted ? speechHost : p.publisher} when selected. Charges are separate from task budgets.` : gmail ? gmailEnabled ? "Google grants permission to send and read mail. Ubyss checks only threads with pending approvals. Add Gmail under workspace channels to approve by reply." : `Ask your server administrator to enable Gmail and register ${redirectUri ?? "the OAuth callback"} with Google.` : FREE.has(p.moduleId)
             ? "Its models can fill roles in any workspace, at no cost per call"
             : ADDS[p.kind]}
         </p>
@@ -613,7 +551,7 @@ function Connect({
             onModels={(v) => setEntered((e) => ({ ...e, models: v }))}
           />
         ) : null}
-        {FREE.has(p.moduleId) || planBridge ? null : (
+        {FREE.has(p.moduleId) || planBridge || gmail || speechProvider ? null : (
           <Field
             label="Monthly limit (optional)"
             htmlFor="plugin-limit"
@@ -657,12 +595,12 @@ function Connect({
               result.ok ? "text-good" : "text-bad",
             )}
           >
-            {result.ok ? <Icon d={CHECK} className="mt-0.5 shrink-0" /> : null}
+            {result.ok ? <Icons.CheckIcon className="mt-0.5 shrink-0" /> : null}
             <span>
               {result.ok
                 ? (/^Signed in/.test(result.message)
                     ? result.message
-                    : `Connected. ${result.message}`
+                    : speechProvider ? result.message : `Connected. ${result.message}`
                   ).replace(/\.\s*$/, "")
                 : `Saved, but it does not work yet: ${result.message}`}
             </span>
@@ -702,7 +640,7 @@ function Connect({
             variant="primary"
             className="flex-1"
             disabled={
-              busy ||
+              busy || missingEndpoint || (gmail && !gmailEnabled) ||
               (local && !picked.size && !result) ||
               (planBridge && !entered.device)
             }
@@ -830,7 +768,7 @@ function AddOwn({
           onClick={onBack}
           className="-ml-1.5 flex h-8 items-center gap-1 self-start rounded-lg px-1.5 text-[13px] text-ink-2 transition-colors hover:bg-raised hover:text-ink"
         >
-          <Icon d={BACK} />
+          <Icons.BackIcon />
           All apps
         </button>
         <div className="flex flex-col gap-1">
@@ -1010,8 +948,10 @@ export function PluginCatalog({
   onConnected,
   onManual,
   initial,
+  speechOnly = false,
   title = "Add a connection",
 }: {
+  speechOnly?: boolean;
   /** Open straight at this app's connect form. */
   initial?: PluginDto | null;
   onClose: () => void;
@@ -1093,9 +1033,13 @@ export function PluginCatalog({
       label:
         source === "directory" ? "Every shelf" : `Every shelf (${totalHere})`,
     },
-    ...PLUGIN_CATEGORIES.map((c) => ({ value: c.id, label: c.label })),
+    ...PLUGIN_CATEGORIES.filter((c) => source === "directory" || shelves.some((s) => s.id === c.id)).map((c) => {
+      const n = source === "directory" ? undefined : shelves.find((s) => s.id === c.id)?.count;
+      return { value: c.id, label: n === undefined ? c.label : `${c.label} (${n})` };
+    }),
   ];
 
+  const speech = useQuery({ queryKey: ["plugins", "dictation"], enabled: speechOnly, queryFn: () => api.plugins({ source: "featured", q: "dictation" }) });
   const header = (
     <div className="flex shrink-0 items-center gap-3 border-b border-line py-4 pr-4 pl-6">
       <h2 className="m-0 flex-1 text-base font-medium">{title}</h2>
@@ -1125,6 +1069,8 @@ export function PluginCatalog({
         <Connect
           key={open.id}
           p={open}
+          speechHost={meta.data?.speechHost}
+          gmailEnabled={meta.data?.gmail}
           redirectUri={meta.data?.redirectUri}
           onBack={() => {
             setOpen(null);
@@ -1137,6 +1083,18 @@ export function PluginCatalog({
     );
   }
 
+  if (speechOnly) return <div className="flex max-h-[80dvh] flex-col">
+    {header}
+    <div className="min-h-0 space-y-4 overflow-y-auto overscroll-contain p-6">
+      <p className="text-[13px] text-ink-2">Whisper Small stays local by default. Connect a provider here, then select it under Voice model in dictation settings.</p>
+      <ErrorNote error={speech.error} />
+      {speech.isPending ? <Loader size={16} label="Loading providers" /> :
+        <ul aria-label="Speech providers" className="grid list-none grid-cols-1 gap-3 p-1 sm:grid-cols-2">
+          {speech.data?.plugins.filter(p => p.moduleId.startsWith("ubyss/speech-")).map(p =>
+            <PluginCard key={p.id} p={p} connected={used.get(p.id) ?? 0} onOpen={() => setOpen(p)} />)}
+        </ul>}
+    </div>
+  </div>;
   const empty = !list.isFetching && plugins.length === 0;
   return (
     <div className="flex h-[min(760px,calc(90vh-32px))] flex-col">
@@ -1145,8 +1103,7 @@ export function PluginCatalog({
         <div className="flex flex-wrap items-center gap-3">
           <label className="relative min-w-[220px] flex-1">
             <span className="sr-only">Search apps</span>
-            <Icon
-              d={SEARCH}
+            <Icons.SearchIcon
               className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted"
             />
             <Input
@@ -1165,6 +1122,7 @@ export function PluginCatalog({
           </label>
           <Button onClick={() => setAdding(true)}>Add your own</Button>
         </div>
+        <div className="flex flex-wrap items-center gap-3">
         <Segmented
           label="Where to look"
           value={source}
@@ -1184,55 +1142,25 @@ export function PluginCatalog({
               : [{ value: "directory" as const, label: "MCP directory" }]),
           ]}
         />
-      </div>
-      <div className="grid min-h-0 flex-1 grid-cols-[208px_minmax(0,1fr)] max-md:grid-cols-1">
-        <nav
-          aria-label="Shelves"
-          className="flex min-h-0 flex-col gap-0.5 overflow-y-auto overscroll-contain border-r border-line p-3 max-md:hidden"
-        >
-          <ShelfButton
-            active={shelf === null}
-            label="Everything"
-            mark="module"
-            count={source === "directory" ? undefined : totalHere}
-            onClick={() => setShelf(null)}
+          <ChoiceMenu
+            label="Shelf"
+            value={(shelf ?? "") as string}
+            options={shelfOptions}
+            onChange={(v) => setShelf((v || null) as PluginCategory | null)}
+            className="w-56 max-sm:w-full"
           />
-          {PLUGIN_CATEGORIES.filter(
-            (c) => source === "directory" || shelves.some((s) => s.id === c.id),
-          ).map((c) => (
-            <ShelfButton
-              key={c.id}
-              active={shelf === c.id}
-              label={c.label}
-              mark={SHELF_MARK[c.id] ?? "module"}
-              count={
-                source === "directory"
-                  ? undefined
-                  : shelves.find((s) => s.id === c.id)?.count
-              }
-              onClick={() => setShelf(c.id)}
-            />
-          ))}
           {onManual ? (
-            <button
-              type="button"
-              onClick={onManual}
-              className="mt-3 rounded-lg px-2.5 py-1.5 text-left text-xs text-muted transition-colors hover:bg-raised hover:text-ink"
-            >
-              Set up a module by hand, such as the mock model or a dock
+            <button type="button" onClick={onManual}
+              className="ml-auto rounded-lg px-2 py-1.5 text-[13px] text-muted transition-colors hover:bg-raised hover:text-ink">
+              Set up by hand
             </button>
           ) : null}
-        </nav>
-        <div className="flex min-h-0 flex-col overflow-y-auto overscroll-contain p-3">
-          <div className="mb-2 md:hidden">
-            <ChoiceMenu
-              label="Shelf"
-              value={(shelf ?? "") as string}
-              options={shelfOptions}
-              onChange={(v) => setShelf((v || null) as PluginCategory | null)}
-              className="w-full"
-            />
-          </div>
+        </div>
+      </div>
+      {/* One scroll area: the shelves are a menu in the header, the apps scroll below it. */}
+      <div className="flex min-h-0 flex-1 flex-col">
+        {/* relative: hidden labels inside the cards are placed against this list, so they can't stretch the window */}
+        <div className="relative flex min-h-0 flex-col overflow-y-auto overscroll-contain p-3">
           {source === "directory" && !q && !shelf ? (
             <div className="flex flex-col gap-2 px-2.5 py-4 text-[13px] leading-5 text-ink-2">
               <p className="m-0 text-ink">
@@ -1280,15 +1208,6 @@ export function PluginCatalog({
                 ? "Searching the MCP registry…"
                 : "Loading…"}
             </p>
-          ) : null}
-          {onManual ? (
-            <button
-              type="button"
-              onClick={onManual}
-              className="mx-2.5 mt-4 self-start text-xs text-muted hover:text-ink md:hidden"
-            >
-              Set up a module by hand
-            </button>
           ) : null}
           {list.hasNextPage && !list.isFetching ? (
             <Button

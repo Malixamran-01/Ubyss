@@ -37,7 +37,7 @@ export interface OAuthState {
   /** The redirect URI the client was registered with. */
   redirectUri: string;
   /** "chatgpt": Sign in with ChatGPT, which this file speaks itself (see chatgpt below). */
-  kind?: "chatgpt";
+  kind?: "chatgpt" | "gmail";
   /** Sign in with ChatGPT: the last ID token, sent as a hint when signing in again. */
   idToken?: string;
 }
@@ -101,6 +101,8 @@ export interface OAuthTarget {
   secrets: Record<string, string>;
 }
 
+const GMAIL_SCOPES = ["https://www.googleapis.com/auth/gmail.send", "https://www.googleapis.com/auth/gmail.readonly"];
+
 export class OAuthFlows {
   private readonly pending = new Map<string, Pending>();
   private readonly fetchImpl: typeof fetch;
@@ -109,7 +111,7 @@ export class OAuthFlows {
   readonly loopback: string | null;
   private readonly hostId: string;
 
-  constructor(publicUrl: string, fetchImpl: typeof fetch = fetch, hostId?: string) {
+  constructor(publicUrl: string, fetchImpl: typeof fetch = fetch, hostId?: string, private readonly gmail?: { clientId: string; clientSecret: string }) {
     this.redirectUri = `${publicUrl.replace(/\/+$/, "")}/v1/oauth/callback`;
     this.loopback = loopbackRedirect(publicUrl);
     this.fetchImpl = fetchImpl;
@@ -170,6 +172,23 @@ export class OAuthFlows {
     return tokens as { access_token: string };
   }
 
+  get gmailEnabled() { return !!(this.gmail?.clientId && this.gmail.clientSecret); }
+
+  private async googleTokens(state: OAuthState, data: Record<string,string>) {
+    if (!this.gmailEnabled || state.client.client_id !== this.gmail!.clientId) throw invalid(["Google sign-in settings changed. Reconnect Gmail."]);
+    const response = await this.fetchImpl("https://oauth2.googleapis.com/token", {
+      method: "POST", redirect: "error", signal: AbortSignal.timeout(15000),
+      body: new URLSearchParams({ ...data, client_id: this.gmail!.clientId, client_secret: this.gmail!.clientSecret }),
+    });
+    if (!response.ok) throw invalid(["Google could not authorize Gmail. Sign in again."]);
+    const tokens = await response.json() as OAuthTokens;
+    if (!tokens.access_token || !(tokens.refresh_token || state.refreshToken) || !tokens.expires_in)
+      throw invalid(["Google did not grant offline access. Reconnect Gmail."]);
+    if ((!state.refreshToken || tokens.scope) && !GMAIL_SCOPES.every(scope => tokens.scope?.split(" ").includes(scope)))
+      throw invalid(["Allow both Gmail permissions to send mail and check approval replies."]);
+    return secretsFor(state, { ...tokens, refresh_token: tokens.refresh_token ?? state.refreshToken! });
+  }
+
   /** The address to send the person to, to sign in. */
   async start(actor: Actor, connectionId: string, target: OAuthTarget): Promise<{ authorizeUrl: string }> {
     for (const [k, p] of this.pending) if (Date.now() - p.at > PENDING_TTL) this.pending.delete(k);
@@ -178,7 +197,13 @@ export class OAuthFlows {
     let scope: string | undefined;
 
     if (target.moduleId === CHATGPT.module) return this.startChatGpt(actor, connectionId, previous);
-    if (target.moduleId === "ubyss/mcp") {
+    if (target.moduleId === "ubyss/gmail") {
+      if (!this.gmailEnabled) throw invalid(["Ask the server administrator to configure Gmail sign-in."]);
+      const issuer = "https://accounts.google.com";
+      state = { kind: "gmail", authServer: issuer, client: { client_id: this.gmail!.clientId }, redirectUri: this.redirectUri,
+        metadata: { issuer, authorization_endpoint: issuer + "/o/oauth2/v2/auth", token_endpoint: "https://oauth2.googleapis.com/token", response_types_supported: ["code"] } };
+      scope = GMAIL_SCOPES.join(" ");
+    } else if (target.moduleId === "ubyss/mcp") {
       const serverUrl = String(target.config.url ?? "");
       if (!serverUrl) throw invalid(["This connection has no server URL."]);
       const info = await discoverOAuthServerInfo(serverUrl, { fetchFn: this.fetchImpl }).catch((err: unknown) => {
@@ -256,6 +281,10 @@ export class OAuthFlows {
     const pending = this.pending.get(nonce);
     this.pending.delete(nonce);
     if (!pending || Date.now() - pending.at > PENDING_TTL) throw invalid(["This sign-in has expired. Start it again from the connection."]);
+    if (pending.state.kind === "gmail") {
+      const secrets = await this.googleTokens(pending.state, { grant_type: "authorization_code", code, code_verifier: pending.verifier, redirect_uri: this.redirectUri });
+      return { actor: pending.actor, connectionId: pending.connectionId, secrets };
+    }
     if (pending.state.kind === "chatgpt") {
       const asked = String(pending.state.client.client_id);
       // The first sign-in returns this app's own client; a later one may leave it out, but must never swap it.
@@ -299,6 +328,7 @@ export class OAuthFlows {
   async refreshIfDue(secrets: Record<string, string>): Promise<Record<string, string> | null> {
     const state = parseState(secrets.oauth);
     if (!state?.refreshToken || !state.expiresAt || state.expiresAt - Date.now() > 60_000) return null;
+    if (state.kind === "gmail") return this.googleTokens(state, { grant_type: "refresh_token", refresh_token: state.refreshToken });
     if (state.kind === "chatgpt") {
       // Refresh tokens are single-use: each refresh returns the next one. Omitting scope keeps the grant.
       const tokens = await this.chatGptToken({ grant_type: "refresh_token", client_id: String(state.client.client_id), refresh_token: state.refreshToken, resource: CHATGPT.resource });

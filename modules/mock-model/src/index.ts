@@ -78,8 +78,11 @@ export default defineModule({
 
             const last = req.messages.at(-1)?.content ?? "";
             const firstLine = last.split("\n").find((l) => l.trim()) ?? "";
-            const text =
-              req.responseFormat === "json"
+            // Tests script an approval decider's answer: [[decide:approve]], reject, changes or unsure.
+            const decide = /\[\[decide:(approve|reject|changes|unsure)\]\]/.exec(prompt);
+            const text = decide
+              ? JSON.stringify({ decision: decide[1], reason: `The mock checked the criteria and chose ${decide[1]}.`, changes: decide[1] === "changes" ? "Add the sources." : "" })
+              : req.responseFormat === "json"
                 ? JSON.stringify({ model: req.model, summary: firstLine.slice(0, 120) })
                 : `[${req.model}] ${firstLine.slice(0, 200)}`.trim();
 

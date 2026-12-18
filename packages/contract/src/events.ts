@@ -32,4 +32,10 @@ export type ClientMessage =
 export type ServerMessage =
   | { type: "event"; envelope: EventEnvelope }
   | { type: "refetch"; topics: string[] }
-  | { type: "hello"; seq: number };
+  | { type: "hello"; seq: number }
+  /** Topics not followed: not allowed for this person, or past the limit of topics one socket may follow. */
+  | { type: "refused"; topics: string[]; reason: "forbidden" | "limit" };
+
+/** Topics one realtime socket may follow at once, and per subscribe message. */
+export const REALTIME_MAX_TOPICS = 500;
+export const REALTIME_TOPICS_PER_MESSAGE = 100;

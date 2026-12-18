@@ -18,7 +18,8 @@ import telegram from "@ubyss/module-telegram";
 import github from "@ubyss/module-github";
 import feed from "@ubyss/module-feed";
 import signedWebhook from "@ubyss/module-signed-webhook";
-import email from "@ubyss/module-email";
+import { speechModules } from "./speech";
+import email, { gmail } from "@ubyss/module-email";
 import openaiCompatible from "@ubyss/module-openai-compatible";
 import { remoteDock } from "@ubyss/module-remote-dock";
 import { ed25519Signer } from "@ubyss/module-sdk";
@@ -59,9 +60,11 @@ const remoteSigner = ed25519Signer(remoteSigningKey(config.masterKey));
 const local = new LocalModels({ modelsDir: config.modelsDir, enabled: config.localModels, quotaBytes: config.modelsQuotaBytes, concurrency: config.localConcurrency });
 const ubyss = await createUbyss({
   db,
-  modules: [anthropic, openaiCompatible, chatgptPlan, ollama, localModels(local), mcp, httpApi, mockModel, cliAgent({ allowed: config.cliAgents }), a2a, n8n, notesModule({ baseDir: config.knowledgeDir }), searchEndpoint, webhookWorkflow, slack, telegram, email, github, feed, signedWebhook, remoteDock({ signer: remoteSigner }), sidecarDock({ allowed: config.sidecars }), bridgeDock(bridge)],
+  modules: [anthropic, openaiCompatible, chatgptPlan, ollama, localModels(local), mcp, httpApi, mockModel, cliAgent({ allowed: config.cliAgents }), a2a, n8n, notesModule({ baseDir: config.knowledgeDir }), searchEndpoint, webhookWorkflow, slack, telegram, email, gmail, ...speechModules(process.env.UBYSS_SPEECH_URL, process.env.UBYSS_SPEECH_MODEL), github, feed, signedWebhook, remoteDock({ signer: remoteSigner }), sidecarDock({ allowed: config.sidecars }), bridgeDock(bridge)],
   orchestrator: { publicUrl: config.publicUrl },
+  gmail: { clientId: process.env.UBYSS_GMAIL_CLIENT_ID ?? "", clientSecret: process.env.UBYSS_GMAIL_CLIENT_SECRET ?? "" },
   plugins: { registry: config.mcpRegistry, publicUrl: config.publicUrl, hostId: hostIdIn(config.dataDir) },
+  ...(config.modelCatalog ? {} : { catalog: false as const }),
   masterKey: config.masterKey,
   signupDomains: config.signupDomains,
   ...(config.otlp ? { otel: config.otlp } : {}),

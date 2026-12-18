@@ -1,6 +1,8 @@
+import * as Icons from "../../../ui/icons";
+import { QualityReview } from "./QualityReview";
 import { topics, type FileDto, type RunDetailDto, type StepDto, type TraceSpanDto } from "@ubyss/contract";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useKept } from "../../../lib/kept";
 import { api } from "../../../lib/api";
@@ -26,7 +28,7 @@ import { Prose } from "../../../ui/Prose";
 import { Files } from "../../../ui/Files";
 import { QuestionPanel } from "../../inbox/QuestionPanel";
 
-function StepMarker({ step }: { step: StepDto }) {
+export function StepMarker({ step }: { step: StepDto }) {
   const label =
     step.status === "waiting"
       ? step.kind === "approval"
@@ -36,7 +38,83 @@ function StepMarker({ step }: { step: StepDto }) {
   return <StatusPill status={step.status} iconOnly label={label} />;
 }
 
-function StepRow({ run, step }: { run: RunDetailDto; step: StepDto }) {
+const DECIDED: Record<string, string> = { approve: "Approved", reject: "Rejected", changes: "Asked for changes" };
+
+/** A model answering this step's approval or permission: deciding now, unsure (a person decides), or its decision and reason. */
+export function DeciderLine({ decider }: { decider: NonNullable<StepDto["decider"]> }) {
+  return (
+    <p className="m-0 mb-2 ml-7 flex items-start gap-2 text-xs text-muted">
+      {decider.state === "deciding" ? (
+        <>
+          <Loader size={12} />
+          {decider.role} is deciding
+        </>
+      ) : decider.state === "unsure" ? (
+        <span>{(decider.reason ?? `${decider.role} was unsure`).replace(/\.$/, "")}. A person decides</span>
+      ) : (
+        <span>
+          {DECIDED[decider.decision ?? ""] ?? "Decided"} by {decider.role}
+          {decider.reason ? `: ${decider.reason}` : ""}
+        </span>
+      )}
+    </p>
+  );
+}
+
+/**
+ * A failed or cancelled task carries on where it stopped: what finished keeps its result and its cost,
+ * and only the step that stopped, with what follows it, runs again. Starting over stays one click away.
+ */
+export function ResumeBar({
+  run,
+  again,
+  resume,
+}: {
+  run: RunDetailDto;
+  again: { isPending: boolean; mutate: (r: RunDetailDto) => void };
+  resume: { isPending: boolean; mutate: () => void };
+}) {
+  // Each step's latest attempt: earlier tries that a retry made good do not count.
+  const latest = new Map<string, StepDto>();
+  for (const s of run.steps) {
+    if (s.status === "superseded") continue;
+    const prev = latest.get(s.key);
+    if (!prev || s.attempt > prev.attempt) latest.set(s.key, s);
+  }
+  const stopped = [...latest.values()].filter((s) => s.status === "failed" || s.status === "cancelled");
+  const kept = [...latest.values()].filter((s) => s.status === "succeeded").length;
+  // Agents and outside workflows act outside Ubyss, so running them again may repeat what they did.
+  const outside = stopped.filter((s) => s.kind === "agent" || s.kind === "automation");
+  const from = stopped[0] ? stepLabel(stopped[0].key) : null;
+  if (run.parent) {
+    return <p className="m-0 text-[13px] text-ink-2">This is a sub-task. Resume the task that started it, and this one carries on with it</p>;
+  }
+  return (
+    <div className="flex flex-col gap-2 rounded-xl border border-line bg-raised p-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <span className="min-w-[200px] flex-1 text-[13px] text-ink-2">
+          {from ? `Resume from ${from}: ` : "Resume: "}
+          {kept ? `${kept} finished step${kept === 1 ? " keeps its" : "s keep their"} result${kept === 1 ? "" : "s"} and cost nothing again. ` : ""}
+          Edits saved to the workflow since it ran are used
+        </span>
+        <Button variant="ghost" size="sm" disabled={again.isPending} onClick={() => again.mutate(run)}>
+          {again.isPending ? "Starting…" : "Start over"}
+        </Button>
+        <Button variant="primary" size="sm" disabled={resume.isPending} onClick={() => resume.mutate()}>
+          {resume.isPending ? "Resuming…" : "Resume"}
+        </Button>
+      </div>
+      {outside.length ? (
+        <p className="m-0 text-xs text-warn-ink">
+          {outside.map((s) => stepLabel(s.key)).join(", ")} {outside.length === 1 ? "works" : "work"} outside Ubyss and will run again. Check what it already did first
+        </p>
+      ) : null}
+      {run.resumes ? <p className="m-0 text-xs text-muted">Resumed {run.resumes === 1 ? "once" : `${run.resumes} times`} before</p> : null}
+    </div>
+  );
+}
+
+function StepRow({ run, step, canRun }: { canRun: boolean; run: RunDetailDto; step: StepDto }) {
   const live = useDelta(run.id, step.key);
   const [open, setOpen] = useState(step.status === "running");
   const text = step.status === "running" ? live : step.output;
@@ -68,7 +146,9 @@ function StepRow({ run, step }: { run: RunDetailDto; step: StepDto }) {
           </span>
           <span className="text-muted">
             {step.kind === "approval"
-              ? " · you"
+              ? step.decider && step.decider.state !== "unsure"
+                ? ` · ${step.decider.role}`
+                : " · you"
               : role
                 ? ` · ${role}${node ? ` (${node})` : ""}`
                 : ""}
@@ -120,6 +200,7 @@ function StepRow({ run, step }: { run: RunDetailDto; step: StepDto }) {
           ))}
         </ul>
       ) : null}
+      {step.decider ? <DeciderLine decider={step.decider} /> : null}
       {outside && step.progress?.length && (open || working) ? (
         <ol
           className="m-0 mb-2 ml-7 flex list-none flex-col gap-0.5 border-l-2 border-line-soft p-0 pl-3 text-[13px] text-ink-2"
@@ -144,6 +225,7 @@ function StepRow({ run, step }: { run: RunDetailDto; step: StepDto }) {
         <div className="mb-2 ml-7 rounded-lg border border-line-soft bg-surface p-3">
           <Files files={step.files} compact className="mb-3" />
           <Prose text={text} />
+          <QualityReview key={step.id} runId={run.id} step={step} canRun={canRun} />
           {(step.kind === "role" ||
             (outside && step.inputTokens + step.outputTokens > 0)) &&
           step.status === "succeeded" ? (
@@ -188,6 +270,7 @@ export function TaskPanel({ taskId, onClose }: { taskId: string; onClose: () => 
   const canDecide = useWorkspaceCan(ws.data, "approval:decide");
   const canRun = useWorkspaceCan(ws.data, "task:run");
   const [tab, setTab] = useKept<PaneTab>("task:pane:tab", "steps");
+  const { step: stepKey } = useSearch({ strict: false }) as { step?: string };
   const task = useQuery({ queryKey: ["task", taskId], queryFn: () => api.task(taskId) });
   const inbox = useQuery({ queryKey: ["inbox"], queryFn: api.inbox });
   const live = !!task.data && ["queued", "running", "waiting"].includes(task.data.status);
@@ -199,7 +282,7 @@ export function TaskPanel({ taskId, onClose }: { taskId: string; onClose: () => 
   });
   useTopics([topics.run(taskId)]);
   // A task that waits on you opens where you answer it, whichever tab was last open.
-  const waitsOnYou = !!task.data?.steps.some((s) => s.status === "waiting" && (s.kind === "approval" || s.question || s.permission));
+  const waitsOnYou = !!task.data?.steps.some((s) => s.status === "waiting" && ((s.kind === "approval" && s.decider?.state !== "deciding") || s.question || s.permission));
   useEffect(() => {
     if (waitsOnYou) setTab("steps");
     // Only when the task opens or starts waiting, so switching tabs afterwards stays free.
@@ -209,6 +292,13 @@ export function TaskPanel({ taskId, onClose }: { taskId: string; onClose: () => 
   const cancel = useMutation({
     mutationFn: () => api.cancelTask(taskId),
     onSuccess: (run) => qc.setQueryData(["task", run.id], run),
+  });
+  const resume = useMutation({
+    mutationFn: () => api.resumeTask(taskId),
+    onSuccess: (r) => {
+      qc.setQueryData(["task", r.id], r);
+      void qc.invalidateQueries({ queryKey: ["tasks", r.workspaceId] });
+    },
   });
   const again = useMutation({
     mutationFn: (r: RunDetailDto) => api.startTask(r.workspaceId, r.taskTypeId, r.brief),
@@ -252,6 +342,8 @@ export function TaskPanel({ taskId, onClose }: { taskId: string; onClose: () => 
     { id: "actions", label: "Actions", count: trace.data ? actions.length : undefined },
     { id: "context", label: "Context" },
   ];
+  const focused = stepKey ? steps.find((s) => s.key === stepKey) : undefined;
+  const allSteps = () => void navigate({ to: `/workspaces/${run.workspaceId}/tasks/${run.id}` });
   const onTabKey = (e: React.KeyboardEvent) => {
     if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
     const i = tabs.findIndex((t) => t.id === tab);
@@ -289,6 +381,11 @@ export function TaskPanel({ taskId, onClose }: { taskId: string; onClose: () => 
         />
       </div>
 
+      {focused ? (
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain border-t border-line px-5 py-4">
+          <StepDetail canRun={canRun} run={run} step={focused} onBack={allSteps} canDecide={canDecide} />
+        </div>
+      ) : (<>
       <div role="tablist" aria-label="Task details" onKeyDown={onTabKey} className="no-scrollbar flex shrink-0 gap-5 overflow-x-auto border-b border-line px-5">
         {tabs.map((t) => {
           const on = t.id === tab;
@@ -317,7 +414,7 @@ export function TaskPanel({ taskId, onClose }: { taskId: string; onClose: () => 
 
       <div id="pane-body" role="tabpanel" aria-labelledby={`pane-tab-${tab}`} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4">
         {tab === "steps" ? (
-          <StepsTab run={run} steps={steps} inboxApproval={run.steps.find((s) => s.approval)?.approval?.approvalId ?? inbox.data?.find((i) => i.runId === run.id && i.kind === "approval" && !i.resolved)?.approvalId ?? null} canDecide={canDecide} canRun={canRun} again={again} />
+          <StepsTab run={run} steps={steps} inboxApproval={run.steps.find((s) => s.approval)?.approval?.approvalId ?? inbox.data?.find((i) => i.runId === run.id && i.kind === "approval" && !i.resolved)?.approvalId ?? null} canDecide={canDecide} canRun={canRun} again={again} resume={resume} />
         ) : tab === "files" ? (
           <FilesTab files={files} />
         ) : tab === "actions" ? (
@@ -326,6 +423,7 @@ export function TaskPanel({ taskId, onClose }: { taskId: string; onClose: () => 
           <ContextTab run={run} steps={steps} spans={trace.data?.spans ?? []} traceId={trace.data?.traceId ?? null} />
         )}
       </div>
+      </>)}
 
       <div className="flex shrink-0 flex-col gap-2 border-t border-line px-5 py-3 text-[13px] text-ink-2">
         <div className="flex items-center gap-3">
@@ -341,6 +439,86 @@ export function TaskPanel({ taskId, onClose }: { taskId: string; onClose: () => 
         </div>
         <Meter used={run.costUsd} of={run.budgetUsd} />
       </div>
+    </div>
+  );
+}
+
+/** Who does a step: the role, then the model or tool in brackets. */
+export function whoOf(step: StepDto): string {
+  if (step.kind === "approval") return step.decider && step.decider.state !== "unsure" ? step.decider.role : "you";
+  const [role, ...rest] = (step.nodeLabel ?? "").split(" · ");
+  return role ? `${role}${rest.length ? ` (${rest.join(" · ")})` : ""}` : "";
+}
+
+/** One step in full, opened from the task list: what it made, what it cost, and what it waits on. */
+function StepDetail({ run, step, onBack, canDecide, canRun }: { canRun: boolean; run: RunDetailDto; step: StepDto; onBack: () => void; canDecide: boolean }) {
+  const live = useDelta(run.id, step.key);
+  const text = step.status === "running" ? live : step.output;
+  const who = whoOf(step);
+  return (
+    <div className="flex flex-col gap-4">
+      <button
+        type="button"
+        onClick={onBack}
+        className="flex h-8 w-fit items-center gap-1.5 rounded-lg px-2 -ml-2 text-[13px] text-ink-2 transition-colors hover:bg-raised hover:text-ink"
+      >
+        <Icons.BackIcon size={16} />
+        All steps
+      </button>
+      <div className="flex items-start gap-3">
+        <StepMarker step={step} />
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <h3 className="m-0 text-base font-medium">{step.kind === "approval" ? "Review" : stepLabel(step.key)}</h3>
+          <span className="text-[13px] text-muted">
+            {who ? who : ""}
+            {step.round > 1 ? ` · round ${step.round}` : ""}
+            {step.attempt > 1 && step.round <= 1 ? ` · attempt ${step.attempt}` : ""}
+          </span>
+        </div>
+        {step.status === "succeeded" && step.kind !== "approval" ? (
+          <span className="font-mono text-xs text-ink-2">{money(step.costUsd)}</span>
+        ) : null}
+      </div>
+      {step.decider ? <DeciderLine decider={step.decider} /> : null}
+      {step.error ? <PlainErrorText raw={step.error} compact /> : null}
+      {step.approval && step.status === "waiting" ? (
+        <ApprovalPanel approvalId={step.approval.approvalId} runId={run.id} canDecide={canDecide} />
+      ) : null}
+      {step.permission ? (
+        <ApprovalPanel approvalId={step.permission.approvalId} runId={run.id} canDecide={canDecide} mode="permission" />
+      ) : null}
+      {step.question ? (
+        <div className="flex flex-col gap-3">
+          <div className="output-text rounded-lg border border-line-soft bg-surface p-3">{step.question.prompt}</div>
+          <QuestionPanel approvalId={step.question.approvalId} runId={run.id} canAnswer={canDecide} />
+        </div>
+      ) : null}
+      {step.progress?.length ? (
+        <ol className="m-0 flex list-none flex-col gap-0.5 border-l-2 border-line-soft p-0 pl-3 text-[13px] text-ink-2" aria-label="Progress">
+          {step.progress.map((line, i) => (
+            <li key={i}>{line}</li>
+          ))}
+        </ol>
+      ) : null}
+      <Files files={step.files} compact />
+      {text ? (
+        <Prose text={text} />
+      ) : step.status === "running" ? (
+        <p className="m-0 flex items-center gap-2 text-[13px] text-muted">
+          <Loader size={12} />
+          {who ? `${who.split(" (")[0]} is working` : "Working"}
+        </p>
+      ) : !step.error ? (
+        <p className="m-0 text-[13px] text-muted">Nothing written by this step</p>
+      ) : null}
+      <QualityReview key={step.id} runId={run.id} step={step} canRun={canRun} />
+      {step.status === "succeeded" && step.inputTokens + step.outputTokens > 0 ? (
+        <p className="m-0 border-t border-line-soft pt-2 text-xs text-muted">
+          <span className="font-mono">{step.inputTokens.toLocaleString()}</span> in ·{" "}
+          <span className="font-mono">{step.outputTokens.toLocaleString()}</span> out · {step.costSource}
+          {step.latencyMs ? ` · ${(step.latencyMs / 1000).toFixed(1)} s` : ""}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -365,6 +543,7 @@ function StepsTab({
   canDecide,
   canRun,
   again,
+  resume,
 }: {
   run: RunDetailDto;
   steps: StepDto[];
@@ -372,6 +551,7 @@ function StepsTab({
   canDecide: boolean;
   canRun: boolean;
   again: { isPending: boolean; error: Error | null; mutate: (r: RunDetailDto) => void };
+  resume: { isPending: boolean; error: Error | null; mutate: () => void };
 }) {
   const waitingStep = run.steps.find((s) => s.status === "waiting" && s.kind === "approval");
   const asking = run.steps.filter((s) => s.status === "waiting" && s.question);
@@ -380,16 +560,9 @@ function StepsTab({
     <div className="flex flex-col gap-4">
       {run.error && run.status === "failed" ? <ErrorNote error={new Error(run.error)} /> : null}
       {(run.status === "failed" || run.status === "cancelled") && canRun ? (
-        <div className="flex items-center gap-3">
-          <span className="flex-1 text-[13px] text-ink-2">
-            Steps that finished keep their results in the trace. A new run starts from the first step
-          </span>
-          <Button variant="primary" size="sm" disabled={again.isPending} onClick={() => again.mutate(run)}>
-            {again.isPending ? "Starting…" : "Run again"}
-          </Button>
-        </div>
+        <ResumeBar run={run} again={again} resume={resume} />
       ) : null}
-      <ErrorNote error={again.error} />
+      <ErrorNote error={again.error ?? resume.error} />
 
       {waitingStep && inboxApproval ? (
         <div className="flex flex-col gap-3 rounded-xl border border-line bg-raised p-4">
@@ -439,13 +612,13 @@ function StepsTab({
         <h3 className="m-0 text-sm font-medium">Steps</h3>
         <ol className="m-0 flex list-none flex-col gap-0.5 p-0">
           {steps.map((s) => (
-            <StepRow key={s.id} run={run} step={s} />
+            <StepRow canRun={canRun} key={s.id} run={run} step={s} />
           ))}
           {run.steps.length === 0 ? <li className="py-2 text-[13px] text-muted">Starting…</li> : null}
         </ol>
         {revised > 0 ? (
           <p className="m-0 text-xs text-muted">
-            {revised} earlier version{revised === 1 ? "" : "s"} replaced, by a loop round or your feedback
+            {revised} earlier version{revised === 1 ? "" : "s"} replaced, by a loop round, feedback or a resume
           </p>
         ) : null}
       </div>

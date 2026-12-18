@@ -89,6 +89,7 @@ const routeTree = root.addChildren([
   createRoute({
     getParentRoute: () => root,
     path: "/connections",
+    validateSearch: (s: Record<string, unknown>): { dictation?: boolean } => s.dictation === true ? { dictation: true } : {},
     component: ConnectionsPage,
   }),
   createRoute({
@@ -127,6 +128,9 @@ const routeTree = root.addChildren([
       getParentRoute: () => workspace,
       path: "/tasks/$taskId",
       component: TasksTab,
+      // ?step=<key> opens one step's result in the task panel.
+      validateSearch: (s: Record<string, unknown>): { step?: string } =>
+        typeof s.step === "string" && s.step ? { step: s.step } : {},
     }),
     createRoute({
       getParentRoute: () => workspace,

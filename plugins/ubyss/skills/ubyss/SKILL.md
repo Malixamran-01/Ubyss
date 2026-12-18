@@ -48,7 +48,8 @@ Read [reference/recipes.md](reference/recipes.md) for exact request bodies. The 
    `POST /v1/workspaces/:id/task-types` (new) or `PUT …/task-types/:key` (replace). The workflow format is
    in [reference/workflows.md](reference/workflows.md) and, exactly, in
    [reference/workflow.schema.json](reference/workflow.schema.json). Validation errors name the step.
-3. **Run it:** `POST /v1/workspaces/:id/estimate` first when cost matters, then
+3. **Run it:** `POST /v1/workspaces/:id/estimate` first when cost matters (or `…/plan` with a `budgetUsd` in a
+   workspace with the budget beta on, to fit a budget; see the recipes), then
    `POST /v1/workspaces/:id/tasks` `{ taskTypeId, brief }`. Follow with `GET /v1/tasks/:id` (status, steps,
    output, cost) and `GET /v1/tasks/:id/trace` (every call, node, cost and decision).
 4. **Answer what it waits on:** `GET /v1/inbox`; decide with `POST /v1/approvals/:id`.
@@ -65,7 +66,9 @@ Worked workflows: [examples/](examples/).
 - **Say what it will cost before you spend.** Use the estimate route for a new or changed workflow and tell the
   user the figure and its period. Respect the workspace budget; when the month is used up, new tasks are refused.
 - **Approvals belong to people unless the user said otherwise.** Decide an approval only when the user asked
-  you to, in this conversation, for that task. Answering an agent's question (`approve` with the answer as
+  you to, in this conversation, for that task. To automate approvals, build it into the workspace instead: an
+  approval step's `decider` or the workspace's permission decider, with criteria the user wrote or agreed to.
+  Never set one up to get your own work approved without the user asking for it. Answering an agent's question (`approve` with the answer as
   `note`) is fine when the user gave you the answer. If your token lacks `approval:decide`, the user
   chose that; do not ask them to widen it unless they want you to approve.
 - **Change what exists only when asked.** Replacing a task type rewrites it for everyone in the workspace:
@@ -74,5 +77,8 @@ Worked workflows: [examples/](examples/).
   should sit after an approval step unless the user wants it automatic. Ubyss warns about this too.
 - **Never loop on Ubyss from Ubyss.** Do not build a trigger that starts the task whose output fires it;
   the loop guards stop it, but it wastes budget first.
+- **Resume a failed task; don't start it again.** Read why it failed, fix the cause (the workflow, a role, a
+  rule, the budget) and resume it (`ubyss_resume_task`): finished steps are kept and not paid for twice. Start
+  over only when the brief itself was wrong.
 - **Report plainly.** Give task ids as links `<base>/workspaces/<wsId>/tasks/<taskId>`, costs with their period,
   and who a task is waiting on.

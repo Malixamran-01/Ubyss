@@ -11,7 +11,7 @@ import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 
-const VERSION = "0.2.5";
+const VERSION = "0.2.9";
 // A setting left empty, or a placeholder the client did not fill, falls back to the environment.
 const setting = (v) => (v && !v.includes("${") ? v.trim() : "");
 const BASE = (setting(process.env.UBYSS_PLUGIN_URL) || process.env.UBYSS_URL || process.env.CONCLAVE_URL || "http://localhost:8787").replace(/\/+$/, "");
@@ -125,6 +125,13 @@ const TOOLS = [
     inputSchema: obj({ taskId: id }, ["taskId"]),
     destructive: true,
     run: ({ taskId }) => api("POST", `/v1/tasks/${enc(taskId)}/cancel`),
+  },
+  {
+    name: "ubyss_resume_task",
+    description:
+      "Resume a failed or cancelled task where it stopped. Steps that finished keep their results and are not paid for again; the step that failed, and what follows it, runs again, and a failed sub-task carries on in place. workflow \"saved\" (default) uses edits made to the workflow since the task ran; \"original\" runs it as it was. Prefer this to starting the task again.",
+    inputSchema: obj({ taskId: id, workflow: { type: "string", enum: ["saved", "original"] } }, ["taskId"]),
+    run: ({ taskId, workflow }) => api("POST", `/v1/tasks/${enc(taskId)}/resume`, workflow ? { workflow } : {}),
   },
   {
     name: "ubyss_search",

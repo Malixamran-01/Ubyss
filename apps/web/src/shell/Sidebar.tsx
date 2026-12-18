@@ -1,5 +1,7 @@
+import * as Icons from "../ui/icons";
 import { forgetKept } from "../lib/kept";
-import { BrandMark } from "../ui/brand";
+import { WorkspaceAvatar } from "../ui/WorkspaceAvatar";
+import { Brand } from "../ui/brand";
 import { topics, type WorkspaceDto } from "@ubyss/contract";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
@@ -59,7 +61,7 @@ function NavLink({
       {...rest}
     >
       {icon ? (
-        <span className="grid w-4 shrink-0 place-items-center text-muted transition-colors group-hover:text-ink-2 group-aria-[current=page]:text-accent-ink">
+        <span className="grid w-[22px] shrink-0 place-items-center text-ink-2 transition-colors group-hover:text-ink group-aria-[current=page]:text-accent-ink">
           {icon}
         </span>
       ) : null}
@@ -77,7 +79,7 @@ const MARKS = [
   "var(--series-5)",
   "var(--series-6)",
 ];
-/** A small square in a quiet hue, stable per workspace, so people can tell them apart at a glance. */
+/** Stable chart series colour for workspace spending. */
 export function markFor(id: string) {
   let h = 0;
   for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
@@ -209,7 +211,7 @@ export function Sidebar({
     queryKey: ["workspaces"],
     queryFn: api.workspaces,
   });
-  const inbox = useQuery({ queryKey: ["inbox"], queryFn: api.inbox });
+  const counts = useQuery({ queryKey: ["inbox", "counts", ""], queryFn: () => api.inboxCounts() });
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const connected = useConnected();
   const theme = useTheme();
@@ -225,13 +227,8 @@ export function Sidebar({
     ...(workspaces.data?.map((w) => topics.workspaceRuns(w.id)) ?? []),
   ]);
 
-  const needsYou =
-    inbox.data?.filter(
-      (i) =>
-        !i.resolved &&
-        (i.kind === "approval" ||
-          (!i.readAt && (i.kind === "problem" || i.kind === "budget"))),
-    ).length ?? 0;
+  // Open asks and unread problems, counted on the server so it stays right however long the inbox gets.
+  const needsYou = counts.data?.attention ?? 0;
   const list = workspaces.data ?? [];
   const spent = list.reduce((n, w) => n + w.monthSpendUsd, 0);
   const budget = list.reduce((n, w) => n + w.budgetMonthUsd, 0);
@@ -301,13 +298,12 @@ export function Sidebar({
           : "invisible -translate-x-full md:visible",
       )}
     >
-      <div className="mb-4 flex h-8 items-center gap-2 px-2">
+      <div className="mb-4 flex h-10 items-center gap-2 px-2">
         <Link
           to="/"
           className="flex min-w-0 flex-1 items-center gap-2 text-ink no-underline hover:text-ink"
         >
-          <BrandMark height={18} className="shrink-0" />
-          <span className="text-base font-medium">Ubyss</span>
+          <Brand height={26} />
           <span className="ml-auto truncate text-xs text-muted">
             {me.org.name}
           </span>
@@ -341,28 +337,17 @@ export function Sidebar({
         onClick={() => newTask()}
         className="press mt-2 mb-6 flex h-9 items-center justify-center gap-2 rounded-lg bg-accent text-sm font-medium text-on-accent shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] transition-[background-color,transform] hover:bg-accent-fill-hover"
       >
-        <svg
-          width="16"
-          height="16"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={1.5}
-          strokeLinecap="round"
-          aria-hidden
-        >
-          <path d="M12 5v14M5 12h14" />
-        </svg>
+        <Icons.PlusIcon size={16} />
         New task
       </button>
 
       <div className="flex flex-col gap-0.5">
-        <NavLink to="/" exact icon={<HomeIcon size={16} />}>
+        <NavLink to="/" exact icon={<HomeIcon />}>
           Home
         </NavLink>
         <NavLink
           to="/inbox"
-          icon={<InboxIcon size={16} />}
+          icon={<InboxIcon />}
           end={
             needsYou > 0 ? (
               <span className="font-mono text-xs text-warn-ink">
@@ -387,18 +372,7 @@ export function Sidebar({
             className="flex h-7 flex-1 items-center gap-2 rounded-lg px-3 text-[13px] text-muted transition-colors hover:text-ink"
           >
             <span className="flex-1 text-left">Workspaces</span>
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth={1.5}
-              aria-hidden
-              className={cx("transition-transform", closed && "-rotate-90")}
-            >
-              <path d="m6 9 6 6 6-6" />
-            </svg>
+            <Icons.DownIcon size={14} className={cx("transition-transform", closed && "-rotate-90")} />
           </button>
           {canCreate ? (
             <Link
@@ -406,18 +380,7 @@ export function Sidebar({
               aria-label="Create a workspace"
               className="flex h-7 w-7 items-center justify-center rounded-lg text-muted no-underline transition-colors hover:bg-raised hover:text-ink"
             >
-              <svg
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth={1.5}
-                strokeLinecap="round"
-                aria-hidden
-              >
-                <path d="M12 5v14M5 12h14" />
-              </svg>
+              <Icons.PlusIcon size={14} />
             </Link>
           ) : null}
         </div>
@@ -434,13 +397,7 @@ export function Sidebar({
                 <NavLink
                   to={`/workspaces/${w.id}`}
                   {...ctx.bind(w)}
-                  icon={
-                    <span
-                      className="h-2 w-2 rounded-[2px]"
-                      style={{ background: markFor(w.id) }}
-                      aria-hidden
-                    />
-                  }
+                  icon={<WorkspaceAvatar id={w.id} value={w.avatar} size={22} />}
                   end={
                     w.waitingTasks > 0 ? (
                       <span className="font-mono text-xs text-warn-ink">
@@ -464,7 +421,7 @@ export function Sidebar({
       </div>
 
       <div className="flex flex-col gap-0.5">
-        <NavLink to="/connections" icon={<PlugIcon size={16} />}>
+        <NavLink to="/connections" icon={<PlugIcon />}>
           Connections
         </NavLink>
         <HoverCard
@@ -475,13 +432,13 @@ export function Sidebar({
         >
           <NavLink
             to="/insights"
-            icon={<SpendIcon size={16} />}
+            icon={<SpendIcon />}
             end={<SpendRing spent={spent} budget={budget} />}
           >
             Spend and activity
           </NavLink>
         </HoverCard>
-        <NavLink to="/settings" icon={<GearIcon size={16} />}>
+        <NavLink to="/settings" icon={<GearIcon />}>
           Settings
         </NavLink>
       </div>
@@ -544,17 +501,7 @@ export function Sidebar({
           ]}
           className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted transition-colors hover:bg-raised hover:text-ink"
         >
-          <svg
-            width="16"
-            height="16"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth={1.5}
-            aria-hidden
-          >
-            <path d="m6 9 6 6 6-6" />
-          </svg>
+          <Icons.DownIcon size={16} />
         </MenuButton>
       </div>
       <RenameWorkspaceDialog ws={renaming} onClose={() => setRenaming(null)} />

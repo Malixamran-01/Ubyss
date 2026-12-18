@@ -1,5 +1,8 @@
+import type { SpeechChoice } from "@ubyss/contract";
 import type {
+  InboxCountsDto,
   SearchResultsDto,
+  Decider,
   AuthStateDto,
   InviteDto,
   MeDto,
@@ -15,6 +18,10 @@ import type {
   ConnectionDto,
   ConnectionTestDto,
   EstimateDto,
+  Effort,
+  PlanDto,
+  OutputRating,
+  TaskPlanInput,
   InboxItemDto,
   ModelInfo,
   ToolInfo,
@@ -114,10 +121,10 @@ async function request<T>(
     // Browser writes must carry this header; cross-site forms cannot (SEC-001).
     headers: {
       "x-requested-with": "ubyss",
-      ...(body !== undefined ? { "content-type": "application/json" } : {}),
+      ...(body !== undefined ? { "content-type": body instanceof Blob ? body.type : "application/json" } : {}),
       ...headers,
     },
-    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    ...(body !== undefined ? { body: body instanceof Blob ? body : JSON.stringify(body) } : {}),
   });
   if (res.status === 204) return undefined as T;
   const data = await res.json().catch(() => null);
@@ -129,6 +136,12 @@ async function request<T>(
   }
   return data as T;
 }
+
+/** Page sizes for the lists that grow without end: the inbox, and a workspace's finished tasks. */
+export const INBOX_PAGE = 40;
+export const TASK_PAGE = 50;
+/** Where a newest-first list continues: the last shown item's time and id (the server's list cursor). */
+export const cursorOf = (item: { createdAt: string; id: string }) => `${item.createdAt}|${item.id}`;
 
 export const api = {
   // Accounts
@@ -270,6 +283,12 @@ export const api = {
   removeModule: (id: string) =>
     request<void>("DELETE", `/v1/modules/uploads/${id}`),
 
+  speechModels: () => request<SpeechChoice[]>("GET", "/v1/speech/models"),
+  transcribe: (choice: SpeechChoice, language: string, audio: Blob, signal: AbortSignal) => {
+    const params = new URLSearchParams({ connection: choice.connectionId, model: choice.id, destination: choice.destination });
+    if (language) params.set("language", language);
+    return request<{ text: string }>("POST", "/v1/speech/transcribe?" + params, audio, {}, signal);
+  },
   connections: () => request<ConnectionDto[]>("GET", "/v1/connections"),
   plugins: (query: {
     q?: string;
@@ -286,7 +305,7 @@ export const api = {
     );
   },
   pluginMeta: () =>
-    request<{ directory: boolean; redirectUri: string }>(
+    request<{ directory: boolean; gmail: boolean; speechHost?: string; redirectUri: string }>(
       "GET",
       "/v1/plugins/meta",
     ),
@@ -408,6 +427,7 @@ export const api = {
     request<WorkspaceDetailDto>("GET", `/v1/workspaces/${id}`),
   /** Exactly one of templateKey, answers, blank or package (WS-001, WS-005). */
   createWorkspace: (body: {
+    avatar?: string;
     templateKey?: string;
     answers?: BuilderAnswers;
     blank?: boolean;
@@ -435,20 +455,23 @@ export const api = {
     ),
   renameWorkspace: (
     workspaceId: string,
-    body: { name?: string; description?: string },
+    body: { avatar?: string; name?: string; description?: string },
   ) =>
     request<WorkspaceDetailDto>("PATCH", `/v1/workspaces/${workspaceId}`, body),
   deleteWorkspace: (workspaceId: string) =>
     request<void>("DELETE", `/v1/workspaces/${workspaceId}`),
   updateBudget: (
     workspaceId: string,
-    body: { taskUsd?: number; monthUsd?: number },
+    body: { taskUsd?: number; monthUsd?: number; plannerEnabled?: boolean },
   ) =>
     request<WorkspaceDetailDto>(
       "PATCH",
       `/v1/workspaces/${workspaceId}/budget`,
       body,
     ),
+  // Who answers "Ask first" rules here: a model role with criteria, or null for people.
+  setPermissionDecider: (workspaceId: string, decider: Decider | null) =>
+    request<WorkspaceDetailDto>("PUT", `/v1/workspaces/${workspaceId}/permission-decider`, { decider }),
   exportWorkspace: (workspaceId: string) =>
     request<unknown>("GET", `/v1/workspaces/${workspaceId}/export`),
   // What tasks may use (SRS 4.12).
@@ -554,6 +577,11 @@ export const api = {
   activeTasks: () => request<RunSummaryDto[]>("GET", "/v1/tasks"),
   tasks: (workspaceId: string) =>
     request<RunSummaryDto[]>("GET", `/v1/workspaces/${workspaceId}/tasks`),
+  /** Finished tasks older than `before` (a list cursor), a page at a time. */
+  olderTasks: (workspaceId: string, before: string, limit = TASK_PAGE) =>
+    request<RunSummaryDto[]>("GET", `/v1/workspaces/${workspaceId}/tasks?${new URLSearchParams({ before, limit: String(limit) })}`),
+  rateOutput: (runId: string, stepId: string, rating: OutputRating) =>
+    request<OutputRating>("PUT", "/v1/tasks/" + runId + "/steps/" + stepId + "/rating", rating),
   task: (id: string) => request<RunDetailDto>("GET", `/v1/tasks/${id}`),
   estimate: (
     workspaceId: string,
@@ -564,15 +592,22 @@ export const api = {
       taskTypeId,
       brief,
     }),
+  /** Expected cost per model step, the total at each effort, and the moves that fit a budget (COST-008). */
+  plan: (
+    workspaceId: string,
+    taskTypeId: string,
+    body: { brief: Record<string, string>; budgetUsd?: number | null; effort?: Effort | null; keep?: string[] },
+  ) => request<PlanDto>("POST", `/v1/workspaces/${workspaceId}/plan`, { taskTypeId, ...body }),
   startTask: (
     workspaceId: string,
     taskTypeId: string,
     brief: Record<string, string>,
+    plan?: TaskPlanInput,
   ) =>
     request<RunDetailDto>(
       "POST",
       `/v1/workspaces/${workspaceId}/tasks`,
-      { taskTypeId, brief },
+      { taskTypeId, brief, ...(plan ? { plan } : {}) },
       { "idempotency-key": crypto.randomUUID() },
     ),
   /** The whole tree a task belongs to, as one trace. */
@@ -678,10 +713,25 @@ export const api = {
     }).toString();
     return request<AuditPageDto>("GET", `/v1/audit${q ? `?${q}` : ""}`);
   },
+  // Carry on a failed or cancelled task where it stopped; "saved" picks up edits to its workflow.
+  resumeTask: (id: string, workflow: "saved" | "original" = "saved") =>
+    request<RunDetailDto>("POST", `/v1/tasks/${id}/resume`, { workflow }),
   cancelTask: (id: string) =>
     request<RunDetailDto>("POST", `/v1/tasks/${id}/cancel`),
 
   inbox: () => request<InboxItemDto[]>("GET", "/v1/inbox"),
+  /** One page of an inbox view, newest first, continued from `before`. */
+  inboxPage: (q: { view?: "needs" | "done" | "problems" | "attention"; workspaceId?: string; before?: string; limit?: number }) => {
+    const qs = new URLSearchParams({ limit: String(q.limit ?? INBOX_PAGE) });
+    if (q.view) qs.set("view", q.view);
+    if (q.workspaceId) qs.set("workspaceId", q.workspaceId);
+    if (q.before) qs.set("before", q.before);
+    return request<InboxItemDto[]>("GET", `/v1/inbox?${qs}`);
+  },
+  inboxCounts: (workspaceId?: string) =>
+    request<InboxCountsDto>("GET", `/v1/inbox/counts${workspaceId ? `?workspaceId=${workspaceId}` : ""}`),
+  markAllRead: (workspaceId?: string) =>
+    request<{ marked: number }>("POST", "/v1/inbox/read-all", workspaceId ? { workspaceId } : {}),
   markRead: (id: string) =>
     request<InboxItemDto>("POST", `/v1/inbox/${id}/read`),
   decide: (

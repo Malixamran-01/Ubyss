@@ -850,4 +850,141 @@ update connections set module_id = 'ubyss/' || substr(module_id, 10) where modul
 update usage_ledger set module_id = 'ubyss/' || substr(module_id, 10) where module_id like 'conclave/%';
 `,
   },
+  {
+    id: "0022_deciders",
+    sql: `
+-- An approval may be answered by a model role instead of a person. The decider (role, what to check,
+-- what to do when unsure) is kept with the approval; auto_status is 'deciding' until the model has
+-- answered, then 'decided' or 'unsure' (handed to people). decided_by_role names the role that decided.
+alter table approvals add column if not exists decider jsonb;
+alter table approvals add column if not exists auto_status text;
+alter table approvals add column if not exists auto_reason text;
+alter table approvals add column if not exists decided_by_role text;
+-- Who answers "Ask first" rules in a workspace when not a person.
+alter table workspaces add column if not exists permission_decider jsonb;
+`,
+  },
+  {
+    id: "0023_resume",
+    sql: `
+-- A failed or cancelled task can be resumed in place: steps that succeeded keep their results and only
+-- what failed, and what comes after it, runs again. resumed_at starts fresh counts for retries and the
+-- per-task call caps; resume_calls is the call count at that moment; resumes counts how often.
+alter table runs add column if not exists resumed_at timestamptz;
+alter table runs add column if not exists resume_calls integer not null default 0;
+alter table runs add column if not exists resumes integer not null default 0;
+`,
+  },
+  {
+    id: "0024_cost_plans",
+    sql: `
+-- The model catalog: prices, limits and abilities of models from public lists (LiteLLM's price map,
+-- OpenRouter's model list), one row per list, refreshed daily. Shared by every org: it holds no
+-- customer data. A failed refresh keeps the last good list and records why.
+create table if not exists model_catalog (
+  source text primary key,
+  url text,
+  fetched_at timestamptz,
+  entries jsonb not null default '[]',
+  error text
+);
+-- The budget plan a task was started with: its ceiling and the steps moved to another model or effort.
+alter table runs add column if not exists plan jsonb;
+`,
+  },
+  {
+    id: "0025_plan_history",
+    sql: `create index if not exists runs_plan_history on runs (task_type_id, created_at desc, id desc);`,
+  },
+  {
+    id: "0026_output_ratings",
+    sql: `create table if not exists output_ratings (
+      step_id uuid not null references run_steps(id) on delete cascade,
+      user_id uuid not null references users(id) on delete cascade,
+      requirements smallint not null check (requirements between 0 and 100),
+      grounding smallint check (grounding between 0 and 100),
+      creativity smallint check (creativity between 0 and 100),
+      primary key(step_id, user_id)
+    );`,
+  },
+  {
+    id: "0027_planner_beta",
+    sql: `alter table workspaces add column if not exists planner_enabled boolean not null default false;`,
+  },
+  {
+    id: "0028_delivery_and_accounting",
+    sql: `
+create index if not exists held_by_connection on budget_reservations(connection_id) where status = 'held';
+create index if not exists held_by_run on budget_reservations(run_id) where status = 'held';
+alter table connections add column if not exists config_revision integer not null default 0;
+update connections set status = 'unknown', status_detail = 'Verify with your next dictation.', last_checked_at = null
+  where module_id like 'ubyss/speech-%' and status = 'working';
+create index if not exists channel_sending on channel_messages(next_try_at) where status = 'sending';
+create table if not exists channel_inbox (
+  id bigserial primary key,
+  connection_id uuid not null references connections(id) on delete cascade,
+  event_key text not null,
+  payload jsonb,
+  available_at timestamptz not null default now(),
+  attempts integer not null default 0,
+  run_id uuid,
+  unique(connection_id, event_key)
+);
+create index if not exists channel_inbox_due on channel_inbox(connection_id, available_at, id) where payload is not null;
+`,
+  },
+  {
+    id: "0029_inbox_give_up",
+    sql: `
+-- A chat event that keeps failing is set aside after a few tries: its payload is cleared and the last
+-- error kept, so it no longer comes back every ten minutes.
+alter table channel_inbox add column if not exists error text;
+`,
+  },
+  {
+    id: "0030_delivery_scans_and_retention",
+    sql: `
+-- Delivery reads only what has not gone out: pending, held for quiet hours, or claimed by a server.
+create index if not exists inbox_to_deliver on inbox_items (created_at) where delivery in ('pending', 'held', 'sending');
+-- Old events and chat-event keys are cleared after a while; these say how old each is.
+create index if not exists outbox_published on outbox (published_at) where published_at is not null;
+alter table channel_inbox add column if not exists received_at timestamptz not null default now();
+create index if not exists channel_inbox_done on channel_inbox (received_at) where payload is null;
+-- A step past the call caps holds a claim until it ends, so steps running side by side count each other.
+create table if not exists call_claims (
+  run_id uuid not null references runs(id) on delete cascade,
+  step_key text not null,
+  root_run_id uuid not null,
+  connection_id uuid,
+  at timestamptz not null default now(),
+  primary key (run_id, step_key)
+);
+create index if not exists call_claims_root on call_claims (root_run_id, connection_id);
+`,
+  },
+  {
+    id: "0031_workspace_avatars",
+    sql: `
+alter table workspaces add column if not exists avatar text;
+with numbered as (
+  select id, row_number() over (partition by org_id order by created_at, id) as seq
+  from workspaces where archived_at is null
+)
+update workspaces w set avatar = lpad((((n.seq - 1) % 48) + 1)::text, 2, '0')
+from numbered n where w.id = n.id and w.avatar is null;
+create table if not exists workspace_images (
+  workspace_id uuid primary key references workspaces(id) on delete cascade,
+  image bytea not null
+);
+`,
+  },
+  {
+    id: "0032_paged_lists",
+    sql: `
+-- The inbox and a workspace's task list are read a page at a time, newest first.
+create index if not exists inbox_user_created on inbox_items (user_id, created_at desc);
+create index if not exists runs_workspace_settled on runs (workspace_id, created_at desc)
+  where parent_run_id is null and status in ('succeeded', 'failed', 'cancelled');
+`,
+  },
 ];

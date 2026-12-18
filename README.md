@@ -54,6 +54,30 @@ npm start
 
 Open http://127.0.0.1:8787 and create the owner account. Then add a connection (the **Mock model** needs no key and costs nothing), create a workspace from **Research Brief**, and run a task. Invite your team from **Settings → Members**.
 
+### Planning a task budget (Beta)
+
+In **Workspace Settings → Cost-aware planner**, enable the beta for the workspace. It is off by default. Estimates, suggested models and quality scores are experimental. Disabling it hides the controls, blocks new plans and stops future automatic reviews. Existing tasks keep their selected models and budget limits. Standard spending limits always apply.
+
+Choose **Budget** under a new task to compare effort levels or set a dollar limit. Review the connection and model for each step before starting. A cheaper model can send the step's inputs to a different provider. Select **Keep default** to preserve the original model and effort for that step. **Remove plan** restores the normal workflow and workspace budget.
+
+Estimates use the median token counts from up to 20 successful executions per step in the latest 200 runs, falling back to the prompt and output target. With a dollar limit, the planner compares combinations of models and effort across steps. It estimates reliability per step, connection and model as (successful attempts + 4) / (attempts + 5). Failures and directly requested revisions count against reliability. A model switch costs 0.04 score points and each effort reduction costs 0.01. A higher-priced alternative needs at least three recorded attempts. The search keeps up to 64 cost/reliability tradeoffs per step and 256 across steps, so large searches are approximate. Without a dollar limit, the selected models stay in place. It cannot guarantee quality or the final provider bill. Unpriced steps are excluded from totals. A word target guides the model and tightens its token allowance, so exact word counts can vary.
+
+### Reviewing output quality
+
+In a text or JSON step choose **Quality review → Auto** (workflow field `qualityJudge: "auto"`). Reviews are off by default. Existing pinned reviewer IDs remain supported. Auto compares the full estimated input and output price of independent text models on the execution connection and selects the least expensive eligible one. Models with no price, insufficient capacity or explicit lack of JSON support are excluded. The reviewer receives the full rendered task, role instructions and response. Include trusted source material in the prompt for factual checks.
+
+The reviewer scores requirement compliance, source grounding and creativity out of 100. Creativity applies to creative tasks. Grounding requires matching quotes from the prompt and answer. This checks consistency with supplied sources. It does not independently verify the sources or establish real-world truth. Treat scores as fallible model judgments.
+
+Each eligible answer gets at most one extra call with a 200-token output limit and a 12-second timeout. The planner includes a review allowance of up to 5% of estimated generation cost, capped at $0.001. Execution checks that limit against actual generation cost and skips expensive, unpriced or oversized reviews. Actual usage is billed even for malformed review responses. Review failures leave the original result intact. Task details show scores or the reason a review was skipped.
+
+Open a completed step and choose **Rate this output** to score requirements from 0 to 100. Grounding and creativity are optional. Anyone allowed to run tasks can rate an answer, even if reviews were off or skipped. Editing replaces your previous rating. Each output contributes once, using the average of its human ratings for each dimension.
+
+Within the latest 200 runs, the planner compares paired human and machine scores for each workflow step, connection, reviewer and dimension. It adds the sum of human minus machine scores divided by the number of pairs plus five to other machine scores, capped at ±20 points. Direct ratings take precedence on the rated output. This adjustment runs locally without another inference call.
+
+For the same step, model and connection, the optimizer adjusts reliability by the average score difference from 75, divided by 100. Weights are 50% requirements, 35% grounding and 15% creativity. Missing scores have zero effect. Three neutral prior reviews reduce the influence of small samples.
+
+The server refreshes public LiteLLM and OpenRouter prices daily. Set `UBYSS_MODEL_CATALOG=off` to disable external refreshes.
+
 For development with hot reload, run the API and the Vite dev server in two terminals, then open http://localhost:5173:
 
 ```bash
@@ -279,3 +303,21 @@ Every outside system is a module. To add one, write a `defineModule({ manifest, 
 - more channels, each one module on the channel port: Discord, Microsoft Teams, WhatsApp, Google Chat, Mattermost, Matrix, SMS, and a generic webhook channel; others on demand
 - the marketplace
 - the Standard and Scale profiles
+
+## Dictation
+
+Use the microphone in task briefs, answers and change requests. Click to start and click the checkmark to transcribe. Escape or the cancel button discards the recording. The menu beside the microphone lets you choose an input, choose a language or enable hold to record. With hold enabled, press and release the microphone or use Space while it has focus. Each recording stops at two minutes. Review the editable text before sending.
+
+Microphone access requires localhost or HTTPS and browser permission. On-device dictation uses a pinned, checksum-verified multilingual Whisper Small model (about 252 MB). Builds and the Docker image do not include it: run `npm run speech:download` once to fetch it from Hugging Face. Without it, choose a speech provider instead. Once downloaded, the browser loads it from Ubyss when you open dictation settings or start recording and caches it when possible. The default Whisper Small model processes audio locally in a browser worker. Transcribed text follows the usual draft and task settings. Device and language preferences are saved locally. Local Auto detects one language from the first 30 seconds. Select a specific language for short clips or if detection is inaccurate.
+
+### Optional speech connections
+
+Use Dictation settings → Connect a speech provider to open the filtered Connections catalogue. Saving a connection keeps local dictation selected. Choose a model under Voice model to send future recordings to that provider through Ubyss. Choices are personal and saved per user in the browser. Return to Whisper Small for local processing. A failed request leaves the draft intact and never retries with another provider.
+
+OpenAI GPT-Transcribe, ElevenLabs Scribe v3 and v2, Deepgram Nova-3 and Sarvam Saaras v4 use personal API keys. Credentials are checked on first transcription. Provider billing and retention policies apply separately from task budgets. Sarvam recordings stop at 30 seconds. Administrators can set UBYSS_SPEECH_URL to a full OpenAI-compatible audio transcription endpoint and UBYSS_SPEECH_MODEL to its model identifier, then recreate the service. Use HTTPS or an isolated trusted local network. This can connect an existing Qwen3-ASR deployment with a compatible API. The model server is deployed separately.
+
+## Gmail for workflows and approvals
+
+The server administrator enables the Gmail API in Google Cloud, configures the consent audience and creates a web OAuth client. Register the exact callback shown in Connections, normally `http://localhost:8787/v1/oauth/callback` locally. Set `UBYSS_GMAIL_CLIENT_ID` and `UBYSS_GMAIL_CLIENT_SECRET` in the server environment (Compose reads `.env`) and recreate the service. For a testing audience, add the Google account as a test user. See [Google OAuth setup](https://developers.google.com/identity/protocols/oauth2/web-server) and [Gmail scope verification](https://developers.google.com/workspace/gmail/api/auth/scopes). The read-only scope is restricted and grants mailbox-wide read access. Ubyss checks the account profile and pending approval threads. The send scope allows sending mail.
+
+In Connections, choose Gmail and Sign in with Google. Workflows can use the personal `send_email` tool with `to`, `subject` and `text`. For approvals add Gmail in workspace Settings under Channels, select Approvals and save. Reply directly from that same account with `okay` or `reject` alone. Ubyss checks the Sent reply and your workspace permissions. Incoming email cannot start tasks.

@@ -8,7 +8,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { api } from "../../../lib/api";
-import { useCan, useWorkspaceCan } from "../../../lib/auth";
+import { useMe, useCan, useWorkspaceCan } from "../../../lib/auth";
 import { ago, clock } from "../../../lib/format";
 import {
   Button,
@@ -25,6 +25,7 @@ import {
   Select,
   useContextMenu,
   type MenuItem,
+  ErrorLine,
 } from "../../../ui";
 import {
   ChatIcon,
@@ -36,6 +37,7 @@ import {
 } from "../../../ui/icons";
 
 const APP: Record<string, string> = {
+  "ubyss/gmail": "Gmail",
   "ubyss/slack": "Slack",
   "ubyss/telegram": "Telegram",
   "ubyss/email": "Email",
@@ -113,14 +115,16 @@ function ChannelForm({
     enabled: !!connectionId,
     retry: false,
   });
-  const field = addressOf(moduleId);
+  const gmail = moduleId === "ubyss/gmail";
+  const destination = gmail ? setup.data?.addresses?.[0]?.id ?? "" : address;
+  const field = gmail ? { label: "Google account", placeholder: "", help: "Reply okay or reject to an approval email from this account." } : addressOf(moduleId);
   const save = useMutation({
     mutationFn: () => {
       const body = {
         name,
-        address,
+        address: destination,
         sends,
-        taskTypeId: taskTypeId || null,
+        taskTypeId: gmail ? null : taskTypeId || null,
         whoCanStart: who,
       };
       return editing
@@ -182,13 +186,14 @@ function ChannelForm({
         <div className="flex flex-wrap gap-2">
           <Input
             id="channel-address"
-            value={address}
+            readOnly={gmail}
+            value={destination}
             onChange={(e) => setAddress(e.target.value)}
             placeholder={field.placeholder}
             className="min-w-[220px] flex-1 font-mono"
             required
           />
-          {picked.length ? (
+          {!gmail && picked.length ? (
             <div className="w-56">
               <Select
                 id="channel-pick"
@@ -245,7 +250,7 @@ function ChannelForm({
         </p>
       </fieldset>
 
-      <div className="grid gap-4 sm:grid-cols-2">
+      {!gmail && <div className="grid gap-4 sm:grid-cols-2">
         <Field
           label="A message here starts"
           htmlFor="channel-task"
@@ -287,14 +292,14 @@ function ChannelForm({
             </p>
           </div>
         ) : null}
-      </div>
+      </div>}
 
       <ErrorNote error={save.error} />
       <div className="flex gap-2">
         <Button
           type="submit"
           variant="primary"
-          disabled={save.isPending || !connectionId}
+          disabled={save.isPending || !connectionId || !destination}
         >
           {save.isPending ? "Saving…" : editing ? "Save changes" : "Add channel"}
         </Button>
@@ -348,7 +353,7 @@ function AccountRow({ connectionId, name, moduleId }: { connectionId: string; na
         </span>
         {s?.identifiesByEmail ? (
           <span className="text-xs text-muted">
-            You are matched by your account's email address
+            {moduleId === "ubyss/gmail" ? "Replies use the connection owner’s workspace permissions" : "You are matched by your account’s email address"}
           </span>
         ) : mine ? (
           <span className="flex items-center gap-3 text-xs">
@@ -411,7 +416,7 @@ function AccountRow({ connectionId, name, moduleId }: { connectionId: string; na
 
       {s && s.receiveMode === "poll" ? (
         <p className="m-0 text-xs text-muted">
-          Reads new messages every few seconds, so no public address is needed.
+          {moduleId === "ubyss/gmail" ? "Checks pending approval threads for replies." : "Reads new messages every few seconds, so no public address is needed."}
         </p>
       ) : null}
       {s && s.receiveMode === "webhook" && canManage ? (
@@ -572,8 +577,9 @@ export function ChannelsCard({ ws }: { ws: WorkspaceDetailDto }) {
     queryFn: () => api.connections(),
     enabled: canEdit,
   });
+  const me = useMe();
   const chats = (connections.data ?? []).filter((c) =>
-    c.ports.some((p) => p.startsWith("channel@")),
+    (c.moduleId !== "ubyss/gmail" || (c.oauth?.signedIn && c.personal?.userId === me.user.id)) && c.ports.some((p) => p.startsWith("channel@")),
   );
   const [editing, setEditing] = useState<ChannelDto | "new" | null>(null);
   const [viewing, setViewing] = useState<ChannelDto | null>(null);
@@ -623,7 +629,7 @@ export function ChannelsCard({ ws }: { ws: WorkspaceDetailDto }) {
   const accounts = [...new Map(list.map((c) => [c.connectionId, c])).values()];
 
   return (
-    <Card as="section" className="flex flex-col gap-4 p-5 lg:col-span-2">
+    <Card as="section" className="flex flex-col gap-4 p-5 col-span-full">
       <div className="flex flex-wrap items-start gap-3">
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <h2 className="m-0 text-[15px] font-medium">Channels</h2>
@@ -678,10 +684,7 @@ export function ChannelsCard({ ws }: { ws: WorkspaceDetailDto }) {
                   {!c.enabled ? (
                     <span className="text-muted">Off: nothing goes out or comes in</span>
                   ) : c.lastError ? (
-                    <span className="flex items-start gap-1.5 text-bad">
-                      <WarnIcon />
-                      <span>Last message did not go out: {c.lastError}</span>
-                    </span>
+                    <ErrorLine raw={c.lastError} label="Last message did not go out" />
                   ) : (
                     <span className="text-muted">
                       {c.lastSentAt ? `Last sent ${ago(c.lastSentAt)}` : "Nothing sent yet"}
@@ -708,7 +711,7 @@ export function ChannelsCard({ ws }: { ws: WorkspaceDetailDto }) {
       {canEdit && !chats.length && connections.isSuccess ? (
         <p className="m-0 text-[13px] text-muted">
           To add one, first connect Slack, Telegram or email in{" "}
-          <Link to="/connections">Connections</Link>.
+          <Link to="/connections" className="underline underline-offset-2">Connections</Link>.
         </p>
       ) : null}
 

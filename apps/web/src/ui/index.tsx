@@ -1,3 +1,4 @@
+import * as Icons from "./icons";
 import type {
   ButtonHTMLAttributes,
   ComponentProps,
@@ -144,55 +145,17 @@ export function Loader({
 
 export function StatusGlyph({
   glyph,
-  size = 16,
+  size = 18,
 }: {
   glyph: Glyph;
   size?: number;
 }) {
-  const p = {
-    width: size,
-    height: size,
-    viewBox: "0 0 24 24",
-    fill: "none",
-    stroke: "currentColor",
-    strokeWidth: 1.5,
-    strokeLinecap: "round" as const,
-    strokeLinejoin: "round" as const,
-    "aria-hidden": true,
-  };
-  if (glyph === "wait")
-    return (
-      <svg {...p}>
-        <circle cx="12" cy="12" r="9" />
-        <circle cx="12" cy="12" r="2" fill="currentColor" />
-      </svg>
-    );
   if (glyph === "run") return <Loader size={size} />;
-  if (glyph === "done")
-    return (
-      <svg {...p}>
-        <path d="m5 12 5 5L20 7" />
-      </svg>
-    );
-  if (glyph === "fail")
-    return (
-      <svg {...p}>
-        <circle cx="12" cy="12" r="9" />
-        <path d="M15 9l-6 6M9 9l6 6" />
-      </svg>
-    );
-  if (glyph === "off")
-    return (
-      <svg {...p}>
-        <circle cx="12" cy="12" r="9" />
-        <path d="M8 12h8" />
-      </svg>
-    );
-  return (
-    <svg {...p}>
-      <circle cx="12" cy="12" r="9" strokeDasharray="3 3" />
-    </svg>
-  );
+  const Icon = {
+    wait: Icons.ClockIcon, done: Icons.ResultIcon, fail: Icons.ProblemIcon,
+    off: Icons.OffIcon, idle: Icons.IdleIcon,
+  }[glyph];
+  return <Icon size={size} />;
 }
 
 /** A line icon in the state's colour and the state in words. `iconOnly` keeps the words for screen readers. */
@@ -541,25 +504,26 @@ export function ErrorNote({ error }: { error: unknown }) {
 export function PlainErrorText({
   raw,
   compact,
+  noMark,
 }: {
   raw: unknown;
   compact?: boolean;
+  /** Inside an ErrorLine, which already shows the mark. */
+  noMark?: boolean;
 }) {
   const p = plainError(raw);
   const [open, setOpen] = useState(false);
   const extra = p.detail && p.detail.replace(/\.$/, "") !== p.summary;
+  // Errors stay quiet: a small red mark, the words in the text colour, no red box.
   return (
-    <div
-      className={cx(
-        "flex gap-2.5 text-[13px]",
-        !compact && "rounded-lg border border-bad-line bg-bad-soft px-3 py-2.5",
+    <div className={cx("flex gap-2.5 text-[13px]", !compact && "py-0.5")}>
+      {noMark ? null : (
+        <span className="mt-0.5 shrink-0 text-bad">
+          <StatusGlyph glyph="fail" size={compact ? 14 : 16} />
+        </span>
       )}
-    >
-      <span className="mt-px shrink-0 text-bad">
-        <StatusGlyph glyph="fail" size={16} />
-      </span>
       <div className="flex min-w-0 flex-col gap-0.5">
-        <span className="font-medium text-ink">{p.summary}</span>
+        <span className="text-ink [overflow-wrap:anywhere]">{p.summary}</span>
         {p.hint ? <span className="text-ink-2">{p.hint}</span> : null}
         {extra ? (
           <>
@@ -580,6 +544,38 @@ export function PlainErrorText({
         ) : null}
       </div>
     </div>
+  );
+}
+
+/**
+ * An error where space is short (a row, a card's status line): a small red mark and a word, with the
+ * whole error one click away. Never a full red line.
+ */
+export function ErrorLine({ raw, label = "Failed" }: { raw: unknown; label?: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <span className="flex min-w-0 flex-col gap-1.5">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={(e) => {
+          e.stopPropagation();
+          setOpen((o) => !o);
+        }}
+        className="flex w-fit items-center gap-1.5 text-[13px] text-ink-2 transition-colors hover:text-ink"
+      >
+        <span className="shrink-0 text-bad">
+          <StatusGlyph glyph="fail" size={14} />
+        </span>
+        {label}
+        <Icons.RightIcon size={14} className={cx("text-muted transition-transform", open && "rotate-90")} />
+      </button>
+      {open ? (
+        <span className="block pl-5 text-[13px]">
+          <PlainErrorText raw={raw} compact noMark />
+        </span>
+      ) : null}
+    </span>
   );
 }
 
@@ -673,19 +669,7 @@ export function Fold({
       className={cx("group border-t border-line-soft", className)}
     >
       <summary className="flex h-10 cursor-pointer list-none items-center gap-2 text-[13px] text-ink transition-colors select-none hover:text-ink [&::-webkit-details-marker]:hidden">
-        <svg
-          width="14"
-          height="14"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={1.5}
-          strokeLinecap="round"
-          aria-hidden
-          className="shrink-0 text-muted transition-transform duration-150 group-open:rotate-90"
-        >
-          <path d="m9 6 6 6-6 6" />
-        </svg>
+        <Icons.RightIcon size={14} className="shrink-0 text-muted transition-transform duration-150 group-open:rotate-90" />
         <span className="font-medium">{title}</span>
         <span className="min-w-0 flex-1 truncate text-right text-xs text-muted group-open:invisible">
           {summary}

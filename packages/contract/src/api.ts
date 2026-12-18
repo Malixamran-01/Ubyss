@@ -1,11 +1,12 @@
 import type { CostSource } from "./call";
 import type {
+  Decider,
   InputField,
   Step,
   StepKind,
   WorkflowDefinition,
 } from "./workflow";
-import type { PortRef } from "./ports";
+import type { Effort, PortRef } from "./ports";
 
 /** Shapes the REST API returns. Shared with the web app so they never drift. */
 
@@ -66,6 +67,7 @@ export interface ConnectionDto {
   /** Non-secret config only; secrets are never returned (CON-002). */
   config: Record<string, unknown>;
   secretKeys: string[];
+  disabled?: boolean;
   status: ConnectionStatus;
   statusDetail: string | null;
   spendLimitUsd: number | null;
@@ -264,6 +266,9 @@ export interface RoleInput {
 }
 
 export interface WorkspaceDto {
+  /** Two-digit preset or the revision of a workspace image. */
+  avatar?: string | null;
+  plannerEnabled: boolean;
   id: string;
   name: string;
   description: string;
@@ -283,6 +288,8 @@ export interface WorkspaceDto {
 export interface WorkspaceDetailDto extends WorkspaceDto {
   roles: RoleDto[];
   taskTypes: TaskTypeDto[];
+  /** Who answers "Ask first" rules here when not a person: a model role and what it checks. */
+  permissionDecider: Decider | null;
   /** The caller's effective role here, after any per-workspace override. */
   yourRole?: RoleName;
 }
@@ -328,6 +335,8 @@ export interface FileDto {
 }
 
 export interface StepDto {
+  myRating?: OutputRating;
+  review?: { judge: string; costUsd: number; scores: OutputQuality | null; reason?: string };
   id: string;
   key: string;
   kind: Step["kind"];
@@ -355,6 +364,11 @@ export interface StepDto {
   permission?: { approvalId: string };
   /** An approval step waiting on a person: the approval to decide. */
   approval?: { approvalId: string };
+  /**
+   * A model role answering this step's approval (or its "Ask first" permission) in place of a person:
+   * deciding now, unsure (so a person is asked), or decided, with its reason.
+   */
+  decider?: { role: string; state: "deciding" | "unsure" | "decided"; reason: string | null; decision: "approve" | "reject" | "changes" | null };
   /** The run or execution id in the outside system. */
   externalId?: string;
   /** Files the step made. */
@@ -390,10 +404,14 @@ export interface RunSummaryDto {
   stepsDone: number;
   /** Key of the step running or waiting now, if any. */
   currentStep: string | null;
+  /** How many times it was resumed after failing or being cancelled. */
+  resumes?: number;
 }
 
 export interface RunDetailDto extends RunSummaryDto {
   brief: Record<string, string>;
+  /** The budget plan it was started with: the ceiling and the steps moved off their role's model or effort. */
+  plan?: TaskPlanInput;
   output: string | null;
   /** Files that are part of the result, when the result step made any. */
   files?: FileDto[];
@@ -460,6 +478,17 @@ export interface InboxItemDto {
   createdAt: string;
 }
 
+/** How many items each inbox view holds over the whole history ("attention" is Home's "Needs you"). */
+export interface InboxCountsDto {
+  all: number;
+  needs: number;
+  done: number;
+  problems: number;
+  attention: number;
+  /** Notes (results, problems, budget) not yet read: what "Mark all read" would clear. */
+  unread: number;
+}
+
 export type Confidence = "none" | "low" | "medium" | "high";
 
 export interface EstimateDto {
@@ -469,6 +498,106 @@ export interface EstimateDto {
   confidence: Confidence;
   basis: string;
   medianSeconds: number | null;
+}
+
+/** One way to run a model step: which connection and model, at what effort, and what it should cost. */
+export interface OutputQuality extends OutputRating {
+  judge: string;
+}
+
+export interface OutputRating {
+  requirements: number;
+  creativity: number | null;
+  grounding: number | null;
+}
+
+export interface PlanChoiceDto {
+  /** Conservative allowance already included in usd. */
+  reviewAllowanceUsd?: number;
+  quality?: OutputQuality & { samples: number; humanSamples: number };
+  performance?: { successes: number; attempts: number };
+  connectionId: string;
+  connectionName: string;
+  model: string;
+  effort: Effort | null;
+  /** The output cap the call gets. */
+  maxTokens: number;
+  inputTokens: number;
+  outputTokens: number;
+  /** Expected cost of the step; null when the model has no known price. */
+  usd: number | null;
+}
+
+export interface PlanStepDto {
+  key: string;
+  roleName: string;
+  /** Where the token counts come from: this step's past runs, or its prompt and settings. */
+  basis: "history" | "prompt";
+  /** What the role uses. */
+  usual: PlanChoiceDto;
+  /** What this plan runs. Same as `usual` when the step keeps its model. */
+  chosen: PlanChoiceDto;
+  /** Why the step cannot move: kept in the workflow or for this task, makes a file, or has no eligible alternative. */
+  kept: "workflow" | "task" | "media" | "none" | null;
+  /** Eligible alternatives for the step, most expensive first. */
+  options: PlanChoiceDto[];
+}
+
+/**
+ * A budget plan for one task (COST-008): what each model step is expected to cost, and, when a budget
+ * is set, the preferred combination of models and effort within it.
+ */
+export interface PlanDto {
+  /** The budget asked for, after capping it at the workspace's limit per task; null = none. */
+  budgetUsd: number | null;
+  /** The workspace's limit per task. */
+  limitUsd: number;
+  /** Expected cost with every role's own model and effort. */
+  usualUsd: number;
+  /** Expected cost of this plan. */
+  plannedUsd: number;
+  /** The cheapest this task could run with every move made. */
+  floorUsd: number;
+  /** Tools, external calls and sub-tasks: counted at their price and never moved. */
+  fixedUsd: number;
+  /** True when the plan's expected cost is within the budget (or there is no budget). */
+  fits: boolean;
+  /** Steps with no known price, so the totals may be low. */
+  unpriced: number;
+  /** Expected cost at each effort, with every role's own model. */
+  byEffort: { effort: Effort; usd: number }[];
+  steps: PlanStepDto[];
+  /** One plain sentence on what the plan did, or why it could not. */
+  note: string;
+  /** When the model catalog last refreshed its prices; null when it never has. */
+  pricesCheckedAt: string | null;
+}
+
+/** What a task runs with instead of its roles' own choices, from a plan. */
+export interface TaskPlanInput {
+  /** Hard ceiling for this task; capped at the workspace's limit per task. */
+  budgetUsd?: number;
+  steps?: Record<string, { connectionId: string; model: string; effort?: Effort | null }>;
+}
+
+/** One model in the shared catalog of prices and limits. */
+export interface CatalogModelDto {
+  source: "litellm" | "openrouter";
+  provider: string;
+  model: string;
+  mode: string;
+  inputPerMTok: number | null;
+  outputPerMTok: number | null;
+  cacheReadPerMTok: number | null;
+  cacheWritePerMTok: number | null;
+  perImageUsd: number | null;
+  contextTokens: number | null;
+  maxOutputTokens: number | null;
+  supports: { tools?: boolean; vision?: boolean; json?: boolean; reasoning?: boolean };
+}
+
+export interface CatalogStatusDto {
+  sources: { source: "litellm" | "openrouter"; url: string | null; fetchedAt: string | null; models: number; error: string | null }[];
 }
 
 // ------------------------------------------------------------ accounts (ACC)

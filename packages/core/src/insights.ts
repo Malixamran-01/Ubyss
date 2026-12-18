@@ -83,7 +83,8 @@ export class Insights {
     );
     const decisions = await this.db.query<{ step_id: string; decision: string | null; note: string | null; decided_at: Date | null; name: string | null }>(
       `select a.step_id, a.decision, a.note, a.decided_at,
-              case when t.id is not null then coalesce(u.name, 'Someone') || ', with the token “' || t.name || '”' else u.name end as name
+              case when a.decided_by_role is not null then a.decided_by_role || ' (a model)'
+                   when t.id is not null then coalesce(u.name, 'Someone') || ', with the token “' || t.name || '”' else u.name end as name
          from approvals a join runs r on r.id = a.run_id left join users u on u.id = a.decided_by left join api_tokens t on t.id = a.decided_token_id
         where r.root_run_id = $1 and a.org_id = $2 order by a.requested_at`,
       [rootId, actor.orgId],
@@ -180,6 +181,8 @@ export class Insights {
       });
     }
 
+    // A quality review is a second call to the same connection, made after the step's own.
+    const reviewed = new Set(steps.filter((s) => (s.input as { reviewCalled?: boolean } | null)?.reviewCalled).map((s) => s.id));
     const systems = new Map<string, TraceSystemDto>();
     const stepSpans = spans.filter((s) => s.type === "step");
     for (const s of stepSpans) {
@@ -196,7 +199,7 @@ export class Insights {
         costUsd: 0,
         busyMs: 0,
       };
-      entry.calls += 1;
+      entry.calls += reviewed.has(s.id) ? 2 : 1;
       if (s.status === "failed") entry.failures += 1;
       entry.costUsd += s.selfCostUsd;
       entry.busyMs += Math.max(0, new Date(s.finishedAt ?? Date.now()).getTime() - new Date(s.startedAt).getTime());

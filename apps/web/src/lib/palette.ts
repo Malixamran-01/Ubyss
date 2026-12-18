@@ -71,6 +71,7 @@ export const PORT_GROUPS: Record<string, string> = {
   knowledge: "Knowledge",
   trigger: "Triggers",
   channel: "Channels",
+  speech: "Dictation",
   device: "Devices",
   storage: "Storage",
   media: "Image, video & voice",

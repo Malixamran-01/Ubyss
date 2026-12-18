@@ -162,7 +162,8 @@ class PostgresWorker implements EngineWorker {
     await Promise.allSettled([...this.inflight]);
   }
 
-  private async claim(): Promise<{ id: string; runId: string; generation: number } | null> {
+  private async claim(): Promise<{ id: string; runId: string; generation: number; claim: string } | null> {
+    const claim = this.id + ":" + newId();
     const rows = await this.db.query<{ id: string; run_id: string; generation: number }>(
       `update engine_tasks
           set locked_until = now() + ($2::int * interval '1 millisecond'), locked_by = $1, attempts = attempts + 1
@@ -173,13 +174,13 @@ class PostgresWorker implements EngineWorker {
            limit 1
            for update skip locked)
         returning id, run_id, generation`,
-      [this.id, this.leaseMs],
+      [claim, this.leaseMs],
     );
     const row = rows[0];
-    return row ? { id: row.id, runId: row.run_id, generation: Number(row.generation) } : null;
+    return row ? { claim, id: row.id, runId: row.run_id, generation: Number(row.generation) } : null;
   }
 
-  private async process(task: { id: string; runId: string; generation: number }) {
+  private async process(task: { id: string; runId: string; generation: number; claim: string }) {
     this.running++;
     try {
       const signalRows = await this.db.query<{ id: string; name: string; payload: Record<string, unknown>; created_at: Date }>(
@@ -191,13 +192,15 @@ class PostgresWorker implements EngineWorker {
       const heartbeat = async () => {
         await this.db.query(
           `update engine_tasks set locked_until = now() + ($2::int * interval '1 millisecond') where id = $1 and locked_by = $3`,
-          [task.id, this.leaseMs, this.id],
+          [task.id, this.leaseMs, task.claim],
         );
       };
 
+      let completed = false;
       let outcome: AdvanceOutcome;
       try {
         outcome = await this.handler(task.runId, signals, heartbeat);
+        completed = true;
       } catch (err) {
         this.onError(err, task.runId);
         // Back off and try again; the handler is idempotent per step attempt.
@@ -205,7 +208,10 @@ class PostgresWorker implements EngineWorker {
       }
 
       await this.db.tx(async (q) => {
-        if (signals.length > 0) {
+        // Fence all completion writes, including acknowledgements, with the same row lock.
+        const [owned] = await q.query(`select id from engine_tasks where id = $1 and locked_by = $2 for update`, [task.id, task.claim]);
+        if (!owned) return;
+        if (completed && signals.length > 0) {
           await q.query(`update engine_signals set consumed_at = now() where id = any($1::uuid[])`, [signals.map((s) => s.id)]);
         }
         if (outcome.kind === "idle") {

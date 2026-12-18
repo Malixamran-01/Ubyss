@@ -757,6 +757,35 @@ easy:
 Keep both under the `CLAUDE.md` rule for the skill: when routes or the module protocol change, the Python
 packages and their tests change in the same commit. Version them with the server.
 
+## The rest of resuming tasks
+
+Resume (`POST /v1/tasks/:id/resume`) carries a failed or cancelled task on in place: finished steps keep their
+results, the failed step and what follows run again, failed sub-tasks resume in place, and saved workflow edits
+are used. Modelled on Step Functions redrive, Argo `retry` and n8n "retry with the currently saved workflow".
+Still to do:
+
+- **Resume automatically** when a step fails for a reason that passes (a busy local model, a provider outage,
+  a rate limit): wait, then resume on its own, a set number of times, instead of waiting for a person.
+- **Resume from a chosen step**, not only from the one that failed (Temporal's reset, Argo's
+  `--node-field-selector`): re-run a step that succeeded with a bad answer, and what follows it.
+- **Agents pick up their own work.** An agent step that runs again starts its session afresh; passing the
+  previous session (Claude Code `--resume`, an A2A task id) would let it carry on what it built.
+- **Resume across many tasks at once** (Inngest's bulk replay): every task that failed on the same cause.
+
+## On-device speech: an installer choice, not part of the build
+
+Whisper Small (about 250 MB, for in-browser dictation) is no longer downloaded by `npm run dev`, the web
+build or the Docker image. Until the installer exists, `npm run speech:download` fetches it into
+`apps/web/public/speech/` (checked against fixed hashes); without it, dictation says on-device speech is not
+installed and offers the speech connections. To build:
+
+- **Installer:** a checkbox, off by default, "Install on-device speech (needs internet, about 250 MB)".
+  Unticked, Ubyss installs fully offline.
+- **Later, from Settings:** an owner can download it from the app. The server fetches the same pinned files
+  into its data folder (not the web bundle), checks the hashes, and serves them under `/speech/`; a remove
+  button frees the space. Show the size and that it needs internet before starting.
+- Keep the files out of the Docker image and the web build either way, so rebuilds stay fast and offline.
+
 ## Appendix: research on agent file handling
 
 Done 2026-12-11 for the files-from-agents plan above. The five raw note files it was written from are in

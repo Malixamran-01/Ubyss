@@ -1,3 +1,4 @@
+import * as Icons from "../../ui/icons";
 import {
   LOAD_SETTINGS,
   type BackendDiagnosticDto,
@@ -41,6 +42,7 @@ import {
   Segmented,
   Slider,
   StatusGlyph,
+  ErrorLine,
 } from "../../ui";
 import {
   AutoIcon,
@@ -146,28 +148,6 @@ const describe = (m: LocalModelDto) =>
   ]
     .filter(Boolean)
     .join(" · ");
-
-const Icon = ({ d, size = 16 }: { d: string; size?: number }) => (
-  <svg
-    width={size}
-    height={size}
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth={1.5}
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden
-  >
-    <path d={d} />
-  </svg>
-);
-const BACK = "m15 18-6-6 6-6";
-const LINK =
-  "M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6";
-const DOWNLOAD =
-  "M12 15V3M7 10l5 5 5-5M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4";
-const SEARCH = "m21 21-4.34-4.34M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16Z";
 
 // ------------------------------------------------------------------ data
 
@@ -398,9 +378,7 @@ function DownloadRow({ d }: { d: LocalDownloadDto }) {
         </span>
       ) : null}
       {d.state === "failed" ? (
-        <span className="text-xs text-bad" title={d.error ?? undefined}>
-          Stopped: {plainLine(d.error)}
-        </span>
+        <ErrorLine raw={d.error} label="Stopped" />
       ) : null}
       {d.state === "cancelled" ? (
         <span className="text-xs text-muted">Cancelled. Nothing was kept</span>
@@ -490,7 +468,7 @@ export function HubBrowser({
             onClick={() => setRepo(null)}
             className="-ml-1.5 flex h-8 items-center gap-1 self-start rounded-lg px-1.5 text-[13px] text-ink-2 transition-colors hover:bg-raised hover:text-ink"
           >
-            <Icon d={BACK} />
+            <Icons.BackIcon />
             All models
           </button>
           {detail.isLoading ? (
@@ -511,7 +489,7 @@ export function HubBrowser({
                     className="inline-flex items-center gap-1 text-[13px] text-accent-ink hover:underline"
                   >
                     {detail.data.author}
-                    <Icon d={LINK} size={12} />
+                    <Icons.OpenIcon size={12} />
                   </a>
                 </span>
                 <span className="text-[13px] text-muted">
@@ -614,7 +592,7 @@ export function HubBrowser({
           <label className="relative block">
             <span className="sr-only">Search Hugging Face</span>
             <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted">
-              <Icon d={SEARCH} />
+              <Icons.SearchIcon />
             </span>
             <Input
               value={q}
@@ -662,7 +640,7 @@ export function HubBrowser({
                   </span>
                   <span className="flex flex-col items-end font-mono text-xs text-muted">
                     <span className="flex items-center gap-1">
-                      <Icon d={DOWNLOAD} size={12} />
+                      <Icons.DownloadIcon size={12} />
                       {count(m.downloads)}
                     </span>
                     <span>{m.updatedAt ? ago(m.updatedAt) : ""}</span>
@@ -1954,7 +1932,7 @@ export function RunningPanel({ hw }: { hw: LocalHardwareDto }) {
                     {count(r.inputTokens + r.outputTokens)} tokens since loaded
                   </span>
                   {sick && r.lastError ? (
-                    <span className="text-xs text-bad">{r.lastError}</span>
+                    <ErrorLine raw={r.lastError} label="Last call failed" />
                   ) : null}
                 </span>
                 {canManage ? (
@@ -2366,8 +2344,8 @@ function SetupPanel({
           </div>
         ))}
         {badAlias ? (
-          <p className="m-0 text-[13px] text-bad">
-            “{badAlias.name}” cannot be an alias: use letters, numbers, spaces,
+          <p className="m-0 text-[13px] text-ink-2">
+            <span className="mr-1.5 inline-flex align-[-2px] text-bad"><StatusGlyph glyph="fail" size={14} /></span>“{badAlias.name}” cannot be an alias: use letters, numbers, spaces,
             dots, dashes or colons, and not a model's own name or “auto”
           </p>
         ) : null}
@@ -2804,7 +2782,7 @@ export function OllamaPanel({
               className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-strong px-3 text-[13px] text-ink transition-colors hover:bg-raised"
             >
               Get Ollama
-              <Icon d={LINK} size={12} />
+              <Icons.OpenIcon size={12} />
             </a>
           ) : null}
           <Button

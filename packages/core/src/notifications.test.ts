@@ -1,6 +1,6 @@
 import { newId, type EventEnvelope, type InboxKind } from "@ubyss/contract";
 import { createECDH, randomBytes } from "node:crypto";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { inQuietHours, localClock, type MailMessage } from "./notifications";
 import { harness, type Harness } from "./test-helpers";
 
@@ -100,6 +100,53 @@ describe("Quiet hours (NOTE-004)", () => {
 });
 
 describe("Delivery (NOTE-003)", () => {
+  it("reaches an urgent item even behind a pile held for quiet hours", async () => {
+    const r = rig("2026-11-06T23:30:00Z");
+    h = await harness(r.options);
+    await h.ubyss.notifier.updatePrefs(h.actor, { quietStart: 22 * 60, quietEnd: 7 * 60, timeZone: "UTC" });
+    await h.ubyss.db.query(
+      `insert into inbox_items (id, org_id, user_id, workspace_id, kind, title, body, path, delivery, created_at)
+       select gen_random_uuid(), $1, $2, $3, 'result', 'Result', '', '', 'held', now() - interval '1 hour' from generate_series(1, 600)`,
+      [h.actor.orgId, h.actor.userId, h.workspaceId],
+    );
+    const urgent = await addItem(h, "problem", { urgent: true });
+    await h.ubyss.notifier.deliverPending();
+    expect(await delivery(h, urgent)).toBe("sent");
+  });
+
+  it("does not send again what another server took over after this one's claim ran out", async () => {
+    const r = rig();
+    h = await harness(r.options);
+    const id = await addItem(h, "result");
+    const events = desktopEvents(h);
+    // Right after this pass claims the item, another server takes it over (its claim ran out meanwhile).
+    const db = h.ubyss.db;
+    const tx = db.tx.bind(db);
+    const spy = vi.spyOn(db, "tx").mockImplementationOnce(async (fn) => {
+      const out = await tx(fn);
+      await db.query(`update inbox_items set delivered_at = now() + interval '1 minute' where id = $1`, [id]);
+      return out;
+    });
+    try {
+      const report = await h.ubyss.notifier.deliverPending();
+      expect(report.sent).toBe(0);
+    } finally { spy.mockRestore(); }
+    await h.ubyss.relay.drain();
+    expect(events.filter((e) => e.event.type === "notification")).toHaveLength(0);
+    expect(await delivery(h, id)).toBe("sending");
+  });
+
+  it("keeps both changes when two settings saves arrive at once", async () => {
+    const r = rig();
+    h = await harness(r.options);
+    await Promise.all([
+      h.ubyss.notifier.updatePrefs(h.actor, { digestHour: 6 }),
+      h.ubyss.notifier.updatePrefs(h.actor, { timeZone: "Asia/Kolkata" }),
+    ]);
+    const { prefs } = await h.ubyss.notifier.settings(h.actor);
+    expect([prefs.digestHour, prefs.timeZone]).toEqual([6, "Asia/Kolkata"]);
+  });
+
   it("sends an approval from a real run as a desktop notification and an encrypted web push", async () => {
     const r = rig();
     h = await harness(r.options);
@@ -205,6 +252,36 @@ describe("Email digest (NOTE-003)", () => {
     await addItem(h, "problem", { at: new Date("2026-11-06T20:00:00Z") });
     expect(await h.ubyss.notifier.sendDigests()).toBe(1);
     expect(r.mail[1]!.subject).toBe("Ubyss: 1 problem");
+  });
+
+  it("keeps the items of a digest that could not be sent for the next try", async () => {
+    const r = rig("2026-11-06T02:45:00Z");
+    h = await harness(r.options);
+    await h.ubyss.notifier.updatePrefs(h.actor, { emailDigest: "daily", digestHour: 8, timeZone: "Asia/Kolkata" });
+    await addItem(h, "approval", { at: new Date("2026-11-06T01:00:00Z") });
+    const send = r.options.notifications.mailer.send;
+    r.options.notifications.mailer.send = async () => { throw new Error("SMTP down"); };
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(await h.ubyss.notifier.sendDigests()).toBe(0);
+    } finally { quiet.mockRestore(); r.options.notifications.mailer.send = send; }
+    r.clock.now = new Date("2026-11-06T02:50:00Z");
+    expect(await h.ubyss.notifier.sendDigests()).toBe(1);
+    expect(r.mail[0]!.subject).toBe("Ubyss: 1 approval waiting");
+  });
+
+  it("counts what does not fit in one digest, and never sends it later as new", async () => {
+    const r = rig("2026-11-06T02:45:00Z");
+    h = await harness(r.options);
+    await h.ubyss.notifier.updatePrefs(h.actor, { emailDigest: "daily", digestHour: 8, timeZone: "Asia/Kolkata" });
+    await h.ubyss.db.query(
+      `insert into inbox_items (id, org_id, user_id, workspace_id, kind, title, body, path, created_at)
+       select gen_random_uuid(), $1, $2, $3, 'result', 'Result ' || n, '', '', $4::timestamptz - n * interval '1 second' from generate_series(1, 205) n`,
+      [h.actor.orgId, h.actor.userId, h.workspaceId, new Date("2026-11-06T02:00:00Z")],
+    );
+    expect(await h.ubyss.notifier.sendDigests()).toBe(1);
+    expect(r.mail[0]!.text).toContain("And 5 more in your inbox.");
+    expect(await h.ubyss.db.query("select 1 from inbox_items where digested_at is null")).toHaveLength(0);
   });
 
   it("refuses digests when the server has no email set up", async () => {

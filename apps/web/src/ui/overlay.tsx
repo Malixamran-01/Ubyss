@@ -1,3 +1,4 @@
+import * as Icons from "./icons";
 import { Link } from "@tanstack/react-router";
 import {
   Children,
@@ -45,10 +46,16 @@ function useClamp(ref: React.RefObject<HTMLElement | null>, x: number, y: number
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const { width, height } = el.getBoundingClientRect();
-    const left = Math.max(8, Math.min(x, window.innerWidth - width - 8));
-    const top = y + height + 8 > window.innerHeight ? Math.max(8, y - height - anchorH - 4) : y;
-    setPos({ left, top });
+    const place = () => {
+      const { offsetWidth: width, offsetHeight: height } = el;
+      const left = Math.max(8, Math.min(x, window.innerWidth - width - 8));
+      const top = y + height + 8 > window.innerHeight ? Math.max(8, y - height - anchorH - 4) : y;
+      setPos({ left, top });
+    };
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(el);
+    return () => observer.disconnect();
   }, [ref, x, y, anchorH]);
   return pos;
 }
@@ -138,9 +145,7 @@ function MenuList({ items, title, x, y, anchorH, onClose, width = 240 }: { items
               {it.description ? <span className="text-xs text-muted">{it.description}</span> : null}
             </span>
             {it.checked ? (
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} className="shrink-0 text-accent-ink" aria-hidden>
-                <path d="m5 12 5 5L20 7" />
-              </svg>
+              <Icons.CheckIcon size={16} className="shrink-0 text-accent-ink" />
             ) : it.hint ? (
               <kbd className="shrink-0 font-mono text-[11px] text-muted">{it.hint}</kbd>
             ) : null}
@@ -282,12 +287,15 @@ export function PopoverButton({
   useEffect(() => {
     if (!at) return;
     box.current?.focus({ preventScroll: true });
+    // Select renders its menu in a portal. Treat it as part of the open popover.
+    const childMenu = (t: EventTarget | null) => t instanceof Element && t.closest('[role="menu"]') &&
+      box.current?.querySelector('[aria-haspopup="menu"][aria-expanded="true"]');
     const away = (e: Event) => {
       const t = e.target as Node;
-      if (!box.current?.contains(t) && !btn.current?.contains(t)) setAt(null);
+      if (!box.current?.contains(t) && !btn.current?.contains(t) && !childMenu(t)) setAt(null);
     };
-    const key = (e: KeyboardEvent) => e.key === "Escape" && close();
-    const scrolled = (e: Event) => !box.current?.contains(e.target as Node) && setAt(null);
+    const key = (e: KeyboardEvent) => e.key === "Escape" && !childMenu(e.target) && close();
+    const scrolled = (e: Event) => !box.current?.contains(e.target as Node) && !childMenu(e.target) && setAt(null);
     window.addEventListener("pointerdown", away, true);
     window.addEventListener("keydown", key);
     window.addEventListener("scroll", scrolled, true);
@@ -323,7 +331,7 @@ export function PopoverButton({
               role="dialog"
               aria-label={label}
               tabIndex={-1}
-              className={cx(floatCard, "float-in fixed z-[60] p-4 focus:outline-none")}
+              className={cx(floatCard, "float-in fixed z-[60] max-h-[calc(100dvh-1rem)] max-w-[calc(100vw-1rem)] overflow-y-auto overscroll-contain p-4 focus:outline-none")}
               style={{ left: pos.left, top: pos.top, width }}
             >
               {card}
@@ -415,9 +423,7 @@ export function Select({
         <span id={valueId} className="min-w-0 flex-1 truncate">
           {current?.label ?? <span className="text-muted">Choose…</span>}
         </span>
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} className="shrink-0 text-muted" aria-hidden>
-          <path d="m6 9 6 6 6-6" />
-        </svg>
+        <Icons.DownIcon size={14} className="shrink-0 text-muted" />
       </button>
       {at ? (
         <MenuList
@@ -443,11 +449,7 @@ export function MoreButton({ items, title, label }: { items: MenuItem[]; title?:
       width={240}
       className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted transition-colors hover:bg-raised hover:text-ink"
     >
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
-        <circle cx="5" cy="12" r="1.5" />
-        <circle cx="12" cy="12" r="1.5" />
-        <circle cx="19" cy="12" r="1.5" />
-      </svg>
+      <Icons.MoreIcon size={16} />
     </MenuButton>
   );
 }
@@ -483,9 +485,7 @@ export function ChoiceMenu<T extends string>({
       )}
     >
       <span className="min-w-0 flex-1 truncate">{current?.label ?? value}</span>
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} className="shrink-0 text-muted" aria-hidden>
-        <path d="m6 9 6 6 6-6" />
-      </svg>
+      <Icons.DownIcon size={14} className="shrink-0 text-muted" />
     </MenuButton>
   );
 }
@@ -745,7 +745,7 @@ export function Modal({ open, onClose, label, children, width = 480 }: { open: b
   const ref = useDialog(open, onClose);
   if (!open) return null;
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto overscroll-contain p-4 pt-[10vh]">
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-hidden p-4 pt-[10dvh]">
       <div className="fixed inset-0 bg-black/60" onClick={onClose} aria-hidden />
       <div
         ref={ref}
@@ -753,7 +753,7 @@ export function Modal({ open, onClose, label, children, width = 480 }: { open: b
         aria-modal="true"
         aria-label={label}
         tabIndex={-1}
-        className="float-in relative flex max-w-full flex-col rounded-2xl border border-line-strong bg-surface shadow-[var(--shadow-float)] focus:outline-none"
+        className="float-in relative flex max-h-full max-w-full flex-col overflow-y-auto overscroll-contain rounded-2xl border border-line-strong bg-surface shadow-[var(--shadow-float)] focus:outline-none"
         style={{ width }}
       >
         {children}
@@ -771,9 +771,7 @@ export function CloseButton({ onClick, label = "Close" }: { onClick: () => void;
       aria-label={label}
       className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted transition-colors hover:bg-raised hover:text-ink"
     >
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" aria-hidden>
-        <path d="M18 6 6 18M6 6l12 12" />
-      </svg>
+      <Icons.CloseIcon size={16} />
     </button>
   );
 }

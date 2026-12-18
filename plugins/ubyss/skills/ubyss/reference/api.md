@@ -107,7 +107,7 @@ role in that workspace. Errors are RFC 9457 problem JSON: `{ title, detail, stat
 
 | Method | Path | Who may call | What it does |
 |---|---|---|---|
-| GET | `/v1/health` | anyone |  |
+| GET | `/v1/health` | anyone | Health: answers 503 when the database does not, so a load balancer stops sending work here. |
 
 ## /v1/hooks
 
@@ -122,8 +122,10 @@ role in that workspace. Errors are RFC 9457 problem JSON: `{ title, detail, stat
 
 | Method | Path | Who may call | What it does |
 |---|---|---|---|
-| GET | `/v1/inbox` | signed in |  |
+| GET | `/v1/inbox` | signed in | Your inbox, newest first. Without `limit`: open items and the last week. With `limit`: one page of a view (needs, done, problems, attention) from `before`. |
 | POST | `/v1/inbox/:id/read` | signed in |  |
+| GET | `/v1/inbox/counts` | signed in | How many items each inbox view holds, over all time, optionally in one workspace. |
+| POST | `/v1/inbox/read-all` | signed in | Marks every unread result, problem and budget note read (approvals and questions stay until answered). |
 
 ## /v1/insights
 
@@ -169,6 +171,13 @@ role in that workspace. Errors are RFC 9457 problem JSON: `{ title, detail, stat
 | POST | `/v1/me/totp/disable` | signed in |  |
 | POST | `/v1/me/totp/enable` | signed in |  |
 | POST | `/v1/me/totp/setup` | signed in |  |
+
+## /v1/model-catalog
+
+| Method | Path | Who may call | What it does |
+|---|---|---|---|
+| GET | `/v1/model-catalog` | signed in, `connection:read` | Search the model catalog: prices per 1M tokens, context and output limits, and abilities, from LiteLLM and OpenRouter. |
+| POST | `/v1/model-catalog/refresh` | signed in, `org:manage` | Refresh the model catalog's prices now instead of waiting for the daily refresh. |
 
 ## /v1/modules
 
@@ -227,6 +236,13 @@ role in that workspace. Errors are RFC 9457 problem JSON: `{ title, detail, stat
 |---|---|---|---|
 | GET | `/v1/search` | signed in, `workspace:read` | Search tasks (title, brief and result) and workflows across every workspace you can see, best match first. |
 
+## /v1/speech
+
+| Method | Path | Who may call | What it does |
+|---|---|---|---|
+| GET | `/v1/speech/models` | signed in, `connection:read` |  |
+| POST | `/v1/speech/transcribe` | signed in, `connection:read` |  |
+
 ## /v1/tasks
 
 | Method | Path | Who may call | What it does |
@@ -234,6 +250,8 @@ role in that workspace. Errors are RFC 9457 problem JSON: `{ title, detail, stat
 | GET | `/v1/tasks` | signed in, `workspace:read` |  |
 | GET | `/v1/tasks/:id` | signed in, `workspace:read`, in that workspace |  |
 | POST | `/v1/tasks/:id/cancel` | signed in, `task:run`, in that workspace |  |
+| POST | `/v1/tasks/:id/resume` | signed in, `task:run`, in that workspace | Resume a failed or cancelled task where it stopped: finished steps keep their results, the rest runs again. |
+| PUT | `/v1/tasks/:id/steps/:stepId/rating` | signed in, `task:run`, in that workspace | Save or replace your quality rating for a completed text step. |
 | GET | `/v1/tasks/:id/trace` | signed in, `workspace:read`, in that workspace | One trace for the whole tree the task belongs to: sub-tasks and every outside system (MESH-009). |
 
 ## /v1/templates
@@ -266,6 +284,7 @@ role in that workspace. Errors are RFC 9457 problem JSON: `{ title, detail, stat
 | GET | `/v1/workspaces/:id` | signed in, `workspace:read`, in that workspace |  |
 | PATCH | `/v1/workspaces/:id` | signed in, `workspace:edit`, in that workspace |  |
 | DELETE | `/v1/workspaces/:id` | signed in, `workspace:edit`, in that workspace |  |
+| GET | `/v1/workspaces/:id/avatar/:revision` | signed in, `workspace:read`, in that workspace |  |
 | PATCH | `/v1/workspaces/:id/budget` | signed in, `workspace:edit`, in that workspace |  |
 | GET | `/v1/workspaces/:id/channels` | signed in, `workspace:read`, in that workspace |  |
 | POST | `/v1/workspaces/:id/channels` | signed in, `workspace:edit`, in that workspace |  |
@@ -277,6 +296,8 @@ role in that workspace. Errors are RFC 9457 problem JSON: `{ title, detail, stat
 | GET | `/v1/workspaces/:id/export` | signed in, `workspace:edit`, in that workspace |  |
 | GET | `/v1/workspaces/:id/members` | signed in, `workspace:read`, in that workspace |  |
 | PUT | `/v1/workspaces/:id/members/:userId` | signed in, `member:manage` |  |
+| PUT | `/v1/workspaces/:id/permission-decider` | signed in, `workspace:edit`, in that workspace | Choose who answers "Ask first" rules in a workspace: a model role with criteria, or null for people. |
+| POST | `/v1/workspaces/:id/plan` | signed in, `workspace:read`, in that workspace | Plan a task's spend: expected cost per model step, the total at each effort, and the cheaper models or lower effort that fit a budget. |
 | GET | `/v1/workspaces/:id/policies` | signed in, `workspace:read`, in that workspace |  |
 | PUT | `/v1/workspaces/:id/policies` | signed in, `workspace:edit`, in that workspace |  |
 | POST | `/v1/workspaces/:id/roles` | signed in, `workspace:edit`, in that workspace |  |
@@ -286,7 +307,7 @@ role in that workspace. Errors are RFC 9457 problem JSON: `{ title, detail, stat
 | POST | `/v1/workspaces/:id/task-types` | signed in, `workspace:edit`, in that workspace |  |
 | PUT | `/v1/workspaces/:id/task-types/:key` | signed in, `workspace:edit`, in that workspace |  |
 | DELETE | `/v1/workspaces/:id/task-types/:key` | signed in, `workspace:edit`, in that workspace |  |
-| GET | `/v1/workspaces/:id/tasks` | signed in, `workspace:read`, in that workspace |  |
+| GET | `/v1/workspaces/:id/tasks` | signed in, `workspace:read`, in that workspace | A workspace's tasks: every one in progress plus the newest finished ones; `before` (a cursor) pages back through older finished tasks. |
 | POST | `/v1/workspaces/:id/tasks` | signed in, `task:run`, in that workspace |  |
 | GET | `/v1/workspaces/:id/triggers` | signed in, `workspace:read`, in that workspace |  |
 | POST | `/v1/workspaces/:id/triggers` | signed in, `workspace:edit`, in that workspace |  |

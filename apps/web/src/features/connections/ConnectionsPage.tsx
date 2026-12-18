@@ -1,3 +1,6 @@
+import * as Icons from "../../ui/icons";
+import { WorkspaceAvatar } from "../../ui/WorkspaceAvatar";
+import { useNavigate, useSearch } from "@tanstack/react-router";
 import type {
   ConfigFieldDto,
   ConnectionDto,
@@ -12,7 +15,7 @@ import { api } from "../../lib/api";
 import { useCan, useMe } from "../../lib/auth";
 import { money } from "../../lib/format";
 import { moduleLook, PORT_GROUPS } from "../../lib/palette";
-import { Mark, WorkspaceMark, type MarkName } from "../../ui/marks";
+import { Mark, type MarkName } from "../../ui/marks";
 import { InstallModule } from "./InstallModule";
 import { PluginCard, PluginCatalog, signInWithOAuth } from "./PluginCatalog";
 import { plainError } from "../../lib/errors";
@@ -35,8 +38,8 @@ import {
   StatusPill,
   Tile,
   useContextMenu,
+  StatusGlyph,
 } from "../../ui";
-import { markFor } from "../../shell/Sidebar";
 import { useKept, useKeptFields } from "../../lib/kept";
 
 const DISABLED = "Disabled by the kill switch.";
@@ -66,6 +69,7 @@ const GROUP_MARK: Record<string, MarkName> = {
   knowledge: "knowledge",
   trigger: "trigger",
   channel: "channel",
+  speech: "media",
   device: "device",
   storage: "storage",
   media: "media",
@@ -94,11 +98,7 @@ function UsedByCard({ c }: { c: ConnectionDto }) {
         <ul className="m-0 flex list-none flex-col gap-1 p-0">
           {c.usedBy.map((u) => (
             <li key={u.workspaceId} className="flex items-center gap-2">
-              <span
-                className="h-2 w-2 shrink-0 rounded-[2px]"
-                style={{ background: markFor(u.workspaceId) }}
-                aria-hidden
-              />
+              <WorkspaceAvatar id={u.workspaceId} size={16} />
               {u.workspaceName}
             </li>
           ))}
@@ -279,10 +279,10 @@ function ConnectionRow({
             ]
           : []),
         {
-          label: test.isPending ? "Testing…" : "Test now",
+          label: test.isPending ? "Checking…" : c.ports.includes("speech@1") ? "Check configuration" : "Test now",
           onSelect: () => test.mutate(),
           disabled: off || test.isPending,
-          description: "Checks the key and what it can reach",
+          description: c.ports.includes("speech@1") ? "Dictation verifies the key when you record" : "Checks the key and what it can reach",
         },
         {
           label: off ? "Turn on" : "Turn off",
@@ -351,7 +351,11 @@ function ConnectionRow({
       <span className="flex min-w-0 flex-col gap-0.5 py-3">
         <span className="flex min-w-0 items-baseline gap-2">
           <span className="truncate text-ink">{c.name}</span>
-          {c.personal ? (
+          {c.personal && c.ports.includes("speech@1") ? (
+            <span className="shrink-0 text-xs text-muted">{c.personal.userId === me.user.id ? "Personal" : c.personal.name}</span>
+          ) : c.personal && c.moduleId === "ubyss/gmail" ? (
+            <span className="shrink-0 text-xs text-muted">{c.personal.userId === me.user.id ? "Your Gmail" : c.personal.name + "’s Gmail"}</span>
+          ) : c.personal ? (
             <span
               className="shrink-0 text-xs text-muted"
               title={`Runs on ${c.personal.userId === me.user.id ? "your" : `${c.personal.name}'s`} own plan. Only tasks ${c.personal.userId === me.user.id ? "you start" : "they start"} use it`}
@@ -365,7 +369,7 @@ function ConnectionRow({
         <span className="truncate text-[13px]" title={problem ?? undefined}>
           {problem ? (
             <>
-              <span className="text-bad">{plainError(problem).summary}</span>
+              <span className="mr-1.5 inline-flex align-[-2px] text-bad"><StatusGlyph glyph="fail" size={14} /></span><span className="text-ink-2">{plainError(problem).summary}</span>
               {plainError(problem).hint ? (
                 <span className="text-muted">
                   {" "}
@@ -396,11 +400,7 @@ function ConnectionRow({
             <>
               <span className="flex items-center gap-1" aria-hidden>
                 {c.usedBy.slice(0, 5).map((u) => (
-                  <WorkspaceMark
-                    key={u.workspaceId}
-                    color={markFor(u.workspaceId)}
-                    size={8}
-                  />
+                  <WorkspaceAvatar key={u.workspaceId} id={u.workspaceId} size={16} />
                 ))}
               </span>
               <span className="font-mono text-xs text-muted">
@@ -804,7 +804,7 @@ function AddConnection({
     onSuccess: (test) => {
       setResult(test);
       void qc.invalidateQueries({ queryKey: ["connections"] });
-      if (test.ok) {
+      if (test.ok || (test.status === "unknown" && mod?.ports.includes("speech@1"))) {
         setModuleId("");
         setName("");
         setValues({});
@@ -827,19 +827,7 @@ function AddConnection({
           onClick={onBack}
           className="-ml-1.5 flex h-8 shrink-0 items-center gap-1 self-start rounded-lg px-1.5 text-[13px] text-ink-2 transition-colors hover:bg-raised hover:text-ink"
         >
-          <svg
-            width="16"
-            height="16"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth={1.5}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden
-          >
-            <path d="m15 18-6-6 6-6" />
-          </svg>
+          <Icons.BackIcon size={16} />
           All apps
         </button>
         {!mod ? (
@@ -1037,7 +1025,9 @@ function AddConnection({
             </>
           ) : null}
           <ErrorNote error={save.error} />
-          {result && !result.ok ? (
+          {result?.status === "unknown" ? (
+            <p className="m-0 text-[13px] text-muted">{result.detail}</p>
+          ) : result && !result.ok ? (
             <ErrorNote
               error={new Error(`Saved, but the test failed: ${result.detail}`)}
             />
@@ -1264,7 +1254,7 @@ function NeedsAttention({ list }: { list: ConnectionDto[] }) {
               </span>
               <span className="flex min-w-[220px] flex-1 flex-col gap-0.5">
                 <span className="text-sm text-ink">
-                  {c.name} <span className="text-bad">· {p.summary}</span>
+                  {c.name} <span className="text-ink-2">· {p.summary}</span>
                 </span>
                 {p.hint ? (
                   <span className="text-[13px] text-ink-2">{p.hint}</span>
@@ -1277,7 +1267,7 @@ function NeedsAttention({ list }: { list: ConnectionDto[] }) {
               >
                 {test.isPending && test.variables === c.id
                   ? "Testing…"
-                  : "Test again"}
+                  : c.ports.includes("speech@1") ? "Check configuration" : "Test again"}
               </Button>
             </li>
           );
@@ -1341,6 +1331,8 @@ export function ConnectionsPage() {
   const searchRef = useRef<HTMLInputElement>(null);
   const canManage = useCan("connection:manage");
   // The add window, and the app chosen in it, stay open while you look elsewhere.
+  const { dictation } = useSearch({ from: "/connections" });
+  const navigate = useNavigate();
   const [adding, setAddingRaw] = useKept("connections:adding", false);
   const [pick, setPick] = useKept<PluginDto | null>(
     "connections:adding:app",
@@ -1348,6 +1340,7 @@ export function ConnectionsPage() {
   );
   const [manual, setManual] = useKept("connections:adding:manual", false);
   const setAdding = (v: boolean) => {
+    if (dictation && !v) void navigate({ to: "/connections", search: {}, replace: true });
     setAddingRaw(v);
     if (!v) {
       setManual(false);
@@ -1445,21 +1438,7 @@ export function ConnectionsPage() {
               <span className="font-mono text-xs text-muted">
                 {list.length}
               </span>
-              <svg
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth={1.5}
-                aria-hidden
-                className={cx(
-                  "self-center text-muted transition-transform",
-                  isClosed && "-rotate-90",
-                )}
-              >
-                <path d="m6 9 6 6 6-6" />
-              </svg>
+              <Icons.DownIcon size={14} />
             </button>
             {!isClosed ? (
               list.length ? (
@@ -1513,12 +1492,12 @@ export function ConnectionsPage() {
       </p>
       {modules.data && canManage ? (
         <Modal
-          open={adding}
+          open={adding || !!dictation}
           onClose={() => setAdding(false)}
           label="Add a connection"
-          width={manual ? 560 : 980}
+          width={manual && !dictation ? 560 : 980}
         >
-          {manual ? (
+          {manual && !dictation ? (
             <AddConnection
               modules={modules.data}
               focusRef={searchRef}
@@ -1527,8 +1506,10 @@ export function ConnectionsPage() {
             />
           ) : (
             <PluginCatalog
-              key={pick?.id ?? "all"}
-              initial={pick}
+              key={dictation ? "speech" : pick?.id ?? "all"}
+              speechOnly={dictation}
+              title={dictation ? "Connect a speech provider" : undefined}
+              initial={dictation ? null : pick}
               onClose={() => setAdding(false)}
               onManual={() => setManual(true)}
             />

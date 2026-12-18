@@ -35,9 +35,9 @@ const KNOWN: Record<string, Pick<ModelInfo, "pricing" | "mediaPricing">> = {
 };
 
 /** A model as the picker shows it: what it makes and, when known, its price. */
-export function describeModel(id: string, textPricing: { inputPerMTok: number; outputPerMTok: number }): ModelInfo {
+export function describeModel(id: string, textPricing: { inputPerMTok: number; outputPerMTok: number } | undefined): ModelInfo {
   const kind = mediaKindOf(id);
-  if (!kind) return { id, pricing: textPricing };
+  if (!kind) return textPricing ? { id, pricing: textPricing } : { id };
   return { id, makes: [kind], ...(KNOWN[id] ?? {}) };
 }
 

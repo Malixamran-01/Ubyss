@@ -62,7 +62,7 @@ function Graph({ map, onOpen }: { map: ExecutionMapDto; onOpen: (line: MapLine) 
   return (
     <svg
       viewBox={`0 0 ${W} ${height}`}
-      role="img"
+      role="group"
       aria-label={summary}
       className="h-auto w-full"
       onMouseLeave={() => setFocus(null)}
@@ -425,10 +425,10 @@ export function ExecutionMap({ days }: { days: number }) {
         </p>
       </Card>
 
-      <section className="flex flex-col gap-3" aria-label="Calls, as a table">
+      <section className="min-w-0 flex flex-col gap-3" aria-label="Calls, as a table">
         <SectionTitle>Every line, as numbers</SectionTitle>
         <div
-          className="overflow-x-auto rounded-[14px] border border-line bg-surface"
+          className="relative w-full min-w-0 overflow-x-auto rounded-xl border border-line bg-surface"
           tabIndex={0}
           role="region"
           aria-label="Calls between workspaces and connections"
