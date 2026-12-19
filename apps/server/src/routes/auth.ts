@@ -103,6 +103,28 @@ export function authRoutes(app: FastifyInstance, opts: AuthRouteOptions) {
     return ubyss.passwordResets.complete(param("token")(req)!, z.object({ password: z.string() }).parse(req.body).password);
   });
 
+  // An agent (such as the Ubyss plugin) asks to connect; a person approves the code it shows on /connect (RFC 8628).
+  app.post("/v1/auth/device", { config: PUBLIC }, async (req, reply) => {
+    limiter.check(`device:${req.ip}`);
+    const body = z.object({ clientName: z.string().max(60).optional(), scopes: z.array(z.string()).max(20).optional() }).parse(req.body ?? {});
+    return reply.code(201).send(await ubyss.agentConnects.start(body));
+  });
+
+  // The agent asks whether its code was approved; the token is given once. status is pending, slow_down, denied, expired or approved.
+  app.post("/v1/auth/device/token", { config: PUBLIC }, async (req) =>
+    ubyss.agentConnects.poll(z.object({ deviceCode: z.string().max(200) }).parse(req.body).deviceCode),
+  );
+
+  // What a code from an agent asks to do, for the approval page.
+  app.get("/v1/device/:code", { config: USER }, async (req) => ubyss.agentConnects.describe(principal(req), param("code")(req)!));
+
+  // Allow a code from an agent (with the scopes kept) or turn it down. Only from a signed-in browser.
+  app.post("/v1/device/:code", { config: USER }, async (req, reply) => {
+    limiter.check(`device-decide:${principal(req).userId}`);
+    await ubyss.agentConnects.decide(principal(req), param("code")(req)!, z.object({ allow: z.boolean(), scopes: z.array(z.string()).max(20).optional() }).parse(req.body));
+    return reply.code(204).send();
+  });
+
   app.post("/v1/auth/sign-out", { config: PUBLIC }, async (req, reply) => {
     if (req.sessionToken) await ubyss.accounts.signOut(req.sessionToken);
     reply.clearCookie(SESSION_COOKIE, { path: "/" });

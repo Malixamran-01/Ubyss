@@ -14,7 +14,7 @@ import { useWorkspaceCan } from "../../lib/auth";
 import { useDocked, useWindowWidth } from "../../lib/media";
 import { useKept } from "../../lib/kept";
 import { Splitter } from "../../ui/splitter";
-import { cx, Loader, ErrorNote, MenuButton } from "../../ui";
+import { cx, LoadingScreen, ErrorNote, MenuButton } from "../../ui";
 import {
   ActivityIcon,
   GearIcon,
@@ -64,10 +64,7 @@ export function WorkspaceLayout() {
   }, [taskInUrl, setPanel]);
   if (ws.isLoading)
     return (
-      <p className="px-8 py-6 flex items-center gap-2 text-muted">
-        <Loader size={14} />
-        Loading…
-      </p>
+      <LoadingScreen motion="abyss" label="Opening workspace" />
     );
   if (ws.error || !ws.data) {
     return (

@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { confirmAction } from "../../ui/confirm";
 import { useState } from "react";
 import { api } from "../../lib/api";
 import { ago } from "../../lib/format";
@@ -138,12 +139,12 @@ export function DevicesSection() {
                 className="!text-bad"
                 disabled={remove.isPending}
                 onClick={() => {
-                  if (
-                    confirm(
-                      `Remove ${d.name}? This server can no longer reach it until it is paired again.`,
-                    )
-                  )
-                    remove.mutate(d.id);
+                  void confirmAction({
+                    title: `Remove ${d.name}?`,
+                    body: "This server can no longer reach it until it is paired again.",
+                    confirm: "Remove",
+                    danger: true,
+                  }).then((ok) => ok && remove.mutate(d.id));
                 }}
               >
                 Remove

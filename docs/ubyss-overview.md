@@ -322,7 +322,11 @@ Built after the 10 November guide:
 
 ## 10. What is next
 
-Everything after the MVP, with full plans where they exist, is in one file: [after-mvp.md](after-mvp.md).
+**Before the MVP is done:** the gap with n8n, in eight phases (compute in workflows, files, waits and HTTP, a
+store, the editor's data view and test runs, forms and app triggers, typed integrations, production scaling and
+administration). The plan is the first section of [after-mvp.md](after-mvp.md).
+
+Everything after the MVP, with full plans where they exist, is in the same file.
 
 - A manual WCAG 2.2 AA audit before general release.
 - Last, before release, so people can connect their own plans to a hosted Ubyss with less effort:

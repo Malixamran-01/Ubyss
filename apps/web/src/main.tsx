@@ -1,4 +1,5 @@
 import "./lib/legacy-storage";
+import { ConnectAgentPage } from "./features/connect/ConnectAgentPage";
 import { reportError } from "./lib/feedback";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -26,7 +27,7 @@ import "./lib/theme";
 import { AuthGate } from "./shell/AuthGate";
 import "./styles.css";
 import { markDesktop } from "./lib/desktop";
-import { Loader } from "./ui";
+import { LoadingScreen } from "./ui";
 
 /**
  * The larger screens load when first opened, so the first page a person sees
@@ -40,10 +41,7 @@ function later(load: () => Promise<Record<string, unknown>>, name: string) {
     return (
       <Suspense
         fallback={
-          <p className="px-8 py-6 flex items-center gap-2 text-muted">
-            <Loader size={14} />
-            Loading…
-          </p>
+          <LoadingScreen motion="portal" label="Opening page" />
         }
       >
         <Screen />
@@ -108,6 +106,12 @@ const routeTree = root.addChildren([
     getParentRoute: () => root,
     path: "/settings",
     component: SettingsPage,
+  }),
+  // An agent asking to connect sends people here with its code (RFC 8628).
+  createRoute({
+    getParentRoute: () => root,
+    path: "/connect",
+    component: ConnectAgentPage,
   }),
   // Signed-in visitors to these land on Home; the auth gate shows them otherwise.
   createRoute({

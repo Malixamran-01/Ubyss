@@ -1032,4 +1032,25 @@ create index if not exists feedback_org_created on feedback (org_id, created_at 
 create index if not exists feedback_fingerprint on feedback (fingerprint, last_seen_at desc) where fingerprint is not null;
 `,
   },
+  {
+    id: "0036_agent_connects",
+    sql: `
+-- An agent (the Ubyss plugin in Claude Code, Codex, …) asks for a token by code; a signed-in person approves it
+-- on the /connect page (OAuth 2.0 device authorization, RFC 8628). The device code is kept only as a hash.
+create table if not exists agent_connects (
+  id uuid primary key,
+  user_code text not null unique,
+  device_hash text not null unique,
+  client_name text not null,
+  scopes jsonb not null,
+  status text not null default 'pending',
+  approved_by uuid references users(id) on delete cascade,
+  org_id uuid references orgs(id) on delete cascade,
+  granted_scopes jsonb,
+  last_poll_at timestamptz,
+  created_at timestamptz not null default now(),
+  expires_at timestamptz not null
+);
+`,
+  },
 ];

@@ -23,7 +23,8 @@ import {
 import { iso, json, num, type Db, type Queryable } from "@ubyss/db";
 import { audit } from "./connections";
 import { conflict, invalid, notFound, type Actor } from "./errors";
-import { referencedSteps } from "./render";
+import { referencedSteps, templateProblems } from "./render";
+import { schemaProblem } from "./json-shape";
 import { blankWorkspace, composeWorkspace, type BuilderAnswers } from "./builder";
 import { builtInTemplates, findTemplate } from "./templates";
 
@@ -589,6 +590,12 @@ export class Workspaces {
           else if (!before.has(ref)) problems.push(`${name} uses the output of "${ref}", which does not run before it. Connect ${ref} to ${step.key}.`);
         }
         for (const m of t.matchAll(/\{\{\s*input\.([a-z0-9_]+)/gi)) if (!fields.has(m[1]!)) problems.push(`${name} uses input "${m[1]}", which the brief does not have.`);
+        for (const p of templateProblems(t)) problems.push(`${name}, ${p.ref}: ${p.problem}.`);
+      }
+      if (step.kind === "role" && step.schema) {
+        if (step.output !== "json") problems.push(`${name} has an answer shape, which only JSON steps use. Set its output to JSON or remove the shape.`);
+        const bad = schemaProblem(step.schema);
+        if (bad) problems.push(`${name}: ${bad}.`);
       }
       if (step.kind === "approval") {
         for (const r of step.revises) if (!before.has(r)) problems.push(`${name} sends changes back to "${r}", which does not run before it.`);

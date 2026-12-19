@@ -8,15 +8,16 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
+    "ajv": "^8.20.0",
     "@modelcontextprotocol/sdk": "^1.32.0",
+    "nodemailer": "^10.3.1",
+    "qrcode": "^1.5.4",
+    "sharp": "^0.34.5",
     "@simplewebauthn/server": "^13.3.3",
     "@ubyss/contract": "*",
     "@ubyss/db": "*",
     "@ubyss/engine": "*",
     "@ubyss/module-sdk": "*",
-    "nodemailer": "^10.3.1",
-    "qrcode": "^1.5.4",
-    "sharp": "^0.34.5",
     "web-push": "^3.6.7",
     "zod": "^4.6.0"
   },

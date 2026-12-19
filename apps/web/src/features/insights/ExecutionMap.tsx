@@ -4,7 +4,7 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { api } from "../../lib/api";
 import { ago, money, plural } from "../../lib/format";
-import { Button, Loader, Card, Empty, ErrorNote, SectionTitle, StatusPill } from "../../ui";
+import { Button, LoadingScreen, Card, Empty, ErrorNote, SectionTitle, StatusPill } from "../../ui";
 import { CloseButton, Drawer } from "../../ui/overlay";
 
 /** The same colour per kind of system as the trace, in the same fixed order. */
@@ -291,12 +291,9 @@ function LineTasks({ map, line, days, onClose }: { map: ExecutionMapDto; line: M
         </div>
         <CloseButton onClick={onClose} />
       </header>
-      <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 py-3">
         {query.isLoading ? (
-          <p className="m-0 flex items-center gap-2 px-3 py-2 text-[13px] text-muted">
-            <Loader size={14} />
-            Loading the tasks…
-          </p>
+          <LoadingScreen motion="curious" label="Loading tasks" />
         ) : null}
         <ErrorNote error={query.error} />
         {data && !data.tasks.length ? (
@@ -355,10 +352,7 @@ export function ExecutionMap({ days }: { days: number }) {
   });
   if (query.isLoading)
     return (
-      <p className="flex items-center gap-2 text-muted">
-        <Loader size={14} />
-        Loading…
-      </p>
+      <LoadingScreen motion="curious" label="Loading map" />
     );
   if (query.error || !query.data)
     return <ErrorNote error={query.error ?? new Error("Could not load.")} />;

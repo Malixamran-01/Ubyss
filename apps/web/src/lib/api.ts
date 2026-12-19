@@ -210,6 +210,14 @@ export const api = {
   removePasskey: (id: string) =>
     request<void>("DELETE", `/v1/me/passkeys/${encodeURIComponent(id)}`),
   signOut: () => request<void>("POST", "/v1/auth/sign-out"),
+  /** An agent's request to connect, by the code it shows, and the answer to it (RFC 8628). */
+  deviceRequest: (code: string) =>
+    request<{ clientName: string; scopes: { scope: PermissionName; allowed: boolean }[]; expiresAt: string; tokenDays: number }>(
+      "GET",
+      `/v1/device/${encodeURIComponent(code)}`,
+    ),
+  decideDevice: (code: string, body: { allow: boolean; scopes: string[] }) =>
+    request<void>("POST", `/v1/device/${encodeURIComponent(code)}`, body),
   /** Emails a reset link; the answer is the same whether or not the address has an account (ACC-007). */
   requestPasswordReset: (email: string) => request<{ sent: true }>("POST", "/v1/auth/password-reset", { email }),
   checkPasswordReset: (token: string) => request<{ email: string }>("GET", `/v1/auth/password-reset/${encodeURIComponent(token)}`),

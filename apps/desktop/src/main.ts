@@ -86,6 +86,23 @@ function windowIcon() {
   return nativeImage.createFromPath(asset("icon.png"));
 }
 
+// In development, Explorer otherwise falls back to the shared electron.exe
+// icon. Set the window's shell identity before its first taskbar entry.
+function configureDevTaskbar(window: BrowserWindow) {
+  if (process.platform !== "win32" || app.isPackaged) return;
+  const icon = asset("ubyss.ico");
+  window.setAppDetails({
+    // Keep Explorer's development window group separate from the notification
+    // identity and any cached electron.exe icon associated with it.
+    appId: `${APP_ID}.dev`,
+    appIconPath: icon,
+    appIconIndex: 0,
+    relaunchCommand: `"${process.execPath}" "${appRoot}"`,
+    relaunchDisplayName: "Ubyss",
+  });
+  window.setIcon(icon);
+}
+
 /** The height of the bar Ubyss draws in place of the system title bar (it matches the web app's --bar-h). */
 const BAR_HEIGHT = 36;
 
@@ -97,7 +114,67 @@ ipcMain.on("page:zoom", (_e, step: unknown) => {
 });
 ipcMain.on("app:quit", () => void quit());
 
+// ------------------------------------------------------------------- questions
+
+/** A question for the person. Asked in Ubyss's own dialog when its page is open and listening, else the system's. */
+interface Ask {
+  title: string;
+  body?: string;
+  confirm: string;
+  cancel?: string;
+  danger?: boolean;
+  /** One button only: a notice, not a question. */
+  only?: boolean;
+  /** Not destructive, but Cancel takes the focus, so Enter does not give anything away. */
+  careful?: boolean;
+}
+let pageAsks = false;
+let askId = 0;
+const waiting = new Map<number, (ok: boolean) => void>();
+ipcMain.on("desktop:asks-ready", (e, ready: unknown) => {
+  if (e.sender === win?.webContents) pageAsks = ready === true;
+});
+ipcMain.on("desktop:answer", (e, id: unknown, ok: unknown) => {
+  if (e.sender !== win?.webContents || typeof id !== "number") return;
+  waiting.get(id)?.(ok === true);
+  waiting.delete(id);
+});
+/** Unanswered questions count as no when the page goes away (reload, close), so nothing waits forever. */
+function dropQuestions() {
+  pageAsks = false;
+  for (const resolve of waiting.values()) resolve(false);
+  waiting.clear();
+}
+
+async function ask(q: Ask): Promise<boolean> {
+  if (win && !win.isDestroyed() && pageAsks) {
+    if (win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
+    const id = ++askId;
+    return new Promise((resolve) => {
+      waiting.set(id, resolve);
+      win!.webContents.send("desktop:ask", { id, ...q });
+    });
+  }
+  const buttons = q.only ? [q.confirm] : [q.confirm, q.cancel ?? "Cancel"];
+  const { response } = await dialog.showMessageBox({
+    type: q.only ? "info" : "question",
+    title: "Ubyss",
+    message: q.title,
+    detail: q.body,
+    buttons,
+    defaultId: q.danger || !q.only ? buttons.length - 1 : 0,
+    cancelId: buttons.length - 1,
+    noLink: true,
+  });
+  return !q.only && response === 0;
+}
+
+let startupPath = "";
+let startupNavigation: Promise<void> | undefined;
 function openWindow(path = "") {
+  if (server.kind === "starting" && path) startupPath = path;
   if (server.kind === "unreachable") return openChooser();
   if (!win) {
     const mac = process.platform === "darwin";
@@ -116,6 +193,7 @@ function openWindow(path = "") {
       ...(mac ? { trafficLightPosition: { x: 14, y: 11 } } : { titleBarOverlay: { color: "#070708", symbolColor: "#A1A1A6", height: BAR_HEIGHT } }),
       webPreferences: { preload: join(here, "page-preload.cjs"), sandbox: true, contextIsolation: true, nodeIntegration: false },
     });
+    configureDevTaskbar(win);
     win.removeMenu();
     const contents = win.webContents;
     // Alt+Left and Alt+Right go back and forward, Ctrl+R reloads, as in a browser.
@@ -152,12 +230,29 @@ function openWindow(path = "") {
         saveSettings({ toldAboutTray: true });
       }
     });
-    win.on("closed", () => (win = null));
-    win.once("ready-to-show", () => win?.show());
-    void win.loadURL(serverUrl() + path);
+    win.on("closed", () => {
+      win = null;
+      dropQuestions();
+    });
+    // A reload or another page: its questions go unanswered, and the new page says when it listens.
+    win.webContents.on("did-start-navigation", (_e, _url, inPlace, mainFrame) => {
+      if (mainFrame && !inPlace) dropQuestions();
+    });
+    const created = win;
+    created.once("ready-to-show", () => {
+      if (!created.isDestroyed()) created.show();
+    });
+    if (server.kind === "starting") {
+      // A fast health check can supersede this navigation before the first paint.
+      startupNavigation = created.loadFile(asset("startup.html")).catch((error) => {
+        if (server.kind === "starting" && !created.isDestroyed()) console.warn("Startup screen unavailable", error);
+      });
+    } else {
+      void created.loadURL(serverUrl() + path);
+    }
     return;
   }
-  if (path) void win.loadURL(serverUrl() + path);
+  if (path && server.kind === "ready") void win.loadURL(serverUrl() + path);
   if (win.isMinimized()) win.restore();
   win.show();
   win.focus();
@@ -174,11 +269,14 @@ function openChooser() {
     minimizable: false,
     backgroundColor: "#0B0B0C",
     title: "Choose a Ubyss server",
+    show: false,
     icon: windowIcon(),
     autoHideMenuBar: true,
     webPreferences: { preload: join(here, "preload.cjs"), sandbox: true, contextIsolation: true, nodeIntegration: false },
   });
+  configureDevTaskbar(chooser);
   chooser.removeMenu();
+  chooser.show();
   chooser.on("closed", () => (chooser = null));
   void chooser.loadFile(asset("connect.html"));
 }
@@ -208,12 +306,42 @@ ipcMain.handle("desktop:use-server", async (_e, raw: unknown) => {
   chooser?.close();
   win?.destroy();
   win = null;
-  await connect();
-  openWindow();
+  await startDesktop(true);
   return { ok: true };
 });
 
 // ---------------------------------------------------------------- server
+
+const serverReady = () => server.kind === "ready";
+
+async function startDesktop(show: boolean) {
+  server = { kind: "starting", url: serverUrl() };
+  if (show) openWindow();
+  await connect();
+  // A warm Docker server can answer before Electron finishes opening the
+  // local startup document. Don't let the two navigations cancel each other.
+  await startupNavigation;
+  startupNavigation = undefined;
+  // A tray-only start stays hidden. A tray click during startup may have opened a window.
+  const current = win;
+  if (!current || quitting) return;
+  const path = startupPath;
+  startupPath = "";
+  if (serverReady()) {
+    // Reuse the same window, including its visibility if closed to the tray.
+    void current.loadURL(serverUrl() + path).catch((err) => {
+      if (current === win && !quitting && err.code !== "ERR_ABORTED") {
+        console.warn("Ubyss navigation failed", err.code, err.errno);
+        current.destroy();
+        openChooser();
+      }
+    });
+  } else {
+    const visible = current.isVisible();
+    current.destroy();
+    if (visible || show) openChooser();
+  }
+}
 
 async function connect() {
   const set = (s: ServerState) => {
@@ -273,24 +401,20 @@ async function pairThisComputer() {
     await pair(serverUrl(), hostname(), {
       showCode: (code) => openWindow(`/settings?pair=${encodeURIComponent(code)}`),
       confirm: async (who) => {
-        const { response } = await dialog.showMessageBox({
-          type: "question",
-          title: "Pair this computer",
-          message: `Let ${who.name} use this computer's tools?`,
-          detail: `${who.name} <${who.email}> in "${who.org}" entered the code. Tasks they start can use the targets added on this computer, and nothing else on it.`,
-          buttons: ["Allow", "Don't allow"],
-          defaultId: 1,
-          cancelId: 1,
-          noLink: true,
+        return ask({
+          title: `Let ${who.name} use this computer's tools?`,
+          body: `${who.name} (${who.email}) in ${who.org} entered the code. Tasks they start can use the targets added on this computer, and nothing else on it.`,
+          confirm: "Allow",
+          cancel: "Don't allow",
+          careful: true,
         });
-        return response === 0;
       },
     });
     saveSettings({ runBridge: true });
     startBridge();
     if (Notification.isSupported()) new Notification({ title: "Computer paired", body: "Add a target, such as your Claude or Codex plan, to let tasks use it.", icon: windowIcon() }).show();
   } catch (err) {
-    void dialog.showMessageBox({ type: "info", title: "Pairing stopped", message: "This computer was not paired", detail: err instanceof Error ? err.message : String(err), noLink: true });
+    void ask({ title: "This computer was not paired", body: err instanceof Error ? err.message : String(err), confirm: "Close", only: true });
   } finally {
     pairing = false;
     refreshTray();
@@ -411,7 +535,6 @@ if (!app.requestSingleInstanceLock()) {
     refreshTray();
 
     startBridge();
-    await connect();
-    if (!process.argv.includes("--hidden")) openWindow();
+    await startDesktop(!process.argv.includes("--hidden"));
   });
 }

@@ -4,6 +4,9 @@ export interface DesktopApi {
   reload(): void;
   zoom(step: -1 | 0 | 1): void;
   quit(): void;
+  /** Questions from the desktop app (pairing), asked in Ubyss's dialog. Returns a function that stops listening. */
+  onAsk?(handler: (ask: { id: number; title: string; body?: string; confirm: string; cancel?: string; danger?: boolean; only?: boolean; careful?: boolean }) => void): () => void;
+  answer?(id: number, ok: boolean): void;
 }
 
 export const desktop: DesktopApi | undefined = (window as unknown as { ubyssDesktop?: DesktopApi }).ubyssDesktop;

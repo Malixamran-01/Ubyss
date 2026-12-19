@@ -70,7 +70,8 @@ import { listActiveRuns, listRuns, taskTotals, loadInboxItem, type ListCursor, l
 import { budgetBlocked, UbyssError, invalid, notFound, type Actor } from "./errors";
 import { fileUrl, loadFiles, saveFiles, type FileRef } from "./files";
 import { emit, type EventBus } from "./events";
-import { listItems, render, today } from "./render";
+import { listItems, readJson, render, today } from "./render";
+import { shapeErrors, shapeNote } from "./json-shape";
 import { decide, Policies, type PolicyRule } from "./policies";
 import { monthStart } from "./workspaces";
 import { withCause } from "./cause";
@@ -1515,6 +1516,13 @@ export class Orchestrator {
     // Instructions written on the connectors that brought this step its inputs (WF-009).
     const notes = arriving.filter((i) => i.note?.trim());
     if (notes.length) prompt += `\n\n---\nNotes on your inputs:\n${notes.map((n) => `- From ${n.title}: ${n.note!.trim()}`).join("\n")}`;
+    if (step.kind === "role" && step.output === "json" && step.schema) {
+      prompt += shapeNote(step.schema);
+      // Only when this step's latest attempt is the one that did not fit: an older round's misfit is settled.
+      const last = [...state.rows].reverse().find((r) => r.step_key === step.key && r.id !== pending?.id);
+      const misfit = last?.status !== "failed" ? undefined : (last?.input as { misfit?: { answer: string; errors: string[] } } | null)?.misfit;
+      if (misfit) prompt += `\n\nYour last answer did not fit the shape:\n${misfit.errors.map((e) => `- ${e}`).join("\n")}\n\nYour last answer:\n${misfit.answer}\n\nAnswer again, fixing those.`;
+    }
     const feedback = pending?.feedback;
     if (feedback) {
       const previous = [...state.rows].reverse().find((r) => r.step_key === step.key && r.status === "superseded" && r.output);
@@ -1651,8 +1659,16 @@ export class Orchestrator {
         },
       );
       let invalidJson = false;
+      let misfit: { answer: string; errors: string[] } | null = null;
       if (step.kind === "role" && step.output === "json") {
-        try { JSON.parse(result.text); } catch { invalidJson = true; }
+        // Models wrap JSON in a fence or a sentence now and then: keep the JSON itself.
+        const parsed = readJson(result.text);
+        if (parsed === undefined) invalidJson = true;
+        else {
+          result.text = JSON.stringify(parsed, null, 2);
+          const errors = step.schema ? shapeErrors(step.schema, parsed) : [];
+          if (errors.length) misfit = { answer: result.text.slice(0, 6_000), errors };
+        }
       }
       const category = step.kind === "classify" ? pickCategory(step, result.text) : null;
       const cost = step.pricePerCallUsd ?? mediaResult?.costUsd ?? costOf(pricing, result.usage);
@@ -1667,13 +1683,13 @@ export class Orchestrator {
           made.files = await saveFiles(q, { orgId: run.org_id, workspaceId: run.workspace_id, runId: run.id, stepId, stepKey: step.key }, mediaResult.files);
           await q.query(`update run_steps set files = $2::jsonb where id = $1`, [stepId, json(made.files)]);
         }
-        const invalidOutput = invalidJson || (step.kind === "classify" && !category);
+        const invalidOutput = invalidJson || !!misfit || (step.kind === "classify" && !category);
         if (invalidOutput) {
           // Retain billing metadata without ever publishing a successful step.
           await q.query(`update run_steps set tokens_in = $2, tokens_out = $3, cost_usd = $4, cost_source = $5,
             input = coalesce(input, '{}'::jsonb) || $6::jsonb where id = $1`,
             [stepId, result.usage.inputTokens, result.usage.outputTokens, cost, costSource,
-              json(step.kind === "classify" ? { chosen: [], answer: result.text.slice(0, 2_000) } : {})]);
+              json(step.kind === "classify" ? { chosen: [], answer: result.text.slice(0, 2_000) } : misfit ? { misfit } : {})]);
         } else await this.updateStep(
           q,
           run,
@@ -1715,13 +1731,15 @@ export class Orchestrator {
         // The call is paid for either way; an answer that names no category is a failed, retryable attempt.
         if (invalidJson) {
           await this.failStep(q, run, step, stepId, attempt, "The model did not return valid JSON.", "invalid_request", true, Date.now() - started);
+        } else if (misfit) {
+          await this.failStep(q, run, step, stepId, attempt, `The answer did not fit its shape: ${misfit.errors.join("; ")}`, "invalid_request", true, Date.now() - started);
         } else if (step.kind === "classify" && !category) {
           await this.failStep(q, run, step, stepId, attempt, `The model's answer named none of the categories: "${result.text.slice(0, 120)}"`, "invalid_request", true);
         }
         await this.emitRun(q, run.id);
       });
       // A failed review must never retry or fail an already paid generation.
-      if (!invalidJson && own?.planner_enabled && step.kind === "role" && !media && step.qualityJudge) {
+      if (!invalidJson && !misfit && own?.planner_enabled && step.kind === "role" && !media && step.qualityJudge) {
         const judge = step.qualityJudge;
         await (async () => {
           if (await this.checkSetup(run, step, role)) return;

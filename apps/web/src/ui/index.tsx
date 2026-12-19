@@ -1,3 +1,4 @@
+import { Loader } from "./Loader";
 import * as Icons from "./icons";
 import type {
   ButtonHTMLAttributes,
@@ -119,29 +120,7 @@ const STATUS: Record<string, { label: string; tone: Tone; glyph: Glyph }> = {
   off: { label: "Turned off", tone: "neutral", glyph: "off" },
 };
 
-/**
- * Something is running: four dots that trade corners, in the colour of the
- * text around it. Still, as four dots, when the person asks for less motion.
- */
-export function Loader({
-  size = 16,
-  label,
-  className,
-}: {
-  size?: number;
-  label?: string;
-  className?: string;
-}) {
-  return (
-    <span
-      className={cx("loader", className)}
-      style={{ width: Math.round(size * 0.8), margin: Math.round(size * 0.1) }}
-      {...(label
-        ? { role: "status", "aria-label": label }
-        : { "aria-hidden": true })}
-    />
-  );
-}
+export { Loader, LoadingScreen } from "./Loader";
 
 export function StatusGlyph({
   glyph,
@@ -777,3 +756,4 @@ export function Slider({
     </div>
   );
 }
+export * from "./confirm";

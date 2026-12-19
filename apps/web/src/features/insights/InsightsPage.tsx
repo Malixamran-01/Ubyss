@@ -18,7 +18,7 @@ import {
   type MarkName,
 } from "../../ui/marks";
 import {
-  Loader,
+  LoadingScreen,
   Button,
   Card,
   cx,
@@ -409,10 +409,7 @@ function Spend({ days }: { days: number }) {
   });
   if (usage.isLoading)
     return (
-      <p className="flex items-center gap-2 text-muted">
-        <Loader size={14} />
-        Loading…
-      </p>
+      <LoadingScreen motion="signal" label="Loading usage" />
     );
   if (usage.error || !usage.data)
     return <ErrorNote error={usage.error ?? new Error("Could not load.")} />;
@@ -839,7 +836,7 @@ function Audit() {
   });
   const entries = audit.data?.pages.flatMap((p) => p.entries) ?? [];
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-1 flex-col gap-4">
       <Segmented
         label="Filter the audit trail"
         value={area}
@@ -848,10 +845,7 @@ function Audit() {
       />
       <ErrorNote error={audit.error} />
       {audit.isLoading ? (
-        <p className="flex items-center gap-2 text-muted">
-          <Loader size={14} />
-          Loading…
-        </p>
+        <LoadingScreen motion="signal" label="Loading audit trail" />
       ) : null}
       {entries.length ? (
         <Card className="overflow-hidden">
@@ -918,7 +912,7 @@ export function InsightsPage() {
   const [tab, setTab] = useKept<Tab>("insights:tab", "spend");
   const [period, setPeriod] = useKept<Period>("insights:period", "30");
   return (
-    <main className="mx-auto flex w-full max-w-[1180px] flex-col gap-5 px-4 py-6 md:px-8 md:py-8">
+    <main className="flex-1 mx-auto flex w-full max-w-[1180px] flex-col gap-5 px-4 py-6 md:px-8 md:py-8">
       <PageHeader
         title="Insights"
         subtitle="What every connected system did and cost, across all your workspaces."

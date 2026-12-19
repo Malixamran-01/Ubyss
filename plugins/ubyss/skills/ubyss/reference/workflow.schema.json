@@ -283,6 +283,13 @@
                     "audio"
                   ]
                 },
+                "schema": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {}
+                },
                 "media": {
                   "type": "object",
                   "properties": {

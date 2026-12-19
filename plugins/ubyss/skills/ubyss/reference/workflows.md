@@ -10,7 +10,7 @@ Every step has a `key` (lowercase letters, digits, underscores, starting with a 
 
 | kind | Calls | Key fields | Output |
 |---|---|---|---|
-| `role` | a model role | `role`, `prompt`, `output` (`text`, `json`, `image`, `video`, `audio`), `maxTokens`, `media`; with the budget beta, `targetWords`, `keepModel`, `qualityJudge` | the model's answer, or a file |
+| `role` | a model role | `role`, `prompt`, `output` (`text`, `json`, `image`, `video`, `audio`), `maxTokens`, `media`, `schema` (JSON steps: the answer's shape); with the budget beta, `targetWords`, `keepModel`, `qualityJudge` | the model's answer, or a file |
 | `tool` | one tool of a tool role | `role`, `args` (each value a template) | the tool's result |
 | `lookup` | a knowledge role | `role`, `query`, `limit` | numbered passages with where each came from |
 | `agent` | an outside agent (A2A, Claude Code, Codex…) | `role`, `prompt`, `data`, `onQuestion` (`ask`/`fail`), `maxCostUsd` | the agent's answer |
@@ -39,16 +39,51 @@ you say so, because outside runs are not idempotent.
 
 ## Templates
 
-`{{today}}` is the date the step runs (`2026-12-15`, UTC). Models do not know the date: give it to any prompt
-that judges "recent" or "in the last N months".
+`{{today}}` is the date the step runs (`2026-12-15`, UTC) and `{{now}}` the moment. Models do not know the date:
+give it to any prompt that judges "recent" or "in the last N months".
 
 Prompts, args, queries, values and messages are templates:
 
 - `{{input.<field>}}`: a field of the brief.
-- `{{steps.<key>.output}}`: what an earlier step produced. `{{steps.<key>.files}}`: links to its files.
+- `{{steps.<key>.output}}`: what an earlier step produced. `{{steps.<key>.files}}`: links to its files, one per
+  line; `{{steps.<key>.files[0]}}` is the first.
 - In a repeated workspace step: `{{loop.index}}`, `{{loop.item}}`, `{{loop.item.<field>}}`, `{{loop.previous}}`.
 
-Unknown references render empty. Braces never run code. A step can only read steps that run before it.
+**Paths.** Read one field of a JSON output instead of adding a model step to pull it out:
+`{{steps.plan.output.reel.voiceover}}`, `{{steps.plan.output.items[0].title}}`, `{{steps.plan.output.items[-1]}}`,
+`{{steps.plan.output.items.length}}`. A brief field that holds JSON works the same: `{{input.brand.name}}`. JSON in a
+```json fence or after a sentence is found too. A missing field renders empty; an object renders as JSON.
+
+**Filters**, after a bar, in order: `{{now | tz:"Asia/Kolkata" | date:"EEE d MMM HH:mm"}}`.
+
+| Filter | Does |
+|---|---|
+| `tz:"Area/City"` | shows a date or time in that time zone (IANA names) |
+| `date:"pattern"` | formats: `yyyy yy MMMM MMM MM M dd d EEEE EEE HH H mm ss`, `'quoted'` text stays; default `yyyy-MM-dd` |
+| `addDays:n`, `addHours:n`, `addMinutes:n` | moves a date or time (negative goes back) |
+| `nextWeekday:"tue,wed,thu"` | the next of those days after the date, in its time zone |
+| `default:"x"` | used when the value is empty |
+| `json`, `join:", "`, `split:","`, `count`, `first`, `last` | lists and JSON |
+| `upper`, `lower`, `trim`, `slug`, `truncate:n`, `round:n` | text and numbers |
+
+A quoted value can start a template: `{{"2026-03-01" | date:"d MMMM"}}`. Braces never run code. A reference that
+cannot be read (an unknown scope or filter, a bad time zone) is refused when the task type is saved, with the
+reason. A step can only read steps that run before it.
+
+## Answer shapes
+
+A role step with `"output": "json"` may add `"schema"`, a JSON Schema for its answer:
+
+```json
+{ "key": "plan", "kind": "role", "role": "strategist", "output": "json", "prompt": "Plan today's post for {{input.brand}}.",
+  "schema": { "type": "object", "required": ["format", "topic"],
+              "properties": { "format": { "enum": ["reel", "carousel", "photo"] }, "topic": { "type": "string" } } },
+  "retry": { "maxAttempts": 2, "backoffMs": 0, "factor": 1 } }
+```
+
+The model is told the shape. An answer that does not fit fails that attempt (it is still paid for) with reasons
+such as `missing "format"`; the next attempt, by the step's `retry`, is shown its last answer and the reasons.
+Later steps then read fields safely: `{{steps.plan.output.format}}`. Formats such as `email` are not checked.
 
 ## Order and connectors
 

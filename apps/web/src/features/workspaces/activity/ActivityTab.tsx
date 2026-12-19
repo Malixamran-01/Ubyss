@@ -4,7 +4,7 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { api, cursorOf, TASK_PAGE } from "../../../lib/api";
 import { clock, money } from "../../../lib/format";
-import { Button, cx, Empty, Loader, Select, StatusPill } from "../../../ui";
+import { Button, cx, Empty, Loader, LoadingScreen, Select, StatusPill } from "../../../ui";
 import { railLabel, railOf, StepRail } from "../../../ui/rail";
 import { useWorkspace } from "../WorkspaceLayout";
 
@@ -152,11 +152,9 @@ export function ActivityTab() {
   const loadingOlder = older.isFetching;
 
   return (
-    <main className="flex flex-col gap-4 px-4 py-5 md:px-8 md:py-6">
+    <main className="flex-1 flex flex-col gap-4 px-4 py-5 md:px-8 md:py-6">
       {tasks.isPending ? (
-        <div className="flex justify-center py-10">
-          <Loader />
-        </div>
+        <LoadingScreen motion="underwater" label="Loading activity" />
       ) : rows.length > 0 ? (
         <>
           {totals.data ? <Overview totals={totals.data} days={days} onDays={setDays} /> : null}

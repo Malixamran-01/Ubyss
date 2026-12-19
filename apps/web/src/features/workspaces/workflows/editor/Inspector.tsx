@@ -23,7 +23,7 @@ import { api } from "../../../../lib/api";
 import { useWorkspaceCan } from "../../../../lib/auth";
 import { ClockIcon } from "../../../../ui/icons";
 import { useWriteToolChecks } from "./writeTools";
-import { Button, cx, ErrorNote, Field, Fold, Input, Segmented, Select, StatusGlyph, Textarea, Tile } from "../../../../ui";
+import { Button, cx, ErrorNote, Field, Fold, Input, PlainErrorText, Segmented, Select, StatusGlyph, Textarea, Tile } from "../../../../ui";
 import { NodePicker, type NodeValue } from "../../../connections/NodePicker";
 import { CONNECTOR_LOOK, KIND_LOOK, loopLabel, needFrom, newLoop, resultKey, titleOf, type Draft } from "./graph";
 import { BranchFields, ClassifyFields, MergeFields, StopFields, TextFields } from "./Logic";
@@ -586,6 +586,7 @@ function RoleFields({ draft, step, ws, onChange }: { draft: Draft; step: RoleSte
         refs={refsFor(draft, step.key)}
         rows={6}
       />
+      {step.output === "json" ? <AnswerShape step={step} onChange={onChange} /> : null}
       {media ? (
         <MediaShape step={step} onChange={onChange} />
       ) : (
@@ -1269,5 +1270,82 @@ export function NumberField({ label, value, min, max, onChange, help }: { label:
     <Field label={label} htmlFor={id} help={help}>
       <Input id={id} type="number" min={min} max={max} value={value} onChange={(e) => onChange(Math.max(min, Math.min(max, Math.round(Number(e.target.value) || min))))} />
     </Field>
+  );
+}
+
+/** A starting shape: an object with two named fields, to edit rather than write from nothing. */
+const STARTER_SHAPE = {
+  type: "object",
+  required: ["title", "points"],
+  properties: {
+    title: { type: "string" },
+    points: { type: "array", items: { type: "string" } },
+  },
+};
+
+/**
+ * The shape a JSON step's answer must have (JSON Schema). Kept as text while it is typed, saved when it reads as
+ * an object; later steps then read its fields as {{steps.key.output.field}}.
+ */
+function AnswerShape({ step, onChange }: { step: RoleStep; onChange: (s: RoleStep) => void }) {
+  const id = useId();
+  const [textValue, setText] = useState(() => (step.schema ? JSON.stringify(step.schema, null, 2) : ""));
+  const [problem, setProblem] = useState("");
+  const save = (raw: string) => {
+    const { schema: _s, ...rest } = step;
+    if (!raw.trim()) {
+      setProblem("");
+      if (step.schema) onChange(rest);
+      return;
+    }
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("The shape is a JSON object, such as { \"type\": \"object\" }");
+      setProblem("");
+      onChange({ ...rest, schema: parsed as Record<string, unknown> });
+    } catch (err) {
+      setProblem(err instanceof SyntaxError ? `This is not JSON yet: ${err.message}` : (err as Error).message);
+    }
+  };
+  const fields = Object.keys((step.schema?.properties as Record<string, unknown> | undefined) ?? {});
+  return (
+    <Fold title="Answer shape" summary={step.schema ? (fields.length ? fields.join(", ") : "Set") : "Any JSON"}>
+      <Field
+        label="JSON Schema"
+        htmlFor={id}
+        help={
+          fields.length
+            ? `The model is told this shape, and an answer that does not fit is tried again with the reasons. Later steps read ${fields
+                .slice(0, 2)
+                .map((k) => `{{steps.${step.key}.output.${k}}}`)
+                .join(" or ")}.`
+            : "Optional. The model is told this shape, and an answer that does not fit is tried again with the reasons."
+        }
+      >
+        <Textarea
+          id={id}
+          rows={8}
+          spellCheck={false}
+          className="font-mono text-[12px]"
+          placeholder='{ "type": "object", "required": ["title"], "properties": { "title": { "type": "string" } } }'
+          value={textValue}
+          onChange={(e) => setText(e.target.value)}
+          onBlur={(e) => save(e.currentTarget.value)}
+        />
+      </Field>
+      {problem ? <PlainErrorText raw={problem} compact /> : null}
+      {!textValue.trim() ? (
+        <Button
+          size="sm"
+          onClick={() => {
+            const t = JSON.stringify(STARTER_SHAPE, null, 2);
+            setText(t);
+            save(t);
+          }}
+        >
+          Start from an example
+        </Button>
+      ) : null}
+    </Fold>
   );
 }

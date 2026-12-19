@@ -1,4 +1,5 @@
 import type { PermissionName, RoleName } from "@ubyss/contract";
+import { confirmAction } from "../../ui/confirm";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "../../lib/api";
@@ -34,7 +35,7 @@ const ROLE_HELP: Record<RoleName, string> = {
   viewer: "Reads workspaces, tasks and results",
 };
 
-const SCOPES: { value: PermissionName; label: string; help?: string }[] = [
+export const SCOPES: { value: PermissionName; label: string; help?: string }[] = [
   { value: "workspace:read", label: "Read workspaces and tasks" },
   { value: "task:run", label: "Start and cancel tasks" },
   {
@@ -382,7 +383,7 @@ function MembersSection() {
                               danger: true,
                               divider: true,
                               onSelect: () => {
-                                if (confirm(`Remove ${m.name}? Their sessions and access tokens stop working.`)) remove.mutate(m.userId);
+                                void confirmAction({ title: `Remove ${m.name}?`, body: "They are signed out, and their access tokens stop working. Their past work stays.", confirm: "Remove", danger: true }).then((ok) => ok && remove.mutate(m.userId));
                               },
                             },
                           ]}
@@ -585,12 +586,12 @@ function TokensSection() {
                 type="button"
                 className="text-xs font-semibold text-bad hover:underline"
                 onClick={() => {
-                  if (
-                    confirm(
-                      `Revoke ${t.name}? Anything using it stops working.`,
-                    )
-                  )
-                    revoke.mutate(t.id);
+                  void confirmAction({
+                    title: `Revoke ${t.name}?`,
+                    body: "Anything using it stops working at once, such as a connected agent or a script.",
+                    confirm: "Revoke",
+                    danger: true,
+                  }).then((ok) => ok && revoke.mutate(t.id));
                 }}
               >
                 Revoke
@@ -722,7 +723,7 @@ export function SettingsPage() {
     ...(canManageOrg ? [{ key: "feedback" as const, label: "Feedback" }] : []),
   ];
   return (
-    <main className="flex flex-col gap-5 px-4 py-5 md:px-9 md:py-7">
+    <main className="flex-1 flex flex-col gap-5 px-4 py-5 md:px-9 md:py-7">
       <PageHeader
         title="Settings"
         subtitle={`${me.user.name} · ${me.org.name} · ${me.role}`}

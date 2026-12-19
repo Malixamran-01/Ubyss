@@ -1,4 +1,5 @@
 import type { RunDetailDto } from "@ubyss/contract";
+import { confirmAction } from "../../ui/confirm";
 import { MessageBar } from "../../ui/message-bar";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -64,12 +65,12 @@ export function ApprovalPanel({
           type="button"
           disabled={decide.isPending}
           onClick={() => {
-            if (
-              confirm(
-                "Don't allow it? This step fails, and the task stops unless a step catches the failure.",
-              )
-            )
-              decide.mutate({ decision: "reject" });
+            void confirmAction({
+              title: "Don't allow it?",
+              body: "This step fails, and the task stops unless a step catches the failure.",
+              confirm: "Don't allow",
+              danger: true,
+            }).then((ok) => ok && decide.mutate({ decision: "reject" }));
           }}
           className="text-[13px] font-medium text-bad hover:underline"
         >
@@ -119,8 +120,12 @@ export function ApprovalPanel({
         type="button"
         disabled={decide.isPending}
         onClick={() => {
-          if (confirm("Reject this result? The task will stop."))
-            decide.mutate({ decision: "reject" });
+          void confirmAction({
+            title: "Reject this result?",
+            body: "The task stops here. To get a better result instead, ask for changes.",
+            confirm: "Reject",
+            danger: true,
+          }).then((ok) => ok && decide.mutate({ decision: "reject" }));
         }}
         className={cx(
           "self-start text-[13px] font-semibold text-bad hover:underline",

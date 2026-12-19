@@ -1,17 +1,185 @@
 # After the MVP
 
-Everything planned for after the MVP lives in this one file, so plans do not spread across the codebase. Each
+Everything planned for after the MVP lives in this one file, together with what the MVP still needs (the first
+section), so plans do not spread across the codebase. Each
 section says how far it has got. Nothing here is built unless the section says so. Add new plans here as a section,
 not as a new file.
+
+## MVP: still to build (the gap with n8n)
+
+**This section is MVP scope, not after it** (decided December 2026). It sits in this file only because all plans
+live in one place. It merges two comparisons with n8n: the NEFOL rebuild (an Instagram content pipeline first
+built in n8n) and a feature-by-feature review. Each gap was checked against the code; "built" marks below are the
+only things done.
+
+The gap underneath most of the others: a Ubyss step can ask a model, call a tool or wait for a person, but it
+cannot **compute** anything itself. That means no picking at random, reading one field, date maths, cropping a
+photo, remembering what was posted, waiting before polling, or answering a webhook.
+
+What Ubyss does better, and must keep:
+- approvals with changes and model deciders;
+- per-step cost reserved before it runs, and the budget planner;
+- Allow / Ask first / Never rules;
+- saving after every step, resume without paying twice, and outside calls never sent twice;
+- roles instead of model IDs, and your-plan connections with the Local Bridge;
+- the inbox, audit trail, channels and passkeys.
+
+Every new step kind goes through the same orchestrator, so it gets all of these, and none may bypass rules,
+budgets or the outbox.
+
+Each item ships with:
+- its workflow-format fields;
+- editor UI;
+- estimate and trace view;
+- `npm run skill:update` and guide updates in `plugins/ubyss`;
+- an example task type;
+- tests.
+
+### Phase 1: compute without a model
+1. **Field paths and filters in templates.** Built (December 2026): `packages/core/src/render.ts`, with
+   `templateProblems` refusing bad references when a task type is saved. The editor's autocomplete for them is item 19.
+   - Paths: `{{steps.plan.output.reel.voiceover}}`, `{{input.brand.name}}`, `{{steps.x.output.items[0].title}}`.
+   - Filters: a fixed list, no code: `now`, `tz`, `date`, `addDays`, `addHours`, `nextWeekday`, `json`, `join`,
+     `default`, `upper`, `lower`, `trim`, `slug`, `count`, `first`, `last`, `truncate`.
+   - Unknown paths render empty, and the editor warns.
+2. **A code step** (`kind: "code"`): JavaScript in QuickJS compiled to WebAssembly (`quickjs-emscripten`).
+   - Inputs are read-only: input, steps, files, loop, `now`, store, variables.
+   - Limits: memory 64 MB, time 2 s by default (10 s at most); no network or file system.
+   - Seeded random numbers, with the seed in the trace, so a run replays exactly.
+   - Costs $0.
+   - Voted over the alternatives: `node:vm` is not a security boundary, `isolated-vm` needs a native build, and
+     Deno is another runtime to ship.
+3. **JSON schema on `output: "json"`.** Built (December 2026): `schema` on role steps,
+   `packages/core/src/json-shape.ts`, and an Answer shape field in the editor. The retry follows the step's own
+   `retry` setting rather than always one. Checked with Ajv. A bad shape gets one automatic retry with the
+   validator's errors; after that the step fails and the errors are in the trace. The schema feeds the editor's
+   autocomplete.
+4. **Data steps as code-step starters**: filter, sort, limit, dedupe, split out, aggregate, compare. Plus merge by
+   key and by position.
+5. **Variables**: organisation and workspace values (`{{vars.brand_tone}}`), with secrets kept separate and never
+   rendered into prompts.
+
+### Phase 2: files through the workflow
+6. **Files as step inputs**: `attach: ["{{steps.photo.files}}"]` on role, tool and agent steps. The planner picks
+   only models that accept them, and the estimate counts them.
+7. **An image step** with `sharp`: crop, resize, fit, rotate, composite, text cards and format, chained.
+8. **A media step** with ffmpeg: frame or thumbnail, image plus audio to video, burned-in text, trim, join, and
+   convert. It runs on the job queue with progress shown.
+9. **Signed public links to task files** (HMAC, expiry, revocable, off by default per workspace).
+10. **File storage on disk or S3**, with size limits per workspace.
+
+### Phase 3: time, state and the outside world
+11. **A wait step**: for a duration, until a time in a time zone, or until a webhook call. The task parks and a
+    sweeper wakes it. Loops get `delay` between rounds.
+12. **A typed HTTP step**:
+    - credentials from a connection;
+    - JSON or form bodies;
+    - pagination;
+    - the response as JSON, text or a file;
+    - batching with a pause between batches.
+    Writes go through the outbox, and hosts are checked against rules.
+13. **A workspace store**: a key-value store and simple tables per workspace (`store_records`). It has a step, is
+    readable from code, can be edited under settings, and has limits. Workflow memory between runs (last ID seen,
+    cursors) uses it.
+14. **Webhooks with options**:
+    - any method, and paths with parameters;
+    - basic, header or JWT auth, and allowed origins;
+    - files in and out;
+    - `respond` at once, when done, or at a step, plus a `respond` step for status, headers and body;
+    - the address can be shown again later.
+15. **Cron schedules** with a time zone and a "next five runs" preview.
+16. **Sub-tasks that do not wait**: start and carry on, once or per item.
+17. **Rate limits per connection**: calls per minute, queued rather than failed.
+
+### Phase 4: building and debugging
+18. **A data view in the editor**: each step's last input and output as a table, JSON or fields. Drag a field into
+    a setting to insert its path.
+19. **A template editor**: autocomplete for paths and filters, a live preview against sample or pinned data, and
+    errors as you type.
+20. **Pinned and sample data**: freeze a step's output, or paste or edit samples. Pins never run in a published
+    version.
+21. **Partial runs**: run up to a step, or one step with the data before it.
+22. **Debug a past task**: load its inputs and outputs into the editor.
+23. **Draft, test, publish**: saving makes a draft. Compare versions and restore an old one.
+24. **Copy and paste steps** as JSON between task types and servers; import a task type from a file or URL.
+25. **Canvas tools**: tidy up, find a step, keyboard shortcuts, groups, and coloured notes in markdown.
+26. **An assistant in the editor**: it drafts a workflow from a description (extending the guided builder) and
+    explains a failed step with a suggested fix.
+27. **A template gallery**: many starter task types by job, imported in one click, and shareable as files.
+28. **Folders and tags** for workspaces and task types, with search and filters.
+
+### Phase 5: ways to start work and to reply
+29. **Hosted forms**: multi-page, with field types, validation, file upload and a custom finish page. A form
+    starts a task.
+30. **An embeddable chat widget**: a snippet for any site, sessions with memory, and streamed replies. It starts a
+    task or talks to a role.
+31. **An ask step**: send a question to anyone over a channel or email, and pause until they reply, approve or
+    fill a form. Approvals already do this for approvers.
+32. **App triggers** through modules, polling or push. Start with Telegram updates and callbacks, Gmail, Google
+    Sheets rows, Drive files, and a generic "new row in a database".
+33. **A task type as an MCP tool**: its own address, a typed input schema and token auth, served from the server
+    (`/v1/mcp`).
+34. **An error workflow and system events**: a task type that starts when any task fails, and triggers on "task
+    type published" or "Ubyss started".
+
+### Phase 6: integrations
+35. **Typed actions**: catalogue entries get named operations with fields and pick-lists that load live (choose a
+    channel, a sheet, a table). The model still fills free text, but the structure is fixed.
+36. **More ready-made credential types** with built-in OAuth, plus generic OAuth2 and header auth.
+37. **A built-in agent step**: tool calls (any connection, a task type, HTTP or MCP), memory (window or
+    Postgres), and structured output with auto-fix. Every tool call is still under the Allow / Ask first / Never
+    rules.
+38. **Retrieval building blocks**: pgvector store, embeddings, splitters and document loaders as steps, next to
+    `knowledge@1`.
+39. **Evaluations**: run a task type over a dataset, score the outputs (model judge or rules), and compare runs.
+40. **Starter credits**: a shared key pool on the hosted cloud, so media works on day one. Needs billing.
+41. **A module marketplace**: verified modules installable from a list. Publishing by others needs review rules.
+
+### Phase 7: running in production
+42. **Queue workers**: separate worker processes take steps from the Postgres queue (`SKIP LOCKED`, already the
+    pattern), and several API processes run together. Documented, with a compose profile.
+43. **Concurrency limits** per organisation and per task type, with the rest queued.
+44. **Run-data retention**: per task type, save on success, failure or test; delete after an age or count.
+45. **Insights**: failure rate, run time and time saved per task type over time.
+46. **Prometheus metrics** (`/metrics`: queue depth, runs, failures, spend) and **log streaming** of audit
+    events to a webhook, syslog or Sentry.
+
+### Phase 8: administration
+47. **Outside secret stores**: HashiCorp Vault, AWS, Azure and Google Cloud secret managers, Infisical, 1Password.
+48. **Git and environments**: task types and workspaces as files in a repo, push from development and pull into
+    production.
+49. **Per-connection sharing**: share a connection with people or workspaces, and choose who may use or edit it.
+50. **A security check**: flags risky connections, open webhooks, wide tokens and unused credentials.
+51. **A command line** (`ubyss`): export and import, run a task, and run the security check.
+52. **Embedding and white-label**: run Ubyss inside another product under its own brand. A licence statement in
+    the README.
+
+Not buildable as features: the community (forum, tutorials, consultants). Plan it as launch work: docs site,
+example gallery, videos.
+
+### Proof
+
+NEFOL runs end to end in Ubyss after phase 3, with no model step used only to reshape data:
+- plan with a seeded weighted pick;
+- skip recent products from the store;
+- crop to 4:5 and 9:16, and burn in the hook;
+- image-to-video from the approved frame with the voiceover;
+- QA looks at the frames;
+- approve in the inbox;
+- publish with HTTP and wait-and-poll;
+- log cost.
+
+Keep it as `examples/nefol` in the plugin and as an end-to-end test against mock providers.
 
 ## Contents
 
 1. [The list](#the-list): every later item, in rough order
-2. [Files from agents on the Local Bridge](#files-from-agents-on-the-local-bridge): full design and build plan
-3. [More channels](#more-channels): Discord, Teams, WhatsApp and others
-4. [The rest of event triggers](#the-rest-of-event-triggers)
-5. [The rest of the loop guards](#the-rest-of-the-loop-guards)
-6. [Appendix: research on agent file handling](#appendix-research-on-agent-file-handling)
+2. [MVP: still to build](#mvp-still-to-build-the-gap-with-n8n): at the top of this file, before the later plans
+3. [Files from agents on the Local Bridge](#files-from-agents-on-the-local-bridge): full design and build plan
+4. [More channels](#more-channels): Discord, Teams, WhatsApp and others
+5. [The rest of event triggers](#the-rest-of-event-triggers)
+6. [The rest of the loop guards](#the-rest-of-the-loop-guards)
+7. [Appendix: research on agent file handling](#appendix-research-on-agent-file-handling)
 
 ## The list
 
@@ -722,12 +890,12 @@ Still to do:
 
 ## The Ubyss plugin once there is a cloud address
 
-The plugin (`plugins/ubyss`: the skill plus a local MCP server) works with any Ubyss. Each person enters
-their own server's address and an access token in the plugin's settings, so local and self-hosted users keep
-working unchanged. Two things to do when the hosted cloud has its address:
+The plugin (`plugins/ubyss`: the skill plus a local MCP server) works with any Ubyss. It has no settings form (the
+Claude desktop app does not start plugins whose form it cannot fill): it uses http://localhost:8787 until told
+otherwise, `ubyss_connect` with `url` saves another address, and the token comes from approving a code in Ubyss. Two things to do when the hosted cloud has its address:
 
-1. **Default address.** Change `userConfig.ubyss_url.default` in `.claude-plugin/plugin.json` from
-   `http://localhost:8787` to the cloud address if most people will use the cloud. Local users type their own.
+1. **Default address.** Change the fallback address in `mcp/ubyss-mcp.mjs` from `http://localhost:8787` to the
+   cloud address if most people will use the cloud. Local users pass theirs to `ubyss_connect`.
    Bump `version` there and `VERSION` in `mcp/ubyss-mcp.mjs`, rebuild the upload zip, and say in the plugin
    README which address to use for which install.
 2. **A hosted MCP endpoint.** Serve MCP from the server itself (streamable HTTP, for example `/v1/mcp`), signed

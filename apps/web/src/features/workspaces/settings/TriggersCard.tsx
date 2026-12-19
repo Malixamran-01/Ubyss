@@ -1,3 +1,4 @@
+import { confirmAction } from "../../../ui/confirm";
 import type {
   TriggerCondition,
   TriggerDto,
@@ -767,14 +768,13 @@ function EventsDrawer({ ws, trigger, onClose }: { ws: WorkspaceDetailDto; trigge
                         disabled={replay.isPending}
                         onClick={() => {
                           const again = e.outcome === "started";
-                          if (
-                            window.confirm(
-                              again
-                                ? `This event already started a task. Start another one from it? It runs as you and spends this workspace's budget.`
-                                : `Start a task from this event? It runs as you, skips the trigger's conditions and limits, and spends this workspace's budget.`,
-                            )
-                          )
-                            replay.mutate(e);
+                          void confirmAction({
+                            title: again ? "Start another task from this event?" : "Start a task from this event?",
+                            body: again
+                              ? "This event already started one. The new task runs as you and spends this workspace's budget."
+                              : "It runs as you, skips the trigger's conditions and limits, and spends this workspace's budget.",
+                            confirm: "Start task",
+                          }).then((ok) => ok && replay.mutate(e));
                         }}
                       >
                         {e.outcome === "started" ? "Start again…" : "Start a task…"}
@@ -873,12 +873,12 @@ function TriggerList({ ws, list, onEdit, showWorkflow = true }: { ws: WorkspaceD
             danger: true,
             divider: true,
             onSelect: () => {
-              if (
-                window.confirm(
-                  `Delete the trigger ${t.name}? It stops starting tasks${t.kind === "webhook" ? ", its address stops working," : ""} and its event log goes too. Tasks it already started stay.`,
-                )
-              )
-                remove.mutate(t.id);
+              void confirmAction({
+                title: `Delete the trigger ${t.name}?`,
+                body: `It stops starting tasks${t.kind === "webhook" ? ", its address stops working," : ""} and its event log goes too. Tasks it already started stay.`,
+                confirm: "Delete trigger",
+                danger: true,
+              }).then((ok) => ok && remove.mutate(t.id));
             },
           },
         ]

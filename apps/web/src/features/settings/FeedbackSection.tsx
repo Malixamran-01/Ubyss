@@ -3,7 +3,7 @@ import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-q
 import { useState } from "react";
 import { api } from "../../lib/api";
 import { ago } from "../../lib/format";
-import { Button, ChoiceMenu, cx, ErrorNote, Loader } from "../../ui";
+import { Button, ChoiceMenu, cx, ErrorNote, LoadingScreen } from "../../ui";
 import { ChevronIcon, ChatIcon, WarnIcon } from "../../ui/icons";
 
 type Show = "open" | "feedback" | "errors" | "all";
@@ -33,7 +33,7 @@ export function FeedbackSection() {
   const items = list.data?.pages.flat() ?? [];
 
   return (
-    <section className="flex max-w-[860px] flex-col gap-4">
+    <section className="flex max-w-[860px] flex-1 flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="m-0 text-sm text-muted">
           Sent from "Send feedback" in the account menu, and errors the app and server caught. Repeats of one error count
@@ -48,7 +48,7 @@ export function FeedbackSection() {
       </div>
       <ErrorNote error={list.error ?? resolve.error} />
       {list.isLoading ? (
-        <Loader />
+        <LoadingScreen motion="bounce" label="Loading feedback" />
       ) : items.length === 0 ? (
         <p className="m-0 rounded-xl border border-line bg-surface px-4 py-6 text-center text-sm text-muted">
           {show === "open" ? "Nothing open. New feedback and errors show here" : "Nothing here"}

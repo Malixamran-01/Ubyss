@@ -686,15 +686,30 @@ export function useScrollLock(on: boolean) {
   }, [on]);
 }
 
+/** Open drawers and dialogs, the newest last: only the one on top answers Escape and keeps Tab inside it. */
+const openDialogs: object[] = [];
+/** A drawer or dialog is open: page-level keys such as Escape belong to it. */
+export const dialogOpen = () => openDialogs.length > 0;
+
 function useDialog(open: boolean, onClose: () => void) {
   const ref = useRef<HTMLDivElement>(null);
+  // The latest onClose, read when a key arrives: the listener stays put across renders, so a render in the
+  // middle of a key press (one overlay closing under another) cannot drop it.
+  const close = useRef(onClose);
+  close.current = onClose;
   useScrollLock(open);
   useEffect(() => {
     if (!open) return;
+    const me = {};
+    openDialogs.push(me);
     const before = document.activeElement as HTMLElement | null;
     ref.current?.focus({ preventScroll: true });
     const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !document.querySelector('[role="menu"]')) onClose();
+      if (openDialogs[openDialogs.length - 1] !== me) return;
+      if (e.key === "Escape" && !document.querySelector('[role="menu"]')) {
+        e.stopPropagation();
+        close.current();
+      }
       if (e.key === "Tab" && ref.current) {
         const f = [...ref.current.querySelectorAll<HTMLElement>('a[href],button:not([disabled]),input,textarea,select,[tabindex="0"]')];
         if (!f.length) return;
@@ -712,9 +727,10 @@ function useDialog(open: boolean, onClose: () => void) {
     window.addEventListener("keydown", key);
     return () => {
       window.removeEventListener("keydown", key);
+      openDialogs.splice(openDialogs.indexOf(me), 1);
       before?.focus?.({ preventScroll: true });
     };
-  }, [open, onClose]);
+  }, [open]);
   return ref;
 }
 

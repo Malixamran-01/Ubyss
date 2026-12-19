@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'">
+  <title>Ubyss</title>
+  <style>
+    body { margin: 0; display: grid; place-items: center; height: 100vh; background: #070708; color: #ededed; }
+    body::before { content: ""; position: fixed; inset: 0 0 auto; height: 36px; -webkit-app-region: drag; }
+    #mascot { width: 112px; height: 112px; }
+  </style>
+  <script defer src="../dist/startup.js"></script>
+</head>
+<body>
+  <div id="mascot" role="status" aria-label="Connecting to Ubyss"></div>
+</body>
+</html>

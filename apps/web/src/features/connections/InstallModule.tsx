@@ -1,4 +1,5 @@
 import type { ModuleDto } from "@ubyss/contract";
+import { confirmAction } from "../../ui/confirm";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { api } from "../../lib/api";
@@ -105,7 +106,7 @@ export function InstallModule() {
                     disabled={connections > 0 || remove.isPending}
                     title={connections > 0 ? "Delete its connections first" : undefined}
                     onClick={() => {
-                      if (confirm(`Remove ${m.name} from this server?`)) remove.mutate(m.id);
+                      void confirmAction({ title: `Remove ${m.name}?`, body: "It leaves this server. Connections made with it stop working.", confirm: "Remove", danger: true }).then((ok) => ok && remove.mutate(m.id));
                     }}
                   >
                     Remove

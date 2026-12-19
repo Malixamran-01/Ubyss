@@ -44,3 +44,4 @@ export { MARK_END, MARK_START, Search, searchTerms } from "./search";
 export { currentModuleId, KEY_SALT } from "./legacy";
 export { Feedback } from "./feedback";
 export { PasswordResets, type PasswordResetLink } from "./password-resets";
+export { AgentConnects, AGENT_DEFAULT_SCOPES, type AgentConnectPoll, type AgentConnectStart } from "./agent-connects";

@@ -1,5 +1,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { createUbyss, SecretVault, type Ubyss, type Principal } from "@ubyss/core";
@@ -23,13 +25,17 @@ let app: FastifyInstance;
 let base = "";
 let owner: Principal;
 let worker: { stop: () => Promise<void> | void };
+const tokenFile = join(mkdtempSync(join(tmpdir(), "ubyss-mcp-")), "tokens.json");
 
 class Client {
   private readonly proc: ChildProcessWithoutNullStreams;
   private next = 1;
   private readonly waiting = new Map<number, (msg: { result?: unknown; error?: { message: string } }) => void>();
   constructor(token: string) {
-    this.proc = spawn(process.execPath, [script], { env: { ...process.env, UBYSS_URL: "", UBYSS_TOKEN: "", UBYSS_PLUGIN_URL: base, UBYSS_PLUGIN_TOKEN: token } });
+    // Never the person's own saved tokens, and never a real browser.
+    this.proc = spawn(process.execPath, [script], {
+      env: { ...process.env, UBYSS_URL: "", UBYSS_TOKEN: "", UBYSS_PLUGIN_URL: base, UBYSS_PLUGIN_TOKEN: token, UBYSS_MCP_TOKEN_FILE: tokenFile, UBYSS_MCP_NO_BROWSER: "1" },
+    });
     createInterface({ input: this.proc.stdout }).on("line", (line) => {
       const msg = JSON.parse(line) as { id: number; result?: unknown; error?: { message: string } };
       this.waiting.get(msg.id)?.(msg);
@@ -152,10 +158,44 @@ describe("Ubyss MCP server", () => {
     try {
       const r = await mcp.call("ubyss_me");
       expect(r.isError).toBe(true);
-      expect(r.text).toMatch(/No Ubyss token/);
+      expect(r.text).toMatch(/Not connected to Ubyss.*ubyss_connect/);
       expect(JSON.parse(readFileSync(example, "utf8")).key).toBe("trend-report");
     } finally {
       mcp.close();
     }
   });
+
+  it("connects by approval and keeps the token for later sessions", async () => {
+    const mcp = new Client("");
+    try {
+      // It answers at once with the link and code to show the person, and waits in the background.
+      const started = Date.now();
+      const asked = await mcp.call("ubyss_connect");
+      expect(Date.now() - started).toBeLessThan(3000);
+      const code = /code ([B-Z]{4}-[B-Z]{4})/.exec(asked.text)?.[1];
+      expect(asked.text).toContain(`/connect?code=${code}`);
+      expect((await mcp.call("ubyss_me")).text).toMatch(/Waiting for the user to approve/);
+      await ubyss.agentConnects.decide(owner, code!, { allow: true, scopes: ["workspace:read"] });
+      let r = await mcp.call("ubyss_connect");
+      for (let i = 0; i < 40 && !/^Connected/.test(r.text); i++) {
+        await new Promise((res) => setTimeout(res, 250));
+        r = await mcp.call("ubyss_connect");
+      }
+      expect(r.isError).toBe(false);
+      expect(r.text).toMatch(/Connected to Ubyss .* It may: workspace:read/);
+      expect(existsSync(tokenFile)).toBe(true);
+      expect((await mcp.call("ubyss_list_workspaces")).isError).toBe(false);
+    } finally {
+      mcp.close();
+    }
+    // A new session finds the saved token; disconnecting forgets it.
+    const later = new Client("");
+    try {
+      expect((await later.call("ubyss_me")).isError).toBe(false);
+      expect((await later.call("ubyss_disconnect")).text).toMatch(/Forgot the saved token/);
+      expect((await later.call("ubyss_me")).text).toMatch(/Not connected/);
+    } finally {
+      later.close();
+    }
+  }, 60_000);
 });

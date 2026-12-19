@@ -1,4 +1,5 @@
 import type { Step, TaskTypeDto, WorkspaceDetailDto } from "@ubyss/contract";
+import { confirmAction } from "../../../ui/confirm";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
@@ -85,7 +86,7 @@ export function WorkflowsTab() {
                 divider: true,
                 onSelect: () => {
                   const ran = n ? ` Its ${n} past task${n === 1 ? "" : "s"} stay in the history.` : "";
-                  if (window.confirm(`Delete ${tt.name}? New tasks can no longer use this workflow.${ran}`)) remove.mutate(tt);
+                  void confirmAction({ title: `Delete ${tt.name}?`, body: `New tasks can no longer use this workflow.${ran}`, confirm: "Delete workflow", danger: true }).then((ok) => ok && remove.mutate(tt));
                 },
               },
             ]

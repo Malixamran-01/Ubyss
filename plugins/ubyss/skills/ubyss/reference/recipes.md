@@ -250,3 +250,11 @@ Mark one dealt with: `PATCH /v1/feedback/<id>` with `{"resolved": true}`. Send f
 
 Only when the user asks for a named member and the server has no email: `POST /v1/org/members/<userId>/password-reset`
 returns `{url, expiresAt}` (single use, a day). Give the link to the user, not to the member.
+
+## Connecting an agent by approval
+
+For any client that cannot use the MCP server's `ubyss_connect`: `POST /v1/auth/device` with
+`{"clientName": "My agent"}` returns `deviceCode`, `userCode` and `verificationUriComplete`. Show the user the
+link and code; they approve on `/connect`. Every `interval` seconds, `POST /v1/auth/device/token` with
+`{"deviceCode": "…"}` until `status` is `approved` (the answer holds `token`, once), `denied` or `expired`; on
+`slow_down`, wait longer. Never call `POST /v1/device/<code>` yourself: approving is the user's act.

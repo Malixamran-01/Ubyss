@@ -5,7 +5,7 @@ import { InvitePage, ResetPasswordPage, SetupPage, SignInPage } from "../feature
 import { api, setSignedOutHandler } from "../lib/api";
 import { authKey } from "../lib/auth";
 import { realtime } from "../lib/realtime";
-import { ErrorNote } from "../ui";
+import { ErrorNote, Loader } from "../ui";
 import { AppShell } from "./AppShell";
 
 /** Shows setup, sign-in or an invite until someone is signed in, then the app. */
@@ -25,7 +25,11 @@ export function AuthGate() {
     else realtime.stop();
   }, [signedIn]);
 
-  if (state.isLoading) return null;
+  if (state.isLoading) return (
+    <main className="grid min-h-[calc(100dvh-var(--bar-h))] place-items-center text-ink">
+      <Loader size={112} motion="peek" label="Starting Ubyss" />
+    </main>
+  );
   if (state.error || !state.data) {
     return (
       <main className="mx-auto max-w-md px-4 py-20">

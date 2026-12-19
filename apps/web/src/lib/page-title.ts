@@ -7,6 +7,7 @@ const PAGES: [RegExp, string][] = [
   [/^\/insights\/?$/, "Spend and activity"],
   [/^\/workspaces\/new\/?$/, "New workspace"],
   [/^\/settings\/?$/, "Settings"],
+  [/^\/connect\/?$/, "Connect an agent"],
 ];
 
 /** The page's name for the window title, from its address; a workspace page is named by the workspace. */

@@ -103,6 +103,14 @@ export const roleStepSchema = z.object({
   qualityJudge: z.string().trim().min(1).max(200).optional(),
   /** What the step makes: text, JSON, or a file (image, video, audio) from a model that can make it. */
   output: z.enum(["text", "json", "image", "video", "audio"]).default("text"),
+  /**
+   * JSON steps: the shape the answer must have, as a JSON Schema. The model is told it, and an answer that does
+   * not fit fails the attempt with the reasons; the next attempt (by the step's retry setting) sees them.
+   */
+  schema: z
+    .record(z.string(), z.unknown())
+    .refine((s) => JSON.stringify(s).length <= 20_000, "An answer shape is at most 20,000 characters")
+    .optional(),
   /** Image, video and audio steps: the shape of what to make. */
   media: z
     .object({

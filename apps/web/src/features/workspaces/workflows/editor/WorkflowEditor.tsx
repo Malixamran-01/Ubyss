@@ -1,4 +1,6 @@
 import * as Icons from "../../../../ui/icons";
+import { confirmAction } from "../../../../ui/confirm";
+import { dialogOpen } from "../../../../ui/overlay";
 import {
   edgesOf,
   needKey,
@@ -96,7 +98,7 @@ export function WorkflowEditor() {
   useEffect(() => {
     if (!full) return;
     const esc = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !document.getElementById("add-step-menu"))
+      if (e.key === "Escape" && !document.getElementById("add-step-menu") && !dialogOpen())
         setFull(false);
     };
     window.addEventListener("keydown", esc);
@@ -882,12 +884,12 @@ export function WorkflowEditor() {
                     className="self-start"
                     disabled={remove.isPending}
                     onClick={() => {
-                      if (
-                        window.confirm(
-                          `Delete ${draft.name}? Past tasks stay in the history.`,
-                        )
-                      )
-                        remove.mutate();
+                      void confirmAction({
+                        title: `Delete ${draft.name}?`,
+                        body: "New tasks can no longer use this workflow. Past tasks stay in the history.",
+                        confirm: "Delete workflow",
+                        danger: true,
+                      }).then((ok) => ok && remove.mutate());
                     }}
                   >
                     Delete task type

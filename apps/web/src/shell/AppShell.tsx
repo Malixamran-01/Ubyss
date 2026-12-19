@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { currentPushSubscription } from "../lib/notify";
 import { realtime } from "../lib/realtime";
 import { MenuIcon, SearchIcon } from "../ui/icons";
-import { Button, cx, useScrollLock } from "../ui";
+import { Button, ConfirmHost, confirmAction, cx, dialogOpen, useScrollLock } from "../ui";
 import { useMedia } from "../lib/media";
 import { useKept } from "../lib/kept";
 import { Splitter } from "../ui/splitter";
@@ -33,7 +33,7 @@ export function AppShell() {
   useEffect(() => setMenu(false), [pathname]);
   useEffect(() => {
     if (!menu) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setMenu(false);
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !dialogOpen() && setMenu(false);
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [menu]);
@@ -51,6 +51,8 @@ export function AppShell() {
   const update = useUpdateWatch();
   // Errors nothing else caught go to the owners, in Settings, Feedback (ACC-008).
   useEffect(installErrorReporting, []);
+  // The desktop app asks its own questions (pairing this computer) here, in the same dialog as the rest.
+  useEffect(() => desktop?.onAsk?.((q) => void confirmAction(q).then((ok) => desktop?.answer?.(q.id, ok))), []);
   const navigate = useNavigate();
   useEffect(() => {
     realtime.navigate = (path) => void navigate({ to: path });
@@ -112,6 +114,7 @@ export function AppShell() {
           </div>
         ) : null}
         <FeedbackDialog />
+        <ConfirmHost />
         <DesktopBar actions={actions} onOpenPalette={() => setPalette(true)} sidebarHidden={hideSide} sidebarWidth={sideW} onToggleSidebar={() => setSideHidden(!sideHidden)} />
       </div>
     </WorkspaceAvatars>

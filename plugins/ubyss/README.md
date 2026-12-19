@@ -11,28 +11,26 @@ With them, you can ask your agent to "build a workflow in Ubyss that researches 
 waits for my approval". You can also ask it to "start the trend report for robotics and tell me what it
 cost", or to "what is waiting on me in Ubyss?".
 
-## 1. Make an access token
+## 1. Connect it to Ubyss
 
-In Ubyss, open **Settings > Access tokens** and make a token for the agent. Tick only what it should do:
+Nothing to copy. After installing, ask your agent to "connect to Ubyss" (or just use it: the first tool call
+says it is not connected). The `ubyss_connect` tool opens **`<your Ubyss>/connect`** with a code. Check the code
+matches, untick anything the agent should not do, and choose **Allow**. The plugin receives its own access token,
+lasting 90 days, and keeps it for your user on this computer in `~/.ubyss/mcp-tokens.json`. Remove it any time in
+**Settings > Access tokens**; `ubyss_disconnect` forgets the saved copy.
 
-- **Read workspaces and tasks**: reading.
-- **Start and cancel tasks**: running work.
-- **Change workspaces**: building and changing workflows, roles, triggers and rules. Add **Read connections**
-  (and **Change connections** to add new ones) when it should pick what fills a role.
-- **Approve tasks and answer their questions**: leave this off unless the agent may approve work for you. The
-  history names the token on every decision it makes.
+By default it asks to read workspaces and tasks, start tasks, approve and answer, change workspaces and read
+connections. Untick **Approve tasks and answer their questions** unless the agent may approve work for you; the
+history names the token on every decision it makes.
 
-In Claude Code and the Claude app, the plugin asks for your server's address and this token when you enable it
-(change them later in the plugin's settings; the token is kept in Claude's credential store). For other clients,
-set them where your agent runs:
+There are no settings to fill in. The plugin talks to `http://localhost:8787` until you say otherwise: ask your
+agent to "connect to Ubyss at https://ubyss.example.com" and `ubyss_connect` remembers that address for later
+sessions. A token made by hand still works for any client, set in the environment where the agent runs:
 
 ```bash
 export UBYSS_URL=http://localhost:8787
 export UBYSS_TOKEN=cnc_...
 ```
-
-On Windows PowerShell, use `setx UBYSS_URL http://localhost:8787` and `setx UBYSS_TOKEN cnc_...`, then
-open a new terminal.
 
 ## 2. Install
 
@@ -74,6 +72,7 @@ Run `node /absolute/path/to/plugins/ubyss/mcp/ubyss-mcp.mjs` over stdio, with `U
 
 | Tool | Does |
 |---|---|
+| `ubyss_connect`, `ubyss_disconnect` | Connects by approval in Ubyss, or forgets the saved token |
 | `ubyss_guide` | Reads the skill's guide, recipes, API reference, schema or examples |
 | `ubyss_me` | Who the token acts as, and its permissions |
 | `ubyss_list_workspaces`, `ubyss_get_workspace` | Workspaces, roles, task types, budgets |

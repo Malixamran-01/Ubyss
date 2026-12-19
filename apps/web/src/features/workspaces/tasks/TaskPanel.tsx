@@ -318,11 +318,10 @@ export function TaskPanel({ taskId, onClose }: { taskId: string; onClose: () => 
   const me = useMe();
   if (task.isLoading)
     return (
-      <div className="flex flex-col gap-4 p-5">
+      <div className="flex h-full flex-col gap-4 p-5">
         <div className="flex justify-end">{close}</div>
-        <p className="m-0 flex items-center gap-2 text-muted">
-          <Loader size={14} />
-          Loading…
+        <p className="m-0 flex flex-1 items-center">
+          <Loader motion="curious" size={56} label="Loading task" className="mx-auto text-ink" />
         </p>
       </div>
     );
@@ -509,7 +508,7 @@ function StepDetail({ run, step, onBack, canDecide, canRun }: { canRun: boolean;
         <Prose text={text} />
       ) : step.status === "running" ? (
         <p className="m-0 flex items-center gap-2 text-[13px] text-muted">
-          <Loader size={12} />
+          <Loader size={36} motion="thinking" className="text-ink" />
           {who ? `${who.split(" (")[0]} is working` : "Working"}
         </p>
       ) : !step.error ? (

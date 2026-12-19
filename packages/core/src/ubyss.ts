@@ -1,4 +1,5 @@
 import { Search } from "./search";
+import { AgentConnects } from "./agent-connects";
 import { Feedback } from "./feedback";
 import { PasswordResets } from "./password-resets";
 import { KEY_SALT } from "./legacy";
@@ -78,6 +79,8 @@ export interface Ubyss {
   passwordResets: PasswordResets;
   /** Feedback people send and errors the app and server catch (ACC-008). */
   feedback: Feedback;
+  /** Agents connecting by code, approved by a signed-in person (RFC 8628). */
+  agentConnects: AgentConnects;
   mfa: SecondFactors;
   /** Local Bridge devices (SRS 8.8). */
   devices: Devices;
@@ -145,6 +148,7 @@ export async function createUbyss(opts: UbyssOptions): Promise<Ubyss> {
     notifier,
     passwordResets: new PasswordResets(opts.db, { mailer: opts.notifications?.mailer, publicUrl }),
     feedback: new Feedback(opts.db, { mailer: opts.notifications?.mailer, publicUrl }),
+    agentConnects: new AgentConnects(opts.db, accounts, publicUrl),
     mfa,
     devices,
     plugins,

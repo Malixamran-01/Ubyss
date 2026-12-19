@@ -7,7 +7,7 @@ import { api } from "../../../lib/api";
 import { duration, money, plural } from "../../../lib/format";
 import { moduleLook } from "../../../lib/palette";
 import {
-  Loader,
+  LoadingScreen,
   Card,
   cx,
   Empty,
@@ -273,10 +273,7 @@ export function TracePage() {
 
   if (query.isLoading)
     return (
-      <p className="px-8 py-6 flex items-center gap-2 text-muted">
-        <Loader size={14} />
-        Loading…
-      </p>
+      <LoadingScreen motion="swing" label="Loading trace" />
     );
   if (query.error || !trace) {
     return (

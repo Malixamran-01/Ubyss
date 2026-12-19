@@ -15,6 +15,15 @@ if (!existsSync(join(root, "apps/web/dist/index.html"))) {
   execSync("npm run build:web", { cwd: root, stdio: "inherit" });
 }
 
+// The connection screen must work before the local web server is available.
+await build({
+  entryPoints: [join(here, "assets/startup.js")],
+  outfile: join(here, "dist/startup.js"),
+  bundle: true,
+  platform: "browser",
+  minify: true,
+});
+
 const common = { bundle: true, platform: "node", target: "node22", external: ["electron"], legalComments: "none", logLevel: "warning" };
 await build({
   ...common,

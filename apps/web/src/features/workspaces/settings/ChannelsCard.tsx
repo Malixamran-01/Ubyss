@@ -1,3 +1,4 @@
+import { confirmAction } from "../../../ui/confirm";
 import type {
   ChannelDto,
   ChannelSends,
@@ -365,12 +366,12 @@ function AccountRow({ connectionId, name, moduleId }: { connectionId: string; na
               className="text-muted transition-colors hover:text-ink"
               disabled={unlink.isPending}
               onClick={() => {
-                if (
-                  window.confirm(
-                    `Unlink your ${app} account? Messages you write there stop counting as yours until you link it again.`,
-                  )
-                )
-                  unlink.mutate();
+                void confirmAction({
+                  title: `Unlink your ${app} account?`,
+                  body: "Messages you write there stop counting as yours until you link it again.",
+                  confirm: "Unlink",
+                  danger: true,
+                }).then((ok) => ok && unlink.mutate());
               }}
             >
               Unlink…
@@ -613,12 +614,12 @@ export function ChannelsCard({ ws }: { ws: WorkspaceDetailDto }) {
             danger: true,
             divider: true,
             onSelect: () => {
-              if (
-                window.confirm(
-                  `Delete the channel ${c.name}? The chat stops getting messages from ${ws.name}, and messages there no longer start tasks or answer approvals. Its message history goes too.`,
-                )
-              )
-                remove.mutate(c.id);
+              void confirmAction({
+                title: `Delete the channel ${c.name}?`,
+                body: `The chat stops getting messages from ${ws.name}, and messages there no longer start tasks or answer approvals. Its message history goes too.`,
+                confirm: "Delete channel",
+                danger: true,
+              }).then((ok) => ok && remove.mutate(c.id));
             },
           },
         ]

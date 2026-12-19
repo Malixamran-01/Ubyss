@@ -21,6 +21,8 @@ role in that workspace. Errors are RFC 9457 problem JSON: `{ title, detail, stat
 
 | Method | Path | Who may call | What it does |
 |---|---|---|---|
+| POST | `/v1/auth/device` | anyone | An agent (such as the Ubyss plugin) asks to connect; a person approves the code it shows on /connect (RFC 8628). |
+| POST | `/v1/auth/device/token` | anyone | The agent asks whether its code was approved; the token is given once. status is pending, slow_down, denied, expired or approved. |
 | GET | `/v1/auth/invites/:token` | anyone |  |
 | POST | `/v1/auth/invites/:token/accept` | anyone |  |
 | POST | `/v1/auth/mfa` | anyone |  |
@@ -85,6 +87,13 @@ role in that workspace. Errors are RFC 9457 problem JSON: `{ title, detail, stat
 | POST | `/v1/connections/:id/test` | signed in, `connection:manage` |  |
 | GET | `/v1/connections/:id/tools` | signed in, `connection:read` |  |
 | GET | `/v1/connections/:id/workflows` | signed in, `connection:read` |  |
+
+## /v1/device
+
+| Method | Path | Who may call | What it does |
+|---|---|---|---|
+| GET | `/v1/device/:code` | signed in | What a code from an agent asks to do, for the approval page. |
+| POST | `/v1/device/:code` | signed in | Allow a code from an agent (with the scopes kept) or turn it down. Only from a signed-in browser. |
 
 ## /v1/devices
 

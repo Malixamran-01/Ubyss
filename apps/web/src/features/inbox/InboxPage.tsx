@@ -1,4 +1,5 @@
 import { WorkspaceAvatar } from "../../ui/WorkspaceAvatar";
+import { confirmAction } from "../../ui/confirm";
 import type { InboxItemDto } from "@ubyss/contract";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -6,7 +7,7 @@ import { useState, type ReactNode } from "react";
 import { api, cursorOf, INBOX_PAGE } from "../../lib/api";
 import { useCan } from "../../lib/auth";
 import { ago, byDay } from "../../lib/format";
-import { Button, cx, Empty, Loader, PageHeader, Select } from "../../ui";
+import { Button, cx, Empty, Loader, LoadingScreen, PageHeader, Select } from "../../ui";
 import {
   ApproveIcon,
   BudgetIcon,
@@ -185,8 +186,12 @@ function Row({ item, first }: { item: InboxItemDto; first: boolean }) {
               className="!h-[34px]"
               disabled={decide.isPending}
               onClick={() => {
-                if (confirm("Don't allow it? This step fails, and the task stops unless a step catches the failure."))
-                  decide.mutate({ decision: "reject" });
+                void confirmAction({
+                  title: "Don't allow it?",
+                  body: "This step fails, and the task stops unless a step catches the failure.",
+                  confirm: "Don't allow",
+                  danger: true,
+                }).then((ok) => ok && decide.mutate({ decision: "reject" }));
               }}
             >
               Don't allow
@@ -309,7 +314,7 @@ export function InboxPage() {
   ];
 
   return (
-    <main className="mx-auto flex w-full max-w-[1040px] flex-col gap-6 px-4 pb-8 md:px-9">
+    <main className="flex-1 mx-auto flex w-full max-w-[1040px] flex-col gap-6 px-4 pb-8 md:px-9">
       {/* Pinned: the title, filters and tabs stay in reach however far down the list goes. */}
       <div className="sticky top-14 z-10 -mx-4 flex flex-col gap-4 bg-bg px-4 pt-5 md:top-0 md:-mx-9 md:px-9 md:pt-7">
         <PageHeader
@@ -373,9 +378,7 @@ export function InboxPage() {
         </nav>
       </div>
       {pages.isPending ? (
-        <div className="grid place-items-center py-10 text-muted">
-          <Loader />
-        </div>
+        <LoadingScreen motion="delivery" label="Loading inbox" />
       ) : items.length > 0 ? (
         <>
           {byDay(items, (i) => i.createdAt).map(({ bucket, items: rows }) => (

@@ -12,8 +12,12 @@ Ubyss MCP server when it is connected (tools named `ubyss_*`; prefer them, they 
 ## Connect
 
 - **Base URL:** ask the user, or read `UBYSS_URL` (default `http://localhost:8787`).
-- **Token:** `UBYSS_TOKEN`, an access token (`cnc_…`) the user makes in Ubyss under
-  Settings > Access tokens. Never ask the user to paste a password, and never print the token.
+- **Token:** with the MCP server, call `ubyss_connect` when a tool says it is not connected: it opens Ubyss's
+  `/connect` page, the user approves the code there, and the token is saved for you. Pass `url` when Ubyss is
+  not at http://localhost:8787; it is remembered. Show the user the link
+  and code it reports; never approve the code yourself. Without the MCP server, use `UBYSS_TOKEN`, an access
+  token (`cnc_…`) the user makes under Settings > Access tokens. Never ask the user to paste a password or a
+  token into the chat, and never print the token.
 - Send `Authorization: Bearer $UBYSS_TOKEN` and `content-type: application/json` on every request.
 - Check it works: `GET /v1/me` returns the person, their organisation and `permissions`.
 - A token can do only what its scopes allow (`workspace:read`, `task:run`, `approval:decide`,
@@ -77,6 +81,9 @@ Worked workflows: [examples/](examples/).
   should sit after an approval step unless the user wants it automatic. Ubyss warns about this too.
 - **Never loop on Ubyss from Ubyss.** Do not build a trigger that starts the task whose output fires it;
   the loop guards stop it, but it wastes budget first.
+- **Don't spend a model call to reshape data.** Read a field with a path (`{{steps.plan.output.reel.voiceover}}`),
+  dates with filters (`{{now | tz:"Asia/Kolkata" | nextWeekday:"tue"}}`), and give a JSON step a `schema` so later
+  steps can rely on its fields. See reference/workflows.md, Templates and Answer shapes.
 - **Resume a failed task; don't start it again.** Read why it failed, fix the cause (the workflow, a role, a
   rule, the budget) and resume it (`ubyss_resume_task`): finished steps are kept and not paid for twice. Start
   over only when the brief itself was wrong.

@@ -259,3 +259,47 @@ describe("loops (WF-010)", () => {
     await expect(workflow([text("a", "a", { loop: { to: "b" } }), text("b", "b")])).rejects.toThrow(/can only loop back to itself or a step that runs before it/);
   });
 });
+
+describe("JSON steps with a shape, and template paths", () => {
+  it("passes an answer that fits, reads its fields in later templates, and dates in a time zone", async () => {
+    h = await harness();
+    const run = await workflow([
+      role("plan", "{{input.request}}", {
+        output: "json",
+        schema: { type: "object", required: ["model", "summary"], properties: { model: { type: "string" }, summary: { type: "string" } } },
+      }),
+      text("use", 'Model {{steps.plan.output.model | upper}}, posting {{"2026-12-15" | nextWeekday:"thu" | date:"EEEE d MMM"}}', { needs: ["plan"] }),
+    ]);
+    const r = await run("Plan a carousel");
+    expect(r.status("plan")).toBe("succeeded");
+    expect(r.output("use")).toBe("Model MOCK-SMALL, posting Thursday 17 Dec");
+    const [plan] = await h.ubyss.db.query<{ input: { prompt: string } }>(`select input from run_steps where step_key = 'plan'`);
+    expect(plan!.input.prompt).toContain("Answer with JSON only, in exactly this shape");
+  });
+
+  it("fails an answer that does not fit, tells the next attempt why, and reports the reasons", async () => {
+    h = await harness();
+    const run = await workflow([
+      role("plan", "{{input.request}}", {
+        output: "json",
+        schema: { type: "object", required: ["format"], properties: { format: { enum: ["reel", "carousel"] } } },
+        retry: { maxAttempts: 2, backoffMs: 0, factor: 1 },
+      }),
+    ]);
+    const r = await run("Plan a post");
+    expect(r.run.status).toBe("failed");
+    const rows = await h.ubyss.db.query<{ attempt: number; error: string; input: { prompt: string; misfit?: { errors: string[] } } }>(
+      `select attempt, error, input from run_steps where step_key = 'plan' order by attempt`,
+    );
+    expect(rows).toHaveLength(2);
+    expect(rows[0]!.input.misfit?.errors).toEqual(['missing "format"']);
+    expect(rows[1]!.input.prompt).toContain('Your last answer did not fit the shape:\n- missing "format"');
+    expect(rows[1]!.error).toContain('The answer did not fit its shape: missing "format"');
+  });
+
+  it("refuses to save a bad template or a shape on a text step", async () => {
+    h = await harness();
+    await expect(workflow([role("a", "{{input.request | shout}}")])).rejects.toThrow(/There is no filter "shout"/);
+    await expect(workflow([role("a", "{{input.request}}", { schema: { type: "object" } })])).rejects.toThrow(/only JSON steps use/);
+  });
+});

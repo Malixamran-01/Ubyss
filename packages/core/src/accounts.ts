@@ -485,6 +485,13 @@ export class Accounts {
     };
   }
 
+  /** A token for someone who approved it earlier (an agent connecting by code); no wider than they are now. */
+  async createTokenFor(userId: string, orgId: string, input: { name: string; scopes: string[]; expiresInDays?: number | null }) {
+    const p = await this.principalFor(userId, orgId, null, "session");
+    if (!p) throw new UbyssError(403, "Not allowed", "The person who approved this is no longer in the organisation.");
+    return this.createToken(p, input);
+  }
+
   async tokens(p: Principal): Promise<TokenDto[]> {
     const rows = await this.db.query<{ id: string; name: string; prefix: string; scopes: Permission[]; created_at: Date; last_used_at: Date | null; expires_at: Date | null }>(
       `select id, name, prefix, scopes, created_at, last_used_at, expires_at from api_tokens

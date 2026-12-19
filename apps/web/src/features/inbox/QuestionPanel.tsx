@@ -1,4 +1,5 @@
 import { useId, useState } from "react";
+import { confirmAction } from "../../ui/confirm";
 import { ErrorNote } from "../../ui";
 import { MessageBar } from "../../ui/message-bar";
 import { useDecide } from "./ApprovalActions";
@@ -47,8 +48,12 @@ export function QuestionPanel({
           type="button"
           disabled={decide.isPending}
           onClick={() => {
-            if (confirm("Stop the agent instead of answering? The step fails."))
-              decide.mutate({ decision: "reject" });
+            void confirmAction({
+              title: "Stop the agent instead of answering?",
+              body: "The step fails, and the task stops unless a step catches the failure.",
+              confirm: "Stop the agent",
+              danger: true,
+            }).then((ok) => ok && decide.mutate({ decision: "reject" }));
           }}
           className="text-[13px] font-medium text-bad hover:underline"
         >

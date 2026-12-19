@@ -1,3 +1,5 @@
+import { Loader } from "../../ui/Loader";
+import { confirmAction } from "../../ui/confirm";
 import * as Icons from "../../ui/icons";
 import {
   LOAD_SETTINGS,
@@ -837,7 +839,8 @@ export function LocalModelsConnect({
           </Fold>
         </>
       ) : models.isLoading ? (
-        <p className="m-0 text-[13px] text-muted">
+        <p className="m-0 flex items-center gap-2 text-[13px] text-muted">
+          <Loader size={48} motion="signal" className="text-ink" />
           Looking for models on this computer
         </p>
       ) : null}
@@ -2449,13 +2452,13 @@ function SetupPanel({
               onChange={(e) => {
                 const file = e.target.files?.[0];
                 e.target.value = "";
-                if (
-                  file &&
-                  window.confirm(
-                    "Importing replaces this connection's models, settings, profiles, aliases and routing with the file's. Continue?",
-                  )
-                )
-                  imp.mutate(file);
+                if (file)
+                  void confirmAction({
+                    title: "Replace this connection's setup?",
+                    body: "Importing replaces its models, settings, profiles, aliases and routing with the file's.",
+                    confirm: "Import and replace",
+                    danger: true,
+                  }).then((ok) => ok && imp.mutate(file));
               }}
             />
           </>
@@ -2740,7 +2743,7 @@ export function OllamaPanel({
   const s: RunnerStatusDto | undefined = status.data;
   if (!s)
     return status.isLoading ? (
-      <p className="m-0 text-[13px] text-muted">Checking Ollama</p>
+      <p className="m-0 flex items-center gap-2 text-[13px] text-muted"><Loader motion="sleepy" size={48} className="text-ink" />Checking Ollama</p>
     ) : (
       <ErrorNote error={status.error} />
     );

@@ -471,35 +471,22 @@
   animation: pulse-dot 1.2s ease-in-out infinite;
 }
 
-/* Running: four dots in the corners that move round one corner at a time, in the current text colour.
-   Sized by its width (the Loader component sets it). */
+/* Only active loaders move. Small controls keep the mascot at text scale. */
 .loader {
   display: inline-block;
-  flex-shrink: 0;
-  aspect-ratio: 1;
-  --loader-dot: no-repeat
-    radial-gradient(farthest-side, currentColor 94%, #0000);
-  background:
-    var(--loader-dot) 0 0,
-    var(--loader-dot) 100% 0,
-    var(--loader-dot) 100% 100%,
-    var(--loader-dot) 0 100%;
-  background-size: 40% 40%;
-  animation: loader-corners 0.5s infinite;
+  flex: none;
+  vertical-align: middle;
 }
-@keyframes loader-corners {
-  100% {
-    background-position:
-      100% 0,
-      100% 100%,
-      0 100%,
-      0 0;
+.loader > svg { display: block; width: 100%; height: 100%; }
+@media (prefers-reduced-motion: no-preference) {
+  .loader-mini {
+    transform-origin: center;
+    animation: mascot-nod 1.4s ease-in-out infinite;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .loader {
-    animation: none;
-  }
+@keyframes mascot-nod {
+  0%, 100% { transform: none; }
+  50% { transform: translateY(-2px) rotate(9deg); }
 }
 
 /* Sliders: a thin track filled in navy up to the value, and a round thumb. --fill is the value in percent. */

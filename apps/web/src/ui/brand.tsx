@@ -14,13 +14,7 @@ export function BrandMark({ height = 20, className }: { height?: number; classNa
       </defs>
       <g clipPath={`url(#${clip})`}>
         <rect width="120" height="120" fill="#1D3A8A" />
-        <path d="M80 94Q100 94 100 76V58" stroke="#FFF4DE" strokeWidth="6" strokeLinecap="round" />
-        <circle cx="100" cy="45" r="10" stroke="#FFF4DE" strokeWidth="6" />
-        <ellipse cx="50" cy="102" rx="40" ry="48" fill="#101014" />
-        <g transform="rotate(-18 64 82)" fill="#FFF4DE">
-          <rect x="55" y="70" width="9" height="21" rx="4.5" />
-          <rect x="70" y="70" width="9" height="21" rx="4.5" />
-        </g>
+        <MascotArt />
       </g>
     </svg>
   );
@@ -37,5 +31,20 @@ export function Brand({ height = 24, className }: { height?: number; className?:
       <BrandMark height={height} className="shrink-0" />
       <span className="font-medium leading-none tracking-[-0.03em] text-ink" style={{ fontSize: Math.round(height * 0.72) }}>ubyss</span>
     </span>
+  );
+}
+
+/** Shared silhouette. Black eyes cut through the monochrome loader mask. */
+export function MascotArt({ stencil = false }: { stencil?: boolean }) {
+  return (
+    <>
+      <path d="M80 94Q100 94 100 76V58" stroke={stencil ? "white" : "#FFF4DE"} strokeWidth="6" strokeLinecap="round" />
+      <circle cx="100" cy="45" r="10" stroke={stencil ? "white" : "#FFF4DE"} strokeWidth="6" />
+      <ellipse cx="50" cy="102" rx="40" ry="48" fill={stencil ? "white" : "#101014"} />
+      <g transform="rotate(-18 64 82)" fill={stencil ? "black" : "#FFF4DE"}>
+        <rect x="55" y="70" width="9" height="21" rx="4.5" />
+        <rect x="70" y="70" width="9" height="21" rx="4.5" />
+      </g>
+    </>
   );
 }

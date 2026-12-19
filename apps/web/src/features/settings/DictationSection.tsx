@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { confirmAction } from "../../ui/confirm";
 import type { LocalSpeechDto } from "@ubyss/contract";
 import { api } from "../../lib/api";
 import { Button, Card, ErrorNote, Loader, Meter, PlainErrorText } from "../../ui";
@@ -65,7 +66,7 @@ export function DictationSection() {
                 className="ml-auto"
                 disabled={remove.isPending}
                 onClick={() => {
-                  if (window.confirm(`Remove on-device speech? Dictation in the browser stops working until it is downloaded again, and ${mb(s.sizeBytes)} is freed.`)) remove.mutate();
+                  void confirmAction({ title: "Remove on-device speech?", body: `Dictation in the browser stops working until it is downloaded again. ${mb(s.sizeBytes)} is freed.`, confirm: "Remove", danger: true }).then((ok) => ok && remove.mutate());
                 }}
               >
                 Remove…
