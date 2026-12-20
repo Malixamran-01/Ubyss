@@ -757,11 +757,12 @@ export function Drawer({ open, onClose, label, children, width = 520 }: { open: 
   );
 }
 
-export function Modal({ open, onClose, label, children, width = 480 }: { open: boolean; onClose: () => void; label: string; children: ReactNode; width?: number }) {
+/** `top`: above menus and popovers too, for a question asked from inside one (a confirm). */
+export function Modal({ open, onClose, label, children, width = 480, top }: { open: boolean; onClose: () => void; label: string; children: ReactNode; width?: number; top?: boolean }) {
   const ref = useDialog(open, onClose);
   if (!open) return null;
   return createPortal(
-    <div className="fixed inset-x-0 bottom-0 top-[var(--bar-h)] z-50 flex items-start justify-center overflow-hidden p-4 pt-[10dvh]">
+    <div className={cx("fixed inset-x-0 bottom-0 top-[var(--bar-h)] flex items-start justify-center overflow-hidden p-4 pt-[10dvh]", top ? "z-[70]" : "z-50")}>
       <div className="fixed inset-x-0 bottom-0 top-[var(--bar-h)] bg-black/60" onClick={onClose} aria-hidden />
       <div
         ref={ref}
@@ -788,6 +789,77 @@ export function CloseButton({ onClick, label = "Close" }: { onClick: () => void;
       className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted transition-colors hover:bg-raised hover:text-ink"
     >
       <Icons.CloseIcon size={16} />
+    </button>
+  );
+}
+
+// -------------------------------------------------------------- Info notes
+
+/**
+ * An "i" in a circle that holds the explanation a screen would otherwise type out. It opens when the
+ * pointer rests on it for a moment, at once on keyboard focus, and on click or tap; Escape, leaving or a
+ * scroll closes it. Use it only where the explanation is needed; most labels need none.
+ */
+export function Info({ children, label = "More about this", width = 280, className }: { children: ReactNode; label?: string; width?: number; className?: string }) {
+  const id = useId();
+  const ref = useRef<HTMLButtonElement>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  const place = () => {
+    const r = ref.current?.getBoundingClientRect();
+    if (r) setAt({ x: Math.max(8, r.left - 12), y: r.bottom + 8 });
+  };
+  const open = (delay: number) => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(place, delay);
+  };
+  const close = () => {
+    if (timer.current) clearTimeout(timer.current);
+    setAt(null);
+  };
+  useEffect(() => () => void (timer.current && clearTimeout(timer.current)), []);
+  useEffect(() => {
+    if (!at) return;
+    const off = (e: Event) => {
+      if (e.type === "pointerdown" && ref.current?.contains(e.target as Node)) return;
+      setAt(null);
+    };
+    window.addEventListener("scroll", off, true);
+    window.addEventListener("pointerdown", off, true);
+    return () => {
+      window.removeEventListener("scroll", off, true);
+      window.removeEventListener("pointerdown", off, true);
+    };
+  }, [at]);
+  return (
+    <button
+      ref={ref}
+      type="button"
+      aria-label={label}
+      aria-describedby={at ? id : undefined}
+      aria-expanded={!!at}
+      className={cx(
+        "inline-flex size-4 shrink-0 items-center justify-center rounded-full align-[-2px] text-muted transition-colors duration-150 hover:text-ink-2 focus-visible:text-ink-2 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent-ink",
+        className,
+      )}
+      onPointerEnter={(e) => e.pointerType === "mouse" && open(250)}
+      onPointerLeave={(e) => e.pointerType === "mouse" && close()}
+      onFocus={(e) => e.target.matches(":focus-visible") && open(0)}
+      onBlur={close}
+      onKeyDown={(e) => e.key === "Escape" && close()}
+      onClick={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (at) close();
+        else open(0);
+      }}
+    >
+      <Icons.InfoIcon size={14} />
+      {at ? (
+        <FloatingCard id={id} x={at.x} y={at.y} width={width}>
+          <span className="block whitespace-normal text-left font-normal leading-relaxed">{children}</span>
+        </FloatingCard>
+      ) : null}
     </button>
   );
 }

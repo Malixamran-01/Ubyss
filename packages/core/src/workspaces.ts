@@ -25,6 +25,27 @@ import { audit } from "./connections";
 import { conflict, invalid, notFound, type Actor } from "./errors";
 import { referencedSteps, templateProblems } from "./render";
 import { schemaProblem } from "./json-shape";
+import { varNames } from "./variables";
+
+/** Variable keys a template or code reads: vars.key and vars["key"]. */
+const varRefs = (text: string) => [...text.matchAll(/\bvars(?:\.([a-z0-9_]+)|\[\s*["']([a-z0-9_]+)["']\s*\])/gi)].map((m) => (m[1] ?? m[2])!);
+
+/** Step keys a code step reads: steps.key and steps["key"]. */
+const codeStepRefs = (code: string) => [...code.matchAll(/\bsteps(?:\.([a-z0-9_]+)|\[\s*["']([a-z0-9_]+)["']\s*\])/gi)].map((m) => (m[1] ?? m[2])!);
+
+/**
+ * A syntax error in a code step, found before it is saved. The code is only compiled here, never run: a
+ * function's body is checked when the function is made, and nothing calls it.
+ */
+function codeSyntaxProblem(code: string): string | null {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-implied-eval
+    new Function(`"use strict";\n${code}`);
+    return null;
+  } catch (err) {
+    return err instanceof SyntaxError ? `its code does not parse: ${err.message}.` : null;
+  }
+}
 import { blankWorkspace, composeWorkspace, type BuilderAnswers } from "./builder";
 import { builtInTemplates, findTemplate } from "./templates";
 
@@ -38,6 +59,7 @@ interface WorkspaceRow {
   description: string;
   template_key: string | null;
   planner_enabled: boolean;
+  public_links: boolean;
   budget_task_usd: string | number;
   budget_month_usd: string | number;
   version: number;
@@ -573,6 +595,14 @@ export class Workspaces {
     const fields = new Set(inputFields.map((f) => f.key));
     const needs = resolveNeeds(workflow);
     const known = new Set(workflow.steps.map((s) => s.key));
+    const variables = await varNames(q, actor.orgId, workspaceId);
+    const checkVars = (name: string, text: string) => {
+      for (const v of new Set(varRefs(text))) {
+        const found = variables.get(v);
+        if (!found) problems.push(`${name} reads vars.${v}, which is not a variable here. Add it under Variables first.`);
+        else if (found.secret) problems.push(`${name} reads vars.${v}, which is a secret. Secrets never go into prompts, text or code.`);
+      }
+    };
 
     for (const step of workflow.steps) {
       const name = stepName(step);
@@ -591,6 +621,34 @@ export class Workspaces {
         }
         for (const m of t.matchAll(/\{\{\s*input\.([a-z0-9_]+)/gi)) if (!fields.has(m[1]!)) problems.push(`${name} uses input "${m[1]}", which the brief does not have.`);
         for (const p of templateProblems(t)) problems.push(`${name}, ${p.ref}: ${p.problem}.`);
+        checkVars(name, [...t.matchAll(/\{\{([^}]*)\}\}/g)].map((m) => m[1]).join(" "));
+      }
+      if (step.kind === "code") {
+        const syntax = codeSyntaxProblem(step.code);
+        if (syntax) problems.push(`${name}: ${syntax}`);
+        checkVars(name, step.code);
+        for (const ref of new Set(codeStepRefs(step.code))) {
+          if (!known.has(ref)) problems.push(`${name} reads steps.${ref}, which is not a step.`);
+          else if (!before.has(ref)) problems.push(`${name} reads steps.${ref}, which does not run before it. Connect ${ref} to ${step.key}.`);
+        }
+      }
+      // Each attach entry must give file links: a step's files, or a file field of the brief.
+      const fileTemplates =
+        step.kind === "role" || step.kind === "agent" ? (step.attach ?? [])
+        : step.kind === "tool" || step.kind === "automation" ? Object.values(step.files ?? {})
+        : step.kind === "image" ? [...(step.from ? [step.from] : []), ...step.ops.flatMap((o) => (o.op === "overlay" ? [o.file] : []))]
+        : step.kind === "media" ? [step.from]
+        : [];
+      if (step.kind === "tool" || step.kind === "automation") {
+        const plain = step.kind === "tool" ? step.args : step.inputs;
+        for (const k of Object.keys(step.files ?? {})) if (k in plain) problems.push(`${name} sets "${k}" both as a value and as files. Keep one.`);
+      }
+      if (fileTemplates.length) {
+        const fileFields = new Set(inputFields.filter((f) => f.type === "file").map((f) => f.key));
+        for (const t of fileTemplates) {
+          const gives = /\{\{\s*steps\.[a-z0-9_]+\.files\b/i.test(t) || [...t.matchAll(/\{\{\s*input\.([a-z0-9_]+)/gi)].some((m) => fileFields.has(m[1]!)) || /\/v1\/files\//.test(t);
+          if (!gives) problems.push(`${name} attaches "${t}", which gives no files. Use {{steps.<step>.files}} or a file field of the brief, such as {{input.photo}}.`);
+        }
       }
       if (step.kind === "role" && step.schema) {
         if (step.output !== "json") problems.push(`${name} has an answer shape, which only JSON steps use. Set its output to JSON or remove the shape.`);
@@ -720,6 +778,7 @@ function toWorkspaceDto(row: WorkspaceRow & RunCounts, monthSpend: number): Work
     description: row.description,
     templateKey: row.template_key,
     plannerEnabled: row.planner_enabled,
+    publicLinks: !!row.public_links,
     budgetTaskUsd: num(row.budget_task_usd),
     budgetMonthUsd: num(row.budget_month_usd),
     monthSpendUsd: monthSpend,
@@ -771,20 +830,20 @@ const PORT_WORDS = { "model@1": "a model", "tool@1": "a tool", "agent@1": "an ag
 const stepName = (s: Step) => (s.kind === "approval" ? s.title : s.key.replace(/_/g, " "));
 
 /** Templates a step reads, for checking what it refers to. */
-function templatesOf(s: Step): string[] {
+export function templatesOf(s: Step): string[] {
   switch (s.kind) {
     case "role":
-      return [s.prompt];
+      return [s.prompt, ...(s.attach ?? [])];
     case "approval":
       return [s.show, ...(s.decider ? [s.decider.criteria] : [])];
     case "tool":
-      return Object.values(s.args);
+      return [...Object.values(s.args), ...Object.values(s.files ?? {})];
     case "lookup":
       return [s.query];
     case "agent":
-      return [s.prompt, ...Object.values(s.data)];
+      return [s.prompt, ...Object.values(s.data), ...(s.attach ?? [])];
     case "automation":
-      return Object.values(s.inputs);
+      return [...Object.values(s.inputs), ...Object.values(s.files ?? {})];
     case "workspace":
       return [...Object.values(s.inputs), ...(s.repeat?.mode === "each" ? [s.repeat.items] : [])];
     case "branch":
@@ -792,9 +851,14 @@ function templatesOf(s: Step): string[] {
       return [s.value];
     case "text":
       return [s.template];
+    case "image":
+      return [...(s.from ? [s.from] : []), ...(s.name ? [s.name] : []), ...s.ops.flatMap((o) => (o.op === "overlay" ? [o.file] : o.op === "text" ? [o.text] : []))];
+    case "media":
+      return [s.from, ...(s.name ? [s.name] : []), ...(s.action.do === "caption" ? [s.action.text] : [])];
     case "stop":
       return [s.message];
     case "merge":
+    case "code":
       return [];
   }
 }

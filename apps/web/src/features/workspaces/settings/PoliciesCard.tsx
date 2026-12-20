@@ -14,7 +14,7 @@ import { api } from "../../../lib/api";
 import { useWorkspaceCan } from "../../../lib/auth";
 import { moduleLook } from "../../../lib/palette";
 import { useEffect, useId, useState } from "react";
-import { Button, Card, cx, ErrorNote, Field, Pill, Segmented, Select, Textarea, Tile } from "../../../ui";
+import { Button, Card, cx, ErrorNote, Field, Pill, Segmented, Select, Textarea, Tile, Info } from "../../../ui";
 
 const CHOICES: { value: PolicyEffect; label: string }[] = [
   { value: "allow", label: "Allow" },
@@ -115,15 +115,13 @@ export function PoliciesCard({ ws }: { ws: WorkspaceDetailDto }) {
   return (
     <Card as="section" className="flex flex-col gap-3 p-[18px] col-span-full">
       <div className="flex flex-col gap-1">
-        <h2 className="m-0 text-[15px] font-semibold">
+        <h2 className="flex items-center gap-1.5 m-0 text-[15px] font-semibold">
           What this workspace may use
-        </h2>
-        <p className="m-0 text-[13px] text-muted">
-          These limits are checked before a step runs and before any money is
+          <Info label="About these limits">These limits are checked before a step runs and before any money is
           held. They also follow the work: a task this workspace starts in
           another workspace keeps them, so handing work on never gives it more
-          than you had.
-        </p>
+          than you had.</Info>
+        </h2>
       </div>
       <ErrorNote error={policies.error ?? set.error} />
       {policies.data?.connections.length === 0 ? (
@@ -225,11 +223,12 @@ export function PoliciesCard({ ws }: { ws: WorkspaceDetailDto }) {
           );
         })}
       </ul>
-      <p className="m-0 text-xs text-muted">
-        <strong>Ask first</strong> pauses the step and asks in the inbox; it
-        runs once someone allows it. An approved Approval step earlier in the
-        same task counts as asked. <strong>Never</strong> stops the step with
-        the reason, in the task and in its trace.
+      <p className="m-0 flex items-center gap-1.5 text-xs text-muted">
+        Ask first and Never
+        <Info label="About Ask first and Never">
+          <strong>Ask first</strong> pauses the step and asks in the inbox; it runs once someone allows it. An approved Approval step earlier in
+          the same task counts as asked. <strong>Never</strong> stops the step with the reason, in the task and in its trace.
+        </Info>
       </p>
       <AskFirstDecider ws={ws} canEdit={canEdit} />
     </Card>
@@ -256,11 +255,10 @@ function AskFirstDecider({ ws, canEdit }: { ws: WorkspaceDetailDto; canEdit: boo
   return (
     <section className="flex flex-col gap-3 border-t border-line-soft pt-3">
       <div className="flex flex-col gap-1">
-        <h3 className="m-0 text-[13px] font-medium">Who answers Ask first</h3>
-        <p className="m-0 text-xs text-muted">
-          A model can answer for you: it reads what the step is about to do and your conditions, allows or rejects it
-          with its reason, and asks a person only when it is unsure. Any model role works, local or hosted
-        </p>
+        <h3 className="flex items-center gap-1.5 m-0 text-[13px] font-medium">Who answers Ask first
+        <Info label="About who answers">A model can answer for you: it reads what the step is about to do and your conditions, allows or rejects it
+          with its reason, and asks a person only when it is unsure. Any model role works, local or hosted</Info>
+        </h3>
       </div>
       <Segmented
         label="Who answers Ask first"

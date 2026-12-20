@@ -22,7 +22,7 @@ import {
   type WorkspaceDetailDto,
 } from "@ubyss/contract";
 import { useId, useState } from "react";
-import { Button, cx, Field, Input, Segmented, Select, Textarea } from "../../../../ui";
+import { Button, cx, Field, Info, Input, Segmented, Select, Textarea } from "../../../../ui";
 import { CONNECTOR_LOOK, titleOf, type Draft } from "./graph";
 import { NumberField, refsFor, RolePicker, RoleSetup, TemplateField } from "./Inspector";
 
@@ -83,10 +83,12 @@ export function ConditionEditor({ value, onChange, label }: { value: Condition; 
           </div>
         </div>
       ))}
-      <Button size="sm" className="self-start" disabled={value.rules.length >= 10} onClick={() => onChange({ ...value, rules: [...value.rules, newRule()] })}>
-        Add a rule
-      </Button>
-      <p className="m-0 text-xs text-muted">A field reads a JSON output, like score or result.items[0]. Numbers are found in text too, so "Score: 8/10" is more than 7.</p>
+      <span className="flex items-center gap-2">
+        <Button size="sm" disabled={value.rules.length >= 10} onClick={() => onChange({ ...value, rules: [...value.rules, newRule()] })}>
+          Add a rule
+        </Button>
+        <Info label="How rules read the output">A field reads a JSON output, like score or result.items[0]. Numbers are found in text too, so "Score: 8/10" is more than 7.</Info>
+      </span>
       <Field label="Try it on sample text" htmlFor={id}>
         <Textarea id={id} rows={2} value={sample} onChange={(e) => setSample(e.target.value)} className="text-[13px]" placeholder="Paste an output to test the rules" />
       </Field>
@@ -121,7 +123,10 @@ export function ConnectorPanel({ draft, edge, onChange, onRemove }: { draft: Dra
         </span>
       </div>
       <div className="flex flex-col gap-1.5">
-        <span className="text-[13px] font-semibold">When it is taken</span>
+        <span className="flex items-center gap-1.5 text-[13px] font-semibold">
+          When it is taken
+          <Info label="About this connector">{CONNECTOR_LOOK[edge.type].help}</Info>
+        </span>
         <Segmented
           label="When it is taken"
           value={edge.type}
@@ -134,7 +139,6 @@ export function ConnectorPanel({ draft, edge, onChange, onRemove }: { draft: Dra
             })
           }
         />
-        <p className="m-0 text-xs text-muted">{CONNECTOR_LOOK[edge.type].help}</p>
       </div>
       {ports.length && edge.type !== "error" ? (
         <Field label={`Leaves from which output of ${titleOf(source)}`} htmlFor={`${id}-port`}>
@@ -202,7 +206,6 @@ export function BranchFields({ draft, step, onChange }: { draft: Draft; step: Br
         ]}
         onChange={(mode) => onChange({ ...step, mode })}
       />
-      <p className="m-0 -mt-2 text-xs text-muted">{step.mode === "first" ? "Cases are tried in order; only the first that matches is taken." : "Every case that matches is taken, and those ways run in parallel."} Else is taken when none match.</p>
       {step.cases.map((c, i) => (
         <div key={i} className="flex flex-col gap-2">
           <div className="flex items-end gap-2">
@@ -250,8 +253,10 @@ export function ClassifyFields({ draft, step, ws, onChange }: { draft: Draft; st
       {role ? <RoleSetup key={`${role.key}:${role.connectionId}:${role.model}`} ws={ws} role={role} /> : null}
       <ValueField draft={draft} step={step} onChange={(value) => onChange({ ...step, value })} />
       <section className="flex flex-col gap-2" aria-label="Categories">
-        <span className="text-[13px] font-semibold">Categories</span>
-        <p className="m-0 text-xs text-muted">The model picks one. Each category is an output on the node; connect each to what should happen.</p>
+        <span className="flex items-center gap-1.5 text-[13px] font-semibold">
+          Categories
+          <Info label="About categories">The model picks one. Each category is an output on the node; connect each to what should happen.</Info>
+        </span>
         {step.categories.map((c, i) => (
           <div key={i} className="flex flex-col gap-1.5 rounded-[10px] border border-line p-2.5">
             <div className="flex gap-2">
@@ -303,14 +308,37 @@ export function MergeFields({ step, onChange }: { step: MergeStep; onChange: (s:
             ? "After an If or router, that is the branch that ran. Connect every branch here."
             : step.mode === "concat"
               ? "Every input with text, one after another, in connector order."
-              : "An object with each input step's output under its key."
+              : step.mode === "key"
+                ? "Each input gives a list of records (JSON). Records with the same value in the field below become one, in connector order; later inputs win where fields clash."
+                : step.mode === "position"
+                  ? "Each input gives a list (JSON). The first items become one record, then the second, and so on."
+                  : "An object with each input step's output under its key."
         }>
         <Select id={id} value={step.mode} onChange={(e) => onChange({ ...step, mode: e.target.value as MergeStep["mode"] })}>
           <option value="first">First input with text</option>
           <option value="concat">All inputs, joined</option>
           <option value="json">All inputs as JSON</option>
+          <option value="key">Records matched on a field</option>
+          <option value="position">Records matched by position</option>
         </Select>
       </Field>
+      {step.mode === "key" ? (
+        <>
+          <Field label="Field they share" htmlFor={`${id}-field`} help='A name such as sku, or a path such as product.id'>
+            <Input id={`${id}-field`} value={step.field ?? ""} placeholder="sku" onChange={(e) => onChange({ ...step, field: e.target.value })} className="font-mono text-[13px]" />
+          </Field>
+          <Segmented
+            label="Keep"
+            value={step.keep}
+            options={[
+              { value: "left", label: "All of the first" },
+              { value: "inner", label: "Only matches" },
+              { value: "outer", label: "Everything" },
+            ]}
+            onChange={(keep) => onChange({ ...step, keep })}
+          />
+        </>
+      ) : null}
       {step.mode === "concat" ? (
         <Field label="Between inputs" htmlFor={`${id}-sep`} help="Use \n for a new line.">
           <Input id={`${id}-sep`} value={step.separator.replace(/\n/g, "\\n")} onChange={(e) => onChange({ ...step, separator: e.target.value.replace(/\\n/g, "\n") })} className="font-mono text-[13px]" />
@@ -404,9 +432,12 @@ export function LoopPanel({ draft, step, onChange }: { draft: Draft; step: Step;
         <input type="checkbox" checked={loop.carry} onChange={(e) => set({ carry: e.target.checked })} />
         Tell {start ? titleOf(start) : "the first step"} how the last round ended
       </label>
-      <p className="m-0 rounded-[10px] bg-surface-2 p-2.5 text-xs text-ink-2">
-        Steps in the loop can use <code>{"{{loop.index}}"}</code>, the round number, and <code>{"{{loop.previous}}"}</code>, what {titleOf(step)} gave last round. Steps after
-        the loop wait for its last round.
+      <p className="m-0 flex items-center gap-1.5 text-xs text-muted">
+        <code className="font-mono">{"{{loop.index}}"}</code> and <code className="font-mono">{"{{loop.previous}}"}</code>
+        <Info label="About loop values">
+          Steps in the loop can use {"{{loop.index}}"}, the round number, and {"{{loop.previous}}"}, what {titleOf(step)} gave last round.
+          Steps after the loop wait for its last round.
+        </Info>
       </p>
       <Field label="Label on the canvas" htmlFor={`${id}-label`}>
         <Input id={`${id}-label`} maxLength={60} value={loop.label ?? ""} onChange={(e) => set({ label: e.target.value || undefined })} />

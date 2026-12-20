@@ -5,6 +5,7 @@ import {
   type AgentSkill,
   type CallContext,
   type ErrorCode,
+  type FileInput,
 } from "@ubyss/contract";
 import {
   defineModule,
@@ -439,7 +440,9 @@ export default defineModule({
       data: unknown,
       ids: { taskId?: string; contextId?: string },
       metadata?: Record<string, unknown>,
+      files: FileInput[] = [],
     ) => {
+      // Files go as file parts: raw bytes with a filename on 1.0, a file object on 0.3 (MVP item 6).
       const parts =
         wire === "1.0"
           ? [
@@ -447,10 +450,12 @@ export default defineModule({
               ...(data !== undefined
                 ? [{ data, mediaType: "application/json" }]
                 : []),
+              ...files.map((f) => ({ raw: f.data, filename: f.name, mediaType: f.mimeType })),
             ]
           : [
               { kind: "text", text },
               ...(data !== undefined ? [{ kind: "data", data }] : []),
+              ...files.map((f) => ({ kind: "file", file: { name: f.name, mimeType: f.mimeType, bytes: f.data } })),
             ];
       return {
         ...(wire === "0.3" ? { kind: "message" } : {}),
@@ -469,12 +474,13 @@ export default defineModule({
       ids: { taskId?: string; contextId?: string },
       metadata: Record<string, unknown> | undefined,
       signal?: AbortSignal,
+      files?: FileInput[],
     ) => {
       const { wire } = await agent(signal);
       const result = await rpc<Record<string, unknown>>(
         "send",
         {
-          message: message(wire, text, data, ids, metadata),
+          message: message(wire, text, data, ids, metadata, files),
           configuration:
             wire === "1.0" ? { returnImmediately: true } : { blocking: false },
         },
@@ -549,6 +555,7 @@ export default defineModule({
     return {
       ports: {
         agent: {
+          takesFiles: true,
           async listSkills(): Promise<AgentSkill[]> {
             const { card } = await agent();
             return (card.skills ?? [])
@@ -579,6 +586,7 @@ export default defineModule({
               {},
               metadata,
               call.signal,
+              input.files,
             );
             if (task)
               return {

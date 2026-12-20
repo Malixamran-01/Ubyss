@@ -90,6 +90,15 @@ describe("the budget planner", () => {
     expect(p.plannedUsd).toBeCloseTo(p.usualUsd);
   });
 
+  it("counts attached files and only moves a step that reads them to a model that reads images", () => {
+    const seeing = [priced("big", 10, 50, { supports: { vision: true } }), priced("mid", 2, 10, { supports: { vision: true } }), priced("small", 0.2, 1, { supports: { vision: false } })];
+    const plain = plan({ ...base, models: seeing, steps: [step("look", "writer")] });
+    const p = plan({ ...base, models: seeing, steps: [step("look", "writer", { attach: ["{{input.photo}}", "{{input.label}}"] })], budgetUsd: 0.0001 });
+    expect(p.steps[0]!.usual.inputTokens - plain.steps[0]!.usual.inputTokens).toBe(2 * 1_600);
+    expect(p.steps[0]!.options.map((a) => a.model)).not.toContain("small");
+    expect(p.steps[0]!.chosen.model).not.toBe("small");
+  });
+
   it("fits a multi-step task within the budget", () => {
     const steps = [step("draft", "writer"), step("check", "checker", { targetWords: 100 })];
     const usual = plan({ ...base, steps }).usualUsd;

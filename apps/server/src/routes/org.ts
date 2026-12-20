@@ -1,3 +1,4 @@
+import { variableInputSchema, VARIABLE_KEY } from "@ubyss/contract";
 import { isRole, parseListCursor, UbyssError, type Ubyss } from "@ubyss/core";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
@@ -13,6 +14,19 @@ export function orgRoutes(app: FastifyInstance, ubyss: Ubyss, publicUrl: string)
   const errorLimiter = new RateLimiter(30, 5 * 60_000);
 
   app.get("/v1/org/members", { config: { guard: { auth: "user" } } }, async (req) => a.members(principal(req)));
+
+  const varKey = (req: Parameters<ReturnType<typeof param>>[0]) => z.string().regex(VARIABLE_KEY, "A name starts with a letter and has only lower-case letters, digits and _.").parse(param("key")(req));
+  // The organisation's variables, read in workflows as {{vars.key}}; secrets come back without their value.
+  app.get("/v1/variables", { config: { guard: { auth: "user", perm: "workspace:edit" } } }, async (req) => ubyss.variables.listOrg(principal(req)));
+  // Add or change an organisation variable. An empty value keeps a secret's sealed value.
+  app.put("/v1/variables/:key", { config: { guard: { auth: "user", perm: "org:manage" } } }, async (req) => {
+    return ubyss.variables.set(principal(req), null, varKey(req), variableInputSchema.parse(req.body));
+  });
+  // Remove an organisation variable; workflows that read it are refused when next saved.
+  app.delete("/v1/variables/:key", { config: { guard: { auth: "user", perm: "org:manage" } } }, async (req, reply) => {
+    await ubyss.variables.remove(principal(req), null, varKey(req));
+    return reply.code(204).send();
+  });
 
   app.patch("/v1/org/members/:userId", { config: { guard: { auth: "user", perm: "member:manage" } } }, async (req) => {
     await a.setMemberRole(principal(req), uuid.parse(param("userId")(req)), z.object({ role }).parse(req.body).role);

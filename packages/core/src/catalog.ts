@@ -55,6 +55,7 @@ export function parseLiteLlm(body: unknown): CatalogEntry[] {
       supports: {
         ...(raw.supports_function_calling !== undefined ? { tools: raw.supports_function_calling === true } : {}),
         ...(raw.supports_vision !== undefined ? { vision: raw.supports_vision === true } : {}),
+        ...(raw.supports_pdf_input !== undefined ? { pdf: raw.supports_pdf_input === true } : {}),
         ...(raw.supports_response_schema !== undefined ? { json: raw.supports_response_schema === true } : {}),
         ...(raw.supports_reasoning !== undefined ? { reasoning: raw.supports_reasoning === true } : {}),
       },
@@ -93,6 +94,7 @@ export function parseOpenRouter(body: unknown): CatalogEntry[] {
       supports: {
         tools: params.includes("tools"),
         vision: inputs.includes("image"),
+        pdf: inputs.includes("file"),
         json: params.includes("response_format") || params.includes("structured_outputs"),
         reasoning: params.includes("reasoning"),
       },

@@ -116,6 +116,8 @@ role in that workspace. Errors are RFC 9457 problem JSON: `{ title, detail, stat
 | Method | Path | Who may call | What it does |
 |---|---|---|---|
 | GET | `/v1/files/:id` | signed in, `workspace:read`, in that workspace |  |
+| GET | `/v1/files/:id/links` | signed in, `workspace:read`, in that workspace | The public links to one file that still work. |
+| POST | `/v1/files/:id/links` | signed in, `task:run`, in that workspace | Make a public link to a task file: anyone with the address can open it until it ends (expiresIn 1h, 1d, 7d or 30d) or is revoked. The workspace must allow public links. |
 
 ## /v1/gateway
 
@@ -135,9 +137,9 @@ role in that workspace. Errors are RFC 9457 problem JSON: `{ title, detail, stat
 | Method | Path | Who may call | What it does |
 |---|---|---|---|
 | POST | `/v1/hooks/channels/:connectionId/:token` | anyone |  |
-| POST | `/v1/hooks/events/:connectionId/:token` | anyone |  |
+| POST | `/v1/hooks/events/:connectionId/:token` | anyone | What another system sends to start event triggers (GitHub, a signed webhook). Same rules: raw body, the module checks the sender's signature, and the events are kept before anything starts. |
 | POST | `/v1/hooks/runs/:token` | anyone |  |
-| POST | `/v1/hooks/triggers/:token` | anyone |  |
+| POST | `/v1/hooks/triggers/:token` | anyone | A webhook trigger (SRS 4.11): the token in the path is the credential. The body becomes {{payload}} in the brief. The call is kept and answered at once; the task starts after. A delivery id header makes the sender's retries harmless. |
 
 ## /v1/inbox
 
@@ -155,6 +157,12 @@ role in that workspace. Errors are RFC 9457 problem JSON: `{ title, detail, stat
 | GET | `/v1/insights/map` | signed in, `workspace:read` |  |
 | GET | `/v1/insights/map/tasks` | signed in, `workspace:read` | The tasks behind one line of the map. |
 | GET | `/v1/insights/usage` | signed in, `workspace:read` |  |
+
+## /v1/links
+
+| Method | Path | Who may call | What it does |
+|---|---|---|---|
+| DELETE | `/v1/links/:id` | signed in, `task:run`, in that workspace | Revoke a public link: it stops working at once. |
 
 ## /v1/local
 
@@ -300,6 +308,14 @@ role in that workspace. Errors are RFC 9457 problem JSON: `{ title, detail, stat
 | GET | `/v1/trigger-sources` | signed in | Connections that send events, and pointing one at Ubyss. |
 | POST | `/v1/trigger-sources/:connectionId/register` | signed in, `connection:manage` |  |
 
+## /v1/variables
+
+| Method | Path | Who may call | What it does |
+|---|---|---|---|
+| GET | `/v1/variables` | signed in, `workspace:edit` | The organisation's variables, read in workflows as {{vars.key}}; secrets come back without their value. |
+| PUT | `/v1/variables/:key` | signed in, `org:manage` | Add or change an organisation variable. An empty value keeps a secret's sealed value. |
+| DELETE | `/v1/variables/:key` | signed in, `org:manage` | Remove an organisation variable; workflows that read it are refused when next saved. |
+
 ## /v1/workspaces
 
 | Method | Path | Who may call | What it does |
@@ -317,21 +333,29 @@ role in that workspace. Errors are RFC 9457 problem JSON: `{ title, detail, stat
 | DELETE | `/v1/workspaces/:id/channels/:channelId` | signed in, `workspace:edit`, in that workspace |  |
 | GET | `/v1/workspaces/:id/channels/:channelId/messages` | signed in, `workspace:read`, in that workspace |  |
 | POST | `/v1/workspaces/:id/channels/:channelId/test` | signed in, `workspace:edit`, in that workspace |  |
+| POST | `/v1/workspaces/:id/code/try` | signed in, `workspace:edit`, in that workspace | Run a code step's code on sample data, in the task sandbox, without starting a task. Nothing is saved. |
 | POST | `/v1/workspaces/:id/estimate` | signed in, `workspace:read`, in that workspace |  |
 | GET | `/v1/workspaces/:id/export` | signed in, `workspace:edit`, in that workspace |  |
+| POST | `/v1/workspaces/:id/files` | signed in, `task:run`, in that workspace | Upload a file for a brief's file field: the raw bytes as the body, its type as Content-Type, ?name= its file name. At most 50 MB. |
+| GET | `/v1/workspaces/:id/links` | signed in, `workspace:read`, in that workspace | Every public link in a workspace that still works, newest first, with how often each was opened. |
 | GET | `/v1/workspaces/:id/members` | signed in, `workspace:read`, in that workspace |  |
 | PUT | `/v1/workspaces/:id/members/:userId` | signed in, `member:manage` |  |
 | PUT | `/v1/workspaces/:id/permission-decider` | signed in, `workspace:edit`, in that workspace | Choose who answers "Ask first" rules in a workspace: a model role with criteria, or null for people. |
 | POST | `/v1/workspaces/:id/plan` | signed in, `workspace:read`, in that workspace | Plan a task's spend: expected cost per model step, the total at each effort, and the cheaper models or lower effort that fit a budget. |
 | GET | `/v1/workspaces/:id/policies` | signed in, `workspace:read`, in that workspace |  |
 | PUT | `/v1/workspaces/:id/policies` | signed in, `workspace:edit`, in that workspace |  |
+| PUT | `/v1/workspaces/:id/public-links` | signed in, `workspace:edit`, in that workspace | Allow or stop public links in a workspace. Turning them off revokes every link it has. |
 | POST | `/v1/workspaces/:id/roles` | signed in, `workspace:edit`, in that workspace |  |
 | PUT | `/v1/workspaces/:id/roles/:roleKey` | signed in, `workspace:edit`, in that workspace |  |
 | PATCH | `/v1/workspaces/:id/roles/:roleKey` | signed in, `workspace:edit`, in that workspace |  |
 | DELETE | `/v1/workspaces/:id/roles/:roleKey` | signed in, `workspace:edit`, in that workspace |  |
+| GET | `/v1/workspaces/:id/storage` | signed in, `workspace:read`, in that workspace | A workspace's file storage: bytes used and its limit, where new files go (the server or a storage connection), and space left on that account. |
+| PUT | `/v1/workspaces/:id/storage` | signed in, `workspace:edit`, in that workspace | Send a workspace's new files to a storage connection (connectionId), or back to the server (null). Ubyss writes, reads and deletes a test file first. Files already kept stay where they are. |
+| PUT | `/v1/workspaces/:id/storage/limit` | signed in, `org:manage` | Set a workspace's storage limit in bytes (1 MB to 1 TB), or null for the server's default. Organisation admins only. |
 | POST | `/v1/workspaces/:id/task-types` | signed in, `workspace:edit`, in that workspace |  |
 | PUT | `/v1/workspaces/:id/task-types/:key` | signed in, `workspace:edit`, in that workspace |  |
 | DELETE | `/v1/workspaces/:id/task-types/:key` | signed in, `workspace:edit`, in that workspace |  |
+| GET | `/v1/workspaces/:id/task-types/:key/sample` | signed in, `workspace:edit`, in that workspace | Sample data for trying a code step: the brief and step outputs of the task type's latest task. |
 | GET | `/v1/workspaces/:id/tasks` | signed in, `workspace:read`, in that workspace | A workspace's tasks: every one in progress plus the newest finished ones; `before` (a cursor) pages back through older finished tasks. |
 | POST | `/v1/workspaces/:id/tasks` | signed in, `task:run`, in that workspace |  |
 | GET | `/v1/workspaces/:id/tasks/totals` | signed in, `workspace:read`, in that workspace | How many of a workspace's tasks started in the last `days` days (default 30) are done, waiting, running or stopped, and what they cost. |
@@ -343,4 +367,7 @@ role in that workspace. Errors are RFC 9457 problem JSON: `{ title, detail, stat
 | POST | `/v1/workspaces/:id/triggers/:triggerId/events/:eventId/replay` | signed in, `task:run`, in that workspace |  |
 | POST | `/v1/workspaces/:id/triggers/:triggerId/fire` | signed in, `task:run`, in that workspace |  |
 | POST | `/v1/workspaces/:id/triggers/:triggerId/test` | signed in, `workspace:read`, in that workspace |  |
+| GET | `/v1/workspaces/:id/variables` | signed in, `workspace:edit`, in that workspace | A workspace's variables, then the organisation's ones it can read; secrets come back without their value. |
+| PUT | `/v1/workspaces/:id/variables/:key` | signed in, `workspace:edit`, in that workspace | Add or change a workspace variable; it wins over an organisation variable of the same name in this workspace. |
+| DELETE | `/v1/workspaces/:id/variables/:key` | signed in, `workspace:edit`, in that workspace | Remove a workspace variable. |
 | POST | `/v1/workspaces/compose` | signed in, `workspace:edit` | Preview what the guided builder would make (WS-001); creates nothing. |

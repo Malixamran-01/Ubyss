@@ -4,7 +4,7 @@ import { useState } from "react";
 import { api } from "../../lib/api";
 import { ago } from "../../lib/format";
 import { useBridgeCommands } from "../connections/PlanBridgeSetup";
-import { Button, Card, ErrorNote, Field, Input } from "../../ui";
+import { Button, Card, ErrorNote, Field, Input, Info } from "../../ui";
 
 /**
  * Local Bridge devices (SRS 8.8): computers that let this server use modules
@@ -160,15 +160,13 @@ export function DevicesSection() {
         className="flex flex-col gap-2 p-5"
         aria-labelledby="targets-title"
       >
-        <h2 id="targets-title" className="m-0 text-base font-semibold">
+        <h2 id="targets-title" className="flex items-center gap-1.5 m-0 text-base font-semibold">
           Adding targets on a device
-        </h2>
-        <p className="m-0 text-[13px] text-muted">
-          Only the person at the computer can add a target; this server cannot.
+          <Info label="About adding targets on a device">Only the person at the computer can add a target; this server cannot.
           To use your own Claude, ChatGPT or Copilot plan, add it from
           Connections, which walks you through it. For anything else, add a
-          “Local Bridge target” connection with the device and target name
-        </p>
+          “Local Bridge target” connection with the device and target name</Info>
+        </h2>
         {/* Long commands scroll sideways on a phone, so the block takes keyboard focus. */}
         <pre
           tabIndex={0}

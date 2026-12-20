@@ -3,7 +3,7 @@ import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-q
 import { useState } from "react";
 import { api } from "../../lib/api";
 import { ago } from "../../lib/format";
-import { Button, ChoiceMenu, cx, ErrorNote, LoadingScreen } from "../../ui";
+import { Button, ChoiceMenu, cx, ErrorNote, LoadingScreen, Info } from "../../ui";
 import { ChevronIcon, ChatIcon, WarnIcon } from "../../ui/icons";
 
 type Show = "open" | "feedback" | "errors" | "all";
@@ -35,10 +35,10 @@ export function FeedbackSection() {
   return (
     <section className="flex max-w-[860px] flex-1 flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="m-0 text-sm text-muted">
+        <Info label="About feedback">
           Sent from "Send feedback" in the account menu, and errors the app and server caught. Repeats of one error count
           on one entry.
-        </p>
+        </Info>
         <ChoiceMenu<Show>
           label="Show"
           value={show}

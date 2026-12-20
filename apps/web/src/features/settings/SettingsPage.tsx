@@ -7,6 +7,7 @@ import { authKey, replaceSession, useCan, useMe } from "../../lib/auth";
 import { DevicesSection } from "./DevicesSection";
 import { DictationSection } from "./DictationSection";
 import { FeedbackSection } from "./FeedbackSection";
+import { VariablesPanel } from "./VariablesPanel";
 import { SsoSection } from "./SsoSection";
 import { ago } from "../../lib/format";
 import { initials } from "../../lib/palette";
@@ -22,7 +23,7 @@ import {
   Input,
   PageHeader,
   Pill,
-  Select,
+  Select, Info,
 } from "../../ui";
 import { NotificationsSection } from "./NotificationsSection";
 import { SecuritySection } from "./SecuritySection";
@@ -58,6 +59,7 @@ type Tab =
   | "devices"
   | "sso"
   | "dictation"
+  | "variables"
   | "feedback";
 
 function AccountSection() {
@@ -553,11 +555,12 @@ function TokensSection() {
   return (
     <div className="flex flex-wrap items-start gap-6">
       <div className="flex min-w-0 flex-[999_1_520px] flex-col gap-3">
-        <p className="m-0 text-sm text-muted">
-          Tokens let scripts and outside agents call Ubyss as you, limited to
-          the scopes you pick. Send them as{" "}
-          <code className="font-mono text-xs">Authorization: Bearer cnc_…</code>
-          .
+        <p className="m-0 flex items-center gap-1.5 text-sm text-ink-2">
+          For scripts and outside agents
+          <Info label="About access tokens">
+            Tokens let scripts and outside agents call Ubyss as you, limited to the scopes you pick. Send them as{" "}
+            <code className="font-mono text-xs">Authorization: Bearer cnc_…</code>
+          </Info>
         </p>
         <div className="overflow-hidden rounded-[14px] border border-line bg-surface">
           {tokens.data?.map((t, i) => (
@@ -708,6 +711,7 @@ export function SettingsPage() {
   const tab: Tab = asked ?? (new URLSearchParams(location.search).has("pair") && kept === "account" ? "devices" : kept);
   const me = useMe();
   const canManageOrg = useCan("org:manage");
+  const canEditWorkflows = useCan("workspace:edit");
   const tabs: { key: Tab; label: string }[] = [
     { key: "account", label: "Account" },
     { key: "security", label: "Security" },
@@ -715,6 +719,8 @@ export function SettingsPage() {
     { key: "members", label: "Members" },
     { key: "tokens", label: "Access tokens" },
     { key: "devices", label: "Devices" },
+    // Editors read the organisation's variables; owners change them.
+    ...(canEditWorkflows ? [{ key: "variables" as const, label: "Variables" }] : []),
     // Only owners manage how people sign in.
     ...(canManageOrg ? [{ key: "sso" as const, label: "Single sign-on" }] : []),
     // Only owners download or remove on-device speech for the server.
@@ -766,6 +772,10 @@ export function SettingsPage() {
         <DevicesSection />
       ) : tab === "dictation" ? (
         <DictationSection />
+      ) : tab === "variables" && canEditWorkflows ? (
+        <div className="max-w-[860px]">
+          <VariablesPanel canEdit={canManageOrg} />
+        </div>
       ) : tab === "feedback" && canManageOrg ? (
         <FeedbackSection />
       ) : (

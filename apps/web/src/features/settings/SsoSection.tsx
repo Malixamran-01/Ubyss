@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "../../lib/api";
-import { Loader, Card, ErrorNote, Pill } from "../../ui";
+import { Loader, Card, ErrorNote, Pill, Info } from "../../ui";
 
 /** A value to hand to the identity provider, with a copy button. */
 function CopyRow({ label, value }: { label: string; value: string }) {
@@ -79,8 +79,11 @@ export function SsoSection() {
         aria-labelledby="saml-title"
       >
         <div className="flex flex-wrap items-center gap-2">
-          <h2 id="saml-title" className="m-0 text-base font-semibold">
+          <h2 id="saml-title" className="flex items-center gap-1.5 m-0 text-base font-semibold">
             SAML
+            <Info label="About SAML sign-in">Give these to your identity provider (Okta, Microsoft Entra ID,
+              Google Workspace, OneLogin, Keycloak…). Most can read them all
+              from the metadata URL.</Info>
           </h2>
           {saml ? (
             <Pill tone="good">On · {saml.name}</Pill>
@@ -90,11 +93,6 @@ export function SsoSection() {
         </div>
         {saml ? (
           <>
-            <p className="m-0 text-[13px] text-muted">
-              Give these to your identity provider (Okta, Microsoft Entra ID,
-              Google Workspace, OneLogin, Keycloak…). Most can read them all
-              from the metadata URL.
-            </p>
             <CopyRow label="Metadata URL" value={saml.metadataUrl} />
             <CopyRow label="Entity ID (audience)" value={saml.spEntityId} />
             <CopyRow

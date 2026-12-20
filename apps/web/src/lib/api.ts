@@ -1,5 +1,12 @@
 import type { SpeechChoice } from "@ubyss/contract";
 import type {
+  CodeSampleDto,
+  CodeTryBody,
+  CodeTryDto,
+  FileDto,
+  FileLinkDto,
+  VariableDto,
+  VariableInput,
   FeedbackDto,
   PasswordResetLinkDto,
   InboxCountsDto,
@@ -45,6 +52,7 @@ import type {
   NotificationPrefsDto,
   NotificationSettingsDto,
   WorkspaceDetailDto,
+  WorkspaceStorageDto,
   WorkspaceDto,
   TraceDto,
   UsageInsightsDto,
@@ -232,6 +240,18 @@ export const api = {
   feedback: (opts: { kind?: "feedback" | "errors"; all?: boolean; before?: string }) =>
     request<FeedbackDto[]>("GET", `/v1/feedback?${new URLSearchParams({ limit: "50", ...(opts.kind ? { kind: opts.kind } : {}), ...(opts.all ? { all: "true" } : {}), ...(opts.before ? { before: opts.before } : {}) })}`),
   resolveFeedback: (id: string, resolved: boolean) => request<void>("PATCH", `/v1/feedback/${id}`, { resolved }),
+  /** Variables (MVP item 5): the organisation's, or a workspace's with the organisation's it can read. */
+  variables: (workspaceId?: string) => request<VariableDto[]>("GET", workspaceId ? `/v1/workspaces/${workspaceId}/variables` : "/v1/variables"),
+  setVariable: (workspaceId: string | undefined, key: string, body: VariableInput) =>
+    request<VariableDto>("PUT", `${workspaceId ? `/v1/workspaces/${workspaceId}` : "/v1"}/variables/${encodeURIComponent(key)}`, body),
+  removeVariable: (workspaceId: string | undefined, key: string) =>
+    request<void>("DELETE", `${workspaceId ? `/v1/workspaces/${workspaceId}` : "/v1"}/variables/${encodeURIComponent(key)}`),
+  /** Trying a code step on sample data (the latest task's, editable), without starting a task. */
+  codeSample: (workspaceId: string, taskType: string) => request<CodeSampleDto>("GET", `/v1/workspaces/${workspaceId}/task-types/${encodeURIComponent(taskType)}/sample`),
+  /** A file for a brief's file field; the task that uses it keeps it. */
+  uploadFile: (workspaceId: string, file: File) =>
+    request<FileDto>("POST", `/v1/workspaces/${workspaceId}/files?name=${encodeURIComponent(file.name)}`, file.type ? file : new Blob([file], { type: "application/octet-stream" })),
+  tryCode: (workspaceId: string, body: CodeTryBody) => request<CodeTryDto>("POST", `/v1/workspaces/${workspaceId}/code/try`, body),
   inviteInfo: (token: string) =>
     request<{ orgName: string; role: RoleName; email: string | null }>(
       "GET",
@@ -500,6 +520,19 @@ export const api = {
       `/v1/workspaces/${workspaceId}/budget`,
       body,
     ),
+  // Public links to task files: make, list, revoke, and the workspace switch (off revokes them all).
+  makeFileLink: (fileId: string, expiresIn: "1h" | "1d" | "7d" | "30d") =>
+    request<FileLinkDto>("POST", `/v1/files/${fileId}/links`, { expiresIn }),
+  fileLinks: (fileId: string) => request<FileLinkDto[]>("GET", `/v1/files/${fileId}/links`),
+  workspaceStorage: (workspaceId: string) => request<WorkspaceStorageDto>("GET", `/v1/workspaces/${workspaceId}/storage`),
+  setWorkspaceStorage: (workspaceId: string, connectionId: string | null) =>
+    request<WorkspaceStorageDto>("PUT", `/v1/workspaces/${workspaceId}/storage`, { connectionId }),
+  setStorageLimit: (workspaceId: string, limitBytes: number | null) =>
+    request<WorkspaceStorageDto>("PUT", `/v1/workspaces/${workspaceId}/storage/limit`, { limitBytes }),
+  workspaceLinks: (workspaceId: string) => request<FileLinkDto[]>("GET", `/v1/workspaces/${workspaceId}/links`),
+  revokeLink: (linkId: string) => request<void>("DELETE", `/v1/links/${linkId}`),
+  setPublicLinks: (workspaceId: string, enabled: boolean) =>
+    request<{ enabled: boolean; revoked: number }>("PUT", `/v1/workspaces/${workspaceId}/public-links`, { enabled }),
   // Who answers "Ask first" rules here: a model role with criteria, or null for people.
   setPermissionDecider: (workspaceId: string, decider: Decider | null) =>
     request<WorkspaceDetailDto>("PUT", `/v1/workspaces/${workspaceId}/permission-decider`, { decider }),

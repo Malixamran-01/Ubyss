@@ -77,11 +77,12 @@ export function InstallModule() {
   return (
     <Card as="section" className="flex flex-col gap-3 p-[18px]" aria-label="Modules installed from the app">
       <div className="flex flex-col gap-1">
-        <SectionTitle count={installed.length || undefined}>Your own modules</SectionTitle>
-        <p className="m-0 text-[13px] text-muted">
-          A module teaches Ubyss to use one more system. Install one from a file and it appears under “Add a connection” at once, with budgets, rules, traces and the audit
-          trail already working.
-        </p>
+        <SectionTitle
+          count={installed.length || undefined}
+          info="A module teaches Ubyss to use one more system. Install one from a file and it appears under “Add a connection” at once, with budgets, rules, traces and the audit trail already working."
+        >
+          Your own modules
+        </SectionTitle>
       </div>
 
       {installed.length ? (

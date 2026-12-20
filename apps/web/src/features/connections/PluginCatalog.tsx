@@ -1,5 +1,5 @@
 import * as Icons from "../../ui/icons";
-import { Loader } from "../../ui";
+import { Loader, Info } from "../../ui";
 import {
   PLUGIN_CATEGORIES,
   type ConnectionDto,
@@ -772,12 +772,11 @@ function AddOwn({
           All apps
         </button>
         <div className="flex flex-col gap-1">
-          <h3 className="m-0 text-base font-medium">Add your own</h3>
-          <p className="m-0 text-[13px] text-muted">
-            An MCP server or REST API your team uses. It joins your
+          <h3 className="flex items-center gap-1.5 m-0 text-base font-medium">Add your own
+          <Info label="About adding your own">An MCP server or REST API your team uses. It joins your
             organisation's catalogue, and anyone who manages connections can
-            connect it
-          </p>
+            connect it</Info>
+          </h3>
         </div>
         <Segmented
           label="What it is"

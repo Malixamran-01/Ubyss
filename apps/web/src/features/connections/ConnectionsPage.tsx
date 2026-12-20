@@ -682,10 +682,7 @@ function ToolPermissions({
         <CloseButton onClick={onClose} />
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto overscroll-contain px-6 py-5">
-        <p className="m-0 text-[13px] text-ink-2">
-          Applies to every workspace that uses this connection, from its next
-          run. Anything not ticked is refused when the agent asks for it.
-        </p>
+        <p className="m-0 text-[13px] text-ink-2">Anything not ticked is refused</p>
         {fields.map((f) => (
           <ChoicesField
             key={f.key}
@@ -1390,7 +1387,7 @@ export function ConnectionsPage() {
     <main className="flex w-full max-w-[1040px] flex-col gap-8 px-4 py-6 md:px-8">
       <PageHeader
         title="Connections"
-        subtitle="The models, agents and tools your workspaces can use. Keys are encrypted and never shared when you publish"
+        info="The models, agents and tools your workspaces can use. Keys are encrypted and never shared when you publish. Knowledge sources, channels and devices appear as their modules are installed; any module can also run on its own server, as a sidecar, or on a computer through the Local Bridge."
         actions={
           canManage && modules.data ? (
             <Button variant="primary" onClick={() => setAdding(true)}>
@@ -1485,11 +1482,6 @@ export function ConnectionsPage() {
         />
       ) : null}
       <InstallModule />
-      <p className="m-0 text-xs text-muted">
-        Knowledge sources, channels and devices appear here as their modules are
-        installed. Any module can also run on its own server, as a sidecar, or
-        on a computer through the Local Bridge
-      </p>
       {modules.data && canManage ? (
         <Modal
           open={adding || !!dictation}

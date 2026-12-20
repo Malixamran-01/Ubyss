@@ -1,4 +1,5 @@
 import { Loader } from "./Loader";
+import { Info } from "./overlay";
 import * as Icons from "./icons";
 import type {
   ButtonHTMLAttributes,
@@ -302,20 +303,24 @@ export function Card({
 export function SectionTitle({
   children,
   count,
+  info,
   className,
 }: {
   children: ReactNode;
   count?: number;
+  /** What the section is for, behind an info icon. */
+  info?: ReactNode;
   className?: string;
 }) {
   return (
-    <h2 className={cx("m-0 text-sm font-medium", className)}>
+    <h2 className={cx("m-0 text-sm font-medium", !!info && "flex items-center gap-1.5", className)}>
       {children}
       {count !== undefined ? (
-        <span className="ml-2 font-mono text-xs font-normal text-muted">
+        <span className={cx("font-mono text-xs font-normal text-muted", !info && "ml-2")}>
           {count}
         </span>
       ) : null}
+      {info ? <Info label={typeof children === "string" ? `About ${children.toLowerCase()}` : undefined}>{info}</Info> : null}
     </h2>
   );
 }
@@ -337,11 +342,13 @@ export function Field({
 }) {
   return (
     <div className={cx("flex flex-col gap-1.5", className)}>
-      <label htmlFor={htmlFor} className="text-[13px] text-ink-2">
-        {label}
-      </label>
+      <span className="flex items-center gap-1.5">
+        <label htmlFor={htmlFor} className="text-[13px] text-ink-2">
+          {label}
+        </label>
+        {help ? <Info label={typeof label === "string" ? `About ${label.toLowerCase()}` : undefined}>{help}</Info> : null}
+      </span>
       {children}
-      {help ? <p className="m-0 text-xs text-muted">{help}</p> : null}
     </div>
   );
 }
@@ -354,7 +361,7 @@ export const Input = ({ className, ...props }: ComponentProps<"input">) => (
 export const Textarea = ({
   className,
   ...props
-}: TextareaHTMLAttributes<HTMLTextAreaElement>) => (
+}: ComponentProps<"textarea">) => (
   <textarea
     {...props}
     className={cx(
@@ -605,16 +612,23 @@ export function Progress({
 export function PageHeader({
   title,
   subtitle,
+  info,
   actions,
 }: {
   title: ReactNode;
+  /** A short line of data under the title (who, where); never an explanation. */
   subtitle?: ReactNode;
+  /** What this page is for, behind an info icon beside the title. */
+  info?: ReactNode;
   actions?: ReactNode;
 }) {
   return (
     <header className="flex flex-wrap items-center gap-3">
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-        <h1 className="m-0 text-2xl leading-8 font-medium">{title}</h1>
+        <h1 className="m-0 flex items-center gap-2 text-2xl leading-8 font-medium">
+          {title}
+          {info ? <Info label="About this page">{info}</Info> : null}
+        </h1>
         {subtitle ? <p className="m-0 text-sm text-ink-2">{subtitle}</p> : null}
       </div>
       {actions}
@@ -701,17 +715,18 @@ export function Slider({
   const shown = format ? format(value) : String(value);
   return (
     <div className="flex flex-col gap-1">
-      <div className="flex items-baseline gap-3">
+      <div className="flex items-center gap-1.5">
         <label
           htmlFor={id}
-          className="min-w-0 flex-1 truncate text-[13px] text-ink"
+          className="min-w-0 truncate text-[13px] text-ink"
         >
           {label}
         </label>
+        {hint && !warn ? <Info>{hint}</Info> : null}
         <output
           htmlFor={id}
           className={cx(
-            "font-mono text-xs tabular-nums",
+            "ml-auto pl-3 font-mono text-xs tabular-nums",
             warn ? "text-warn-ink" : "text-ink-2",
           )}
         >
@@ -743,16 +758,7 @@ export function Slider({
           />
         ) : null}
       </div>
-      {hint ? (
-        <span
-          className={cx(
-            "text-xs leading-[18px]",
-            warn ? "text-warn-ink" : "text-muted",
-          )}
-        >
-          {hint}
-        </span>
-      ) : null}
+      {hint && warn ? <span className="text-xs leading-[18px] text-warn-ink">{hint}</span> : null}
     </div>
   );
 }

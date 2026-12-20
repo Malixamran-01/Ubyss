@@ -25,7 +25,9 @@ export { ModuleRegistry, egressFetch, allowedHosts, toModuleDto } from "./module
 export { Orchestrator, type InboxView, type OrchestratorOptions } from "./orchestrator";
 export { listCursor, parseListCursor, type ListCursor } from "./dto";
 export { SecretVault } from "./secrets";
-export { readFile, workspaceOfFile, MAX_FILE_BYTES } from "./files";
+export { Variables, varsFor } from "./variables";
+export { CodeTry, type CodeSample } from "./code-try";
+export { readFile, workspaceOfFile, saveUpload, sweepUploads, MAX_FILE_BYTES } from "./files";
 export { fillBrief, nextFire, Triggers } from "./triggers";
 export { Channels, readDecision } from "./channels";
 export { builtInTemplates, findTemplate } from "./templates";
@@ -45,3 +47,5 @@ export { currentModuleId, KEY_SALT } from "./legacy";
 export { Feedback } from "./feedback";
 export { PasswordResets, type PasswordResetLink } from "./password-resets";
 export { AgentConnects, AGENT_DEFAULT_SCOPES, type AgentConnectPoll, type AgentConnectStart } from "./agent-connects";
+export { FileLinks, LINK_EXPIRY, linkToken, readLinkToken, type LinkExpiry } from "./file-links";
+export { DiskStore, BucketStore, serverStoreFrom, DEFAULT_WORKSPACE_LIMIT, type BlobStore } from "./file-store";

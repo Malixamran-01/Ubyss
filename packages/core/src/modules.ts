@@ -98,7 +98,8 @@ export function egressFetch(manifest: ModuleManifest, config: Record<string, unk
   const hosts = allowedHosts(manifest, config);
   return (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
     const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
-    if (!hosts.has(url.host)) {
+    // "*.example.com" allows any host under example.com (not example.com itself).
+    if (!hosts.has(url.host) && ![...hosts].some((h) => h.startsWith("*.") && url.hostname.endsWith(h.slice(1)))) {
       throw new NodeCallError(
         "invalid_request",
         `Module ${manifest.id} tried to reach ${url.host}, which its manifest does not declare.`,

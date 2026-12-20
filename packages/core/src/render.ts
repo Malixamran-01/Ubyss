@@ -7,6 +7,7 @@
  *   {{steps.plan.output.reel.voiceover}}  one field of a step's JSON output
  *   {{steps.plan.output.items[0].title}}  into a list
  *   {{steps.picture.files}}               links to the files a step made, one per line
+ *   {{steps.picture.links}}               public links to them, for services outside (when the workspace allows)
  *   {{today}}, {{now}}                    the date (UTC) and the moment the step runs
  *   {{loop.index}}, {{loop.item}}, {{loop.item.field}}, {{loop.previous}}  in a repeated step
  *   {{vars.brand_tone}}                   an organisation or workspace variable
@@ -20,11 +21,11 @@
  */
 export interface RenderContext {
   input: Record<string, string>;
-  /** files: the step's files as absolute links, one per line. */
-  steps: Record<string, { output: string; files?: string }>;
+  /** files: the step's files as absolute links, one per line; links: public links to them, when made. */
+  steps: Record<string, { output: string; files?: string; links?: string }>;
   loop?: { index: number; item?: unknown; previous?: string };
   /** Organisation and workspace variables. Never secrets. */
-  vars?: Record<string, string>;
+  vars?: Record<string, unknown>;
   /** The moment the step runs, fixed for the whole step so its templates agree. Defaults to the clock. */
   now?: Date;
 }
@@ -217,7 +218,7 @@ function resolve(path: Path, ctx: RenderContext): Result {
       return more.length ? walk(ctx.input[key] ?? "", more) : (ctx.input[key] ?? "");
     case "vars":
       if (!key) return UNREADABLE;
-      return more.length ? walk(ctx.vars?.[key] ?? "", more) : (ctx.vars?.[key] ?? "");
+      return more.length ? walk(ctx.vars?.[key] ?? "", more) : ((ctx.vars?.[key] ?? "") as Value);
     case "steps": {
       if (!key) return UNREADABLE;
       const step = ctx.steps[key];
@@ -225,8 +226,8 @@ function resolve(path: Path, ctx: RenderContext): Result {
       if (!part) return step?.output ?? "";
       if (!("name" in part)) return UNREADABLE;
       const which = part.name.toLowerCase();
-      if (which === "files") {
-        const files = step?.files ?? "";
+      if (which === "files" || which === "links") {
+        const files = (which === "files" ? step?.files : step?.links) ?? "";
         return deeper.length ? walk(files.split(/\r?\n/).filter(Boolean), deeper) : files;
       }
       if (which !== "output") return UNREADABLE;
@@ -499,8 +500,8 @@ export function templateProblems(template: string): { ref: string; problem: stri
         continue;
       }
       if ((h === "today" || h === "now") && segments.length) out.push({ ref, problem: `${h} has no fields. Format it with a filter, such as ${h} | date:"d MMM"` });
-      if (h === "steps" && segments[1] && "name" in segments[1] && !["output", "files"].includes(segments[1].name.toLowerCase()))
-        out.push({ ref, problem: `A step gives output or files, not "${segments[1].name}"` });
+      if (h === "steps" && segments[1] && "name" in segments[1] && !["output", "files", "links"].includes(segments[1].name.toLowerCase()))
+        out.push({ ref, problem: `A step gives output, files or links, not "${segments[1].name}"` });
     }
     for (const f of parsed.filters) {
       if (!FILTERS[f.name]) out.push({ ref, problem: `There is no filter "${f.name}". Filters: ${Object.keys(FILTERS).join(", ")}` });

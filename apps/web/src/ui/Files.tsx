@@ -1,4 +1,5 @@
 import type { FileDto } from "@ubyss/contract";
+import { createContext, useContext, type ReactNode } from "react";
 import { cx } from "./index";
 import { DownloadIcon, OpenIcon } from "./icons";
 
@@ -10,11 +11,15 @@ function facts(f: FileDto): string {
   return [f.width && f.height ? `${f.width}×${f.height}` : null, f.seconds ? `${Math.round(f.seconds)} s` : null, size(f.bytes)].filter(Boolean).join(" · ");
 }
 
+/** Extra buttons on each file, given by the screen that shows them (the task panel adds a public link). */
+export const FileActions = createContext<((f: FileDto) => ReactNode) | null>(null);
+
 /**
  * Files a step made, shown as what they are: a picture, a player for video and
  * sound, and a plain row for anything else. Each opens full size or downloads.
  */
 export function Files({ files, className, compact }: { files: FileDto[] | undefined; className?: string; compact?: boolean }) {
+  const actions = useContext(FileActions);
   if (!files?.length) return null;
   return (
     <ul className={cx("m-0 grid list-none gap-3 p-0", files.length > 1 && !compact ? "sm:grid-cols-2" : "", className)}>
@@ -41,6 +46,7 @@ export function Files({ files, className, compact }: { files: FileDto[] | undefi
               {f.name}
             </span>
             <span className="shrink-0 font-mono text-xs tabular-nums text-muted">{facts(f)}</span>
+            {actions?.(f)}
             <a
               href={f.url}
               target="_blank"

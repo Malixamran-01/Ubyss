@@ -8,8 +8,8 @@ import { Button, cx, ErrorNote, Logo, Tile } from "../../../../ui";
 import { KIND_LOOK } from "./graph";
 
 const GROUPS: { name: string; kinds: StepKind[] }[] = [
-  { name: "Work", kinds: ["role", "tool", "lookup", "agent", "automation", "workspace", "text"] },
-  { name: "Logic", kinds: ["branch", "classify", "merge", "stop"] },
+  { name: "Work", kinds: ["role", "tool", "lookup", "agent", "automation", "workspace", "image", "media", "text"] },
+  { name: "Logic", kinds: ["branch", "classify", "merge", "code", "stop"] },
   { name: "People", kinds: ["approval"] },
 ];
 
@@ -305,7 +305,7 @@ export function AddMenu({
                       </span>
                       <span className="flex min-w-0 flex-col">
                         <span className="text-[13px] font-medium">{KIND_LOOK[k].label}</span>
-                        <span className="line-clamp-2 text-xs leading-snug text-muted">{KIND_LOOK[k].help}</span>
+                        <span className="truncate text-xs leading-snug text-muted">{KIND_LOOK[k].brief}</span>
                       </span>
                     </button>
                   ))}

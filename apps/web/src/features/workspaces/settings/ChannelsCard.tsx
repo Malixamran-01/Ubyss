@@ -26,7 +26,7 @@ import {
   Select,
   useContextMenu,
   type MenuItem,
-  ErrorLine,
+  ErrorLine, Info,
 } from "../../../ui";
 import {
   ChatIcon,
@@ -633,12 +633,11 @@ export function ChannelsCard({ ws }: { ws: WorkspaceDetailDto }) {
     <Card as="section" className="flex flex-col gap-4 p-5 col-span-full">
       <div className="flex flex-wrap items-start gap-3">
         <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <h2 className="m-0 text-[15px] font-medium">Channels</h2>
-          <p className="m-0 text-[13px] text-muted">
-            Send results and approvals to a Slack channel, a Telegram chat or an
+          <h2 className="flex items-center gap-1.5 m-0 text-[15px] font-medium">Channels
+          <Info label="About channels">Send results and approvals to a Slack channel, a Telegram chat or an
             email list, and start tasks from there. What people do in the chat
-            counts as them, once they link their account.
-          </p>
+            counts as them, once they link their account.</Info>
+          </h2>
         </div>
         {canEdit && !editing && chats.length ? (
           <Button onClick={() => setEditing("new")}>Add a channel</Button>

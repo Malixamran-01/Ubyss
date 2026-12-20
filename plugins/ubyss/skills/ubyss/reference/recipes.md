@@ -95,6 +95,40 @@ POST /v1/workspaces/$WS/tasks
 
 Send `Idempotency-Key: <uuid>` to make a retry safe. The answer has the task `id`.
 
+A task type with a file field (`{ "key": "photo", "label": "Photo", "type": "file" }`) takes an uploaded file.
+Send the bytes, with the file's type, then put the link in the brief:
+
+```
+POST /v1/workspaces/$WS/files?name=shelf.png
+Content-Type: image/png
+<the file's bytes>
+```
+
+returns `{ "id", "url": "/v1/files/<id>", "name", "mimeType", "bytes", "kind" }`. Then start the task with
+`"brief": { "request": "Check the shelf", "photo": "/v1/files/<id>" }`. A role step reads it with
+`"attach": ["{{input.photo}}"]`.
+
+A captioned square post from that photo, with no model:
+
+```json
+{ "kind": "image", "key": "post", "from": "{{input.photo}}", "name": "post",
+  "ops": [
+    { "op": "resize", "width": 1080, "height": 1080, "fit": "cover", "position": "attention" },
+    { "op": "text", "text": "{{input.request}}", "gravity": "south", "size": 56, "bold": true, "background": "#000000a0" },
+    { "op": "format", "type": "webp", "quality": 85 } ] }
+```
+
+The task's files then hold `post.webp`; `{{steps.post.files}}` is its link for later steps.
+
+A video from those images over a voice-over uploaded in a brief File field `voice`, then a caption:
+
+```json
+{ "kind": "media", "key": "reel", "from": "{{steps.post.files}}\n{{input.voice}}",
+  "action": { "do": "slideshow", "width": 1080, "height": 1920 } },
+{ "kind": "media", "key": "captioned", "needs": ["reel"], "from": "{{steps.reel.files}}",
+  "action": { "do": "caption", "text": "{{input.request}}", "position": "bottom", "background": "#000000a0" } }
+```
+
 - `GET /v1/tasks/:id`: status (`queued`, `running`, `waiting`, `succeeded`, `failed`, `cancelled`), steps,
   output, files, cost so far.
 - `GET /v1/tasks/:id/trace`: every step attempt, node, tokens, cost, rule decisions, approvals and who decided.
@@ -112,6 +146,38 @@ Send `Idempotency-Key: <uuid>` to make a retry safe. The answer has the task `id
 - `GET /v1/files/:id`: a file a step made (images, audio, video).
 
 Poll every few seconds while running; a task waiting on a person will not move until someone answers.
+
+## Share a task file
+
+Only when the person asked to share it. Allow links once per workspace (needs `workspace:edit`), then make one:
+
+```json
+PUT /v1/workspaces/$WS/public-links
+{ "enabled": true }
+
+POST /v1/files/<file id from the task's steps[].files>/links
+{ "expiresIn": "7d" }
+```
+
+returns `{ "id", "url", "expiresAt", "opens", ... }`; give the person `url`. `GET /v1/workspaces/$WS/links` lists
+the links still open, `DELETE /v1/links/<id>` revokes one, and `{ "enabled": false }` revokes them all.
+
+In a workflow, a step that posts a picture somewhere outside reads `{{steps.post.links}}` instead of `.files`.
+
+## Keep workspace files in a cloud drive
+
+Only when the person asked. They add the storage connection in Ubyss themselves (sign-ins and passwords are
+theirs); then:
+
+```json
+GET /v1/workspaces/$WS/storage
+PUT /v1/workspaces/$WS/storage
+{ "connectionId": "<the storage connection's id>" }
+```
+
+`{ "connectionId": null }` sends new files back to the server. `GET` shows `usedBytes`, `limitBytes`, `place`
+and the account's `space`. An organisation admin sets the limit with `PUT /v1/workspaces/$WS/storage/limit`
+`{ "limitBytes": 10737418240 }` (null for the server's default).
 
 ## Find earlier work
 

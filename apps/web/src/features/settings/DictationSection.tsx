@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { confirmAction } from "../../ui/confirm";
 import type { LocalSpeechDto } from "@ubyss/contract";
 import { api } from "../../lib/api";
-import { Button, Card, ErrorNote, Loader, Meter, PlainErrorText } from "../../ui";
+import { Button, Card, ErrorNote, Loader, Meter, PlainErrorText, Info } from "../../ui";
 import { CheckIcon } from "../../ui/icons";
 
 const mb = (n: number) => `${Math.round(n / 2 ** 20)} MB`;
@@ -28,15 +28,13 @@ export function DictationSection() {
   return (
     <div className="flex max-w-[760px] flex-col gap-4">
       <Card as="section" className="flex flex-col gap-3 p-5" aria-labelledby="speech-title">
-        <h2 id="speech-title" className="m-0 text-base font-semibold">
+        <h2 id="speech-title" className="flex items-center gap-1.5 m-0 text-base font-semibold">
           On-device speech
-        </h2>
-        <p className="m-0 text-[13px] text-muted">
-          Dictation can turn speech into text in the browser, with nothing sent to a speech service. It needs{" "}
+          <Info label="About on-device speech">Dictation can turn speech into text in the browser, with nothing sent to a speech service. It needs{" "}
           {s?.model ?? "Whisper Small"} on this server
           {s ? <> (<span className="font-mono tabular-nums">{mb(s.sizeBytes)}</span>)</> : null}. Without it,
-          people choose a speech connection instead
-        </p>
+          people choose a speech connection instead</Info>
+        </h2>
         <ErrorNote error={status.error ?? install.error ?? remove.error} />
         {!s ? (
           <Loader />

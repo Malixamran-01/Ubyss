@@ -1053,4 +1053,95 @@ create table if not exists agent_connects (
 );
 `,
   },
+  {
+    id: "0037_variables",
+    sql: `
+-- Named values a workflow reads as {{vars.key}}: the organisation's, and a workspace's, which win over the
+-- organisation's of the same key. A secret's value lives sealed in secrets and is never given to a template,
+-- code or a prompt; value is then empty.
+create table if not exists variables (
+  id uuid primary key,
+  org_id uuid not null references orgs(id) on delete cascade,
+  workspace_id uuid references workspaces(id) on delete cascade,
+  key text not null,
+  value text not null default '',
+  secret_id uuid references secrets(id) on delete set null,
+  description text not null default '',
+  updated_by uuid references users(id) on delete set null,
+  updated_at timestamptz not null default now()
+);
+create unique index if not exists variables_org_key on variables (org_id, key) where workspace_id is null;
+create unique index if not exists variables_workspace_key on variables (workspace_id, key) where workspace_id is not null;
+`,
+  },
+  {
+    id: "0038_variable_types",
+    sql: `
+-- What a variable's text means when a workflow reads it: text, number, boolean, list (one item per line) or json.
+alter table variables add column if not exists type text not null default 'text';
+`,
+  },
+  {
+    id: "0039_unclaimed_uploads",
+    sql: `
+-- Uploads no task has claimed yet (MVP item 6): the hourly sweep finds those older than a day here.
+create index if not exists files_unclaimed on files (created_at) where run_id is null;
+`,
+  },
+  {
+    id: "0040_file_links",
+    sql: `
+-- Public links to task files (MVP item 9). Off until a workspace turns them on. The address carries the id and
+-- an HMAC of it; the token itself is never stored.
+alter table workspaces add column if not exists public_links boolean not null default false;
+create table if not exists file_links (
+  id uuid primary key,
+  org_id uuid not null references orgs(id) on delete cascade,
+  workspace_id uuid not null references workspaces(id) on delete cascade,
+  file_id uuid not null references files(id) on delete cascade,
+  -- The task that made it through {{steps.<key>.links}}; null when a person did.
+  run_id uuid references runs(id) on delete cascade,
+  created_by uuid references users(id) on delete set null,
+  expires_at timestamptz not null,
+  revoked_at timestamptz,
+  opens int not null default 0,
+  last_opened_at timestamptz,
+  created_at timestamptz not null default now()
+);
+create index if not exists file_links_workspace on file_links (workspace_id, created_at) where revoked_at is null;
+create index if not exists file_links_file on file_links (file_id);
+create unique index if not exists file_links_task on file_links (file_id, run_id) where run_id is not null and revoked_at is null;
+`,
+  },
+  {
+    id: "0041_file_storage",
+    sql: `
+-- Where each file's bytes live (MVP item 10): 'db' (the data column), 'disk' or 's3' (the server's own storage),
+-- or 'connection' (a workspace's cloud storage). A file stays where it was written when storage changes.
+alter table files add column if not exists store text not null default 'db';
+alter table files add column if not exists store_key text;
+alter table files add column if not exists connection_id uuid references connections(id);
+alter table files alter column data drop not null;
+create index if not exists files_workspace_bytes on files (workspace_id) include (bytes);
+create index if not exists files_connection on files (connection_id) where connection_id is not null;
+-- A workspace's storage: its own connection (null: the server's), and a size limit (null: the server's default).
+alter table workspaces add column if not exists storage_connection_id uuid references connections(id) on delete set null;
+alter table workspaces add column if not exists storage_limit_bytes bigint;
+-- Bytes kept outside the database outlive their row for a moment: a deleted row leaves a note here, and the
+-- hourly sweep removes the bytes, retrying until it can.
+create table if not exists file_tombstones (
+  id bigserial primary key,
+  store text not null,
+  store_key text not null,
+  connection_id uuid,
+  org_id uuid not null,
+  attempts int not null default 0,
+  created_at timestamptz not null default now()
+);
+-- One line: migrations split at a semicolon that ends a line.
+create or replace function files_tombstone() returns trigger language plpgsql as $$ begin if old.store <> 'db' and old.store_key is not null then insert into file_tombstones (store, store_key, connection_id, org_id) values (old.store, old.store_key, old.connection_id, old.org_id); end if; return old; end $$;
+drop trigger if exists files_tombstone on files;
+create trigger files_tombstone after delete on files for each row execute function files_tombstone();
+`,
+  },
 ];

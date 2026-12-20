@@ -10,17 +10,20 @@ Every step has a `key` (lowercase letters, digits, underscores, starting with a 
 
 | kind | Calls | Key fields | Output |
 |---|---|---|---|
-| `role` | a model role | `role`, `prompt`, `output` (`text`, `json`, `image`, `video`, `audio`), `maxTokens`, `media`, `schema` (JSON steps: the answer's shape); with the budget beta, `targetWords`, `keepModel`, `qualityJudge` | the model's answer, or a file |
-| `tool` | one tool of a tool role | `role`, `args` (each value a template) | the tool's result |
+| `role` | a model role | `role`, `prompt`, `output` (`text`, `json`, `image`, `video`, `audio`), `maxTokens`, `media`, `schema` (JSON steps: the answer's shape), `attach` (files the model reads); with the budget beta, `targetWords`, `keepModel`, `qualityJudge` | the model's answer, or a file |
+| `tool` | one tool of a tool role | `role`, `args` (each value a template), `files` (argument → file links) | the tool's result |
 | `lookup` | a knowledge role | `role`, `query`, `limit` | numbered passages with where each came from |
-| `agent` | an outside agent (A2A, Claude Code, Codex…) | `role`, `prompt`, `data`, `onQuestion` (`ask`/`fail`), `maxCostUsd` | the agent's answer |
-| `automation` | an outside workflow (n8n, a webhook) | `role`, `inputs`, `maxCostUsd` | its result |
+| `agent` | an outside agent (A2A, Claude Code, Codex…) | `role`, `prompt`, `data`, `onQuestion` (`ask`/`fail`), `maxCostUsd`, `attach` (files for the agent) | the agent's answer |
+| `automation` | an outside workflow (n8n, a webhook) | `role`, `inputs`, `files` (input → file links), `maxCostUsd` | its result |
 | `workspace` | a task type, here (`"self"`) or in another workspace | `workspace`, `taskType`, `inputs`, `until`, `repeat` | the sub-task's output |
 | `approval` | a person, or a model role (`decider`) | `title`, `show` (template), `revises` (keys re-run on "changes"), `urgent`, `decider` | — |
 | `branch` | nothing (If / Switch) | `value`, `cases[{key,label,when}]`, `mode` (`first`/`all`) | outputs: each case key, `else` |
 | `classify` | a model picks a category | `role`, `value`, `categories[{key,label,description}]`, `other` | outputs: each category, `other` |
-| `merge` | nothing | `mode` (`first`, `concat`, `json`), `separator` | the merged inputs |
+| `merge` | nothing | `mode` (`first`, `concat`, `json`, `key`, `position`), `separator`, `field` and `keep` (`left`, `inner`, `outer`) for `key` | the merged inputs; a JSON list for `key` and `position` |
+| `image` | nothing, no cost (sharp) | `from` (file links) or `canvas`, `each`, `ops` (resize, crop, rotate, flip, overlay, text, adjust, format), `name` | the images it made, as files |
+| `media` | nothing, no cost (ffmpeg) | `from` (file links), `action` (frame, trim, join, slideshow, caption, convert), `name`, `timeoutSec` | the files it made |
 | `text` | nothing, no cost | `template` | the rendered text |
+| `code` | JavaScript in a sandbox, no cost | `code`, `output` (`json`/`text`), `timeoutMs` (100–10,000, default 2,000), `memoryMb` (8–256), `seed` | what it returns |
 | `stop` | nothing | `outcome` (`succeed`/`fail`), `message` | ends the task |
 
 An approval with a `decider` is answered by a model instead of a person:
@@ -46,7 +49,10 @@ Prompts, args, queries, values and messages are templates:
 
 - `{{input.<field>}}`: a field of the brief.
 - `{{steps.<key>.output}}`: what an earlier step produced. `{{steps.<key>.files}}`: links to its files, one per
-  line; `{{steps.<key>.files[0]}}` is the first.
+  line; `{{steps.<key>.files[0]}}` is the first. `{{steps.<key>.links}}`: public links to the same files, for a
+  service outside that must fetch them (a social post, a chat message). Only when the workspace allows public links,
+  else the step fails saying so; each lasts 7 days and is made once per file and task. `{{steps.<key>.files}}` need
+  a sign-in, so never hand those to services outside.
 - In a repeated workspace step: `{{loop.index}}`, `{{loop.item}}`, `{{loop.item.<field>}}`, `{{loop.previous}}`.
 
 **Paths.** Read one field of a JSON output instead of adding a model step to pull it out:
@@ -69,6 +75,130 @@ Prompts, args, queries, values and messages are templates:
 A quoted value can start a template: `{{"2026-03-01" | date:"d MMMM"}}`. Braces never run code. A reference that
 cannot be read (an unknown scope or filter, a bad time zone) is refused when the task type is saved, with the
 reason. A step can only read steps that run before it.
+
+## Code steps
+
+A `code` step computes with JavaScript instead of asking a model: a weighted random pick, reshaping JSON, filtering
+a list, date maths. Its `code` is a function body, and `return` gives the output.
+
+```json
+{ "key": "choose", "kind": "code", "needs": ["plan"],
+  "code": "const recent = steps.history.output.products ?? [];\nconst left = input.products.split(\"\\n\").filter((p) => !recent.includes(p));\nreturn { format: pick({ reel: 40, carousel: 35, photo: 25 }), product: shuffle(left)[0] };" }
+```
+
+What it can read:
+- `input`: the brief, as text fields.
+- `steps.<key>.output`: parsed JSON when that step wrote JSON, else its text. `.text` is always the text, and
+  `.files` is a list of file links.
+- `loop`, `vars` (the variables, secrets left out), `now` and `today`.
+- Helpers: `pick({ a: 40, b: 35 })` (a weighted choice), `shuffle(list)` and `console.log`.
+- Data helpers, where a key is a field, a dotted path (`"stock.left"`) or a function:
+  `sortBy(list, key, "desc")`, `uniqueBy(list, key)`, `groupBy`, `countBy`, `sum(list, key)`, `average`,
+  `chunk(list, size)`, `mergeByKey(left, right, key, "left"|"inner"|"outer")`, `zip(a, b)`,
+  `compare(before, after, key)` (gives `{ added, removed, changed, same }`) and `by(key)`. Filter and limit with
+  `list.filter(…)` and `list.slice(0, n)`.
+
+To join lists without code, use a `merge` step with `mode: "key"` and `field: "sku"` (records with the same
+field become one, in connector order; later inputs win) or `mode: "position"` (item by item). Each input must
+give a JSON list, or an object holding exactly one list. Anything else fails the step, and an On failure
+connector can catch it.
+
+## Files a model reads
+
+A role step's `attach` lists templates that give file links: `{{steps.<step>.files}}` (what an earlier step made)
+or `{{input.<field>}}` for a brief field of `"type": "file"`. Up to 20 entries; saving refuses an entry that gives
+no files.
+
+- Images (PNG, JPEG, WebP, GIF) and PDFs go to the model as files. Text, CSV, JSON and Markdown files are put in the
+  prompt, so any model reads them. Sound, video and other files are refused when the step runs, before any spend.
+- The role's model must read what is attached: Claude, GPT and Gemini read images and PDFs; Ollama and LM Studio
+  read images only. A model that can't stops the step with a message saying so, before any money is held.
+- Each attached file counts as about 1,600 input tokens in the estimate, and a budget plan only moves the step to
+  a model the catalog says reads images.
+- Image, video and sound steps work from the attached images instead of the images arriving from earlier steps.
+- At most 30 MB attached per step.
+
+**Tools, agents and outside workflows** take files too:
+
+- A tool step's `files` maps an argument to file links: `"files": { "image": "{{input.photo}}" }`. Ubyss fills the
+  argument in the form the tool's input schema asks for: a base64 string, a data URL (`format: "uri"`), an object
+  (its `filename`/`name`, `content`/`data` and `mime_type`/`mimeType` fields), or a list of them for an array.
+  A model never types the base64. The step's record keeps only `[file name, type, bytes]`.
+- An agent step's `attach` sends the files with the task. A2A agents get file parts (raw bytes with a filename);
+  CLI agents (Claude Code, Codex) find them in `.ubyss-inputs/<run>/` in their folder, listed at the end of the
+  task. An agent that doesn't take files stops the step before anything is spent.
+- An automation step's `files` sends each input as `{ name, mimeType, data, bytes }` (base64), or a list. In
+  n8n, a Convert to File node turns it back into a binary file.
+
+A brief's file field holds one file link. Upload the file first (`POST /v1/workspaces/:id/files`), then put its
+`url` in the brief. The task keeps the file, and it is deleted with the task. An upload no task claims within a day is deleted.
+
+## Image steps
+
+`"kind": "image"` edits images with no model and no cost. It starts from `from` (a template giving file links:
+`{{steps.photo.files}}`, `{{input.photo}}`) or a blank `canvas` (`{ "width", "height", "background" }`) for a card.
+With `"each": true` every image is done the same way (up to 50); else only the first. `ops` run in order:
+
+| op | Fields |
+|---|---|
+| `resize` | `width`, `height` (one or both), `fit` (`cover` fills and crops, `contain` adds bars, `inside`, `outside`, `fill`), `position` (a gravity, or `attention` for the busiest part), `background`, `noEnlarge` |
+| `crop` | `left`, `top`, `width`, `height` in pixels; a crop past the edge fails the step |
+| `rotate` | `angle`, `background` for the corners |
+| `flip` | `direction`: `horizontal` or `vertical` |
+| `overlay` | `file` (a template giving a link), `gravity`, `scale` (share of the width), `margin`, `opacity` |
+| `text` | `text` (a template), `gravity`, `font` (`sans`, `serif`, `mono`), `bold`, `size` px, `colour`, `background` (a box), `padding`, `width` (wrap, share of the image), `align` |
+| `adjust` | `blur`, `sharpen`, `greyscale` |
+| `format` | `type` (`png`, `jpeg`, `webp`, `avif`), `quality`; without it, PNG |
+
+Gravities: `centre`, `north`, `northeast`, `east`, `southeast`, `south`, `southwest`, `west`, `northwest`.
+Colours: `#rgb`, `#rrggbb`, `#rrggbbaa` or `transparent`. `name` is the file name without the extension (a
+template); several images are numbered. Inputs may be PNG, JPEG, WebP, GIF, AVIF or TIFF (not SVG), up to 50
+million pixels; nothing larger than 8,000 pixels a side is made. A step that can't do an edit fails with the
+reason and is not retried. Later steps read the images as `{{steps.<key>.files}}`: attach them to a model,
+post them, or edit them again.
+
+## Media steps
+
+`"kind": "media"` works on video and sound with ffmpeg, with no model and no cost. `from` is a template giving
+file links (several lines for a join or a slideshow). Each step does one `action`; chain steps for more:
+
+| `do` | Fields | Makes |
+|---|---|---|
+| `frame` | `at` (seconds; the middle when left out), `count` (1–20, spread evenly), `width`, `type` (`jpeg`, `png`, `webp`) | images |
+| `trim` | `start`, `end` (seconds; the end when left out), `format` | one file |
+| `join` | `format`; every file in order, videos at the first one's size | one file |
+| `slideshow` | `seconds` each (else a sound's length shared out), `width`, `height`, `format` (`mp4`, `webm`, `gif`); images plus at most one sound | a video |
+| `caption` | `text` (a template), `position` (`top`, `middle`, `bottom`), `size`, `colour`, `background` (a box), `from`, `until`, `format` | a video |
+| `convert` | `format`, `width`, `fps`, `mute`; a video's sound as `mp3`, `m4a`, `wav` or `ogg` | one file |
+
+Formats: `mp4` (H.264 and AAC), `webm` (VP9 and Opus), `gif`, `mp3`, `m4a`, `wav`, `ogg`. Without `format`, a
+file keeps its own kind. `timeoutSec` (default 600, at most 1800) stops a long job. Inputs come to at most
+200 MB and each file made to 50 MB. Inputs must be real video, sound or image files: playlists and lists that
+name other files are refused. While it runs, the task shows how far it has got. A failed action says why (a trim
+past the end gives the file's length) and is not retried. Needs ffmpeg on the server: the Docker image has it;
+elsewhere install it or set `UBYSS_FFMPEG`.
+
+## Variables
+
+`{{vars.name}}` in a template and `vars.name` in code read a variable: the organisation's (Settings, Variables;
+`PUT /v1/variables/:key`), or the workspace's own of the same name, which wins (`PUT
+/v1/workspaces/:id/variables/:key`, body `{ "value": "…", "type": "text", "description": "…" }`).
+`type` says how workflows read the text: `text` (as is), `number`, `boolean` (true/false, yes/no), `list` (one item
+a line: `{{vars.products | join:", "}}`, `{{vars.products[0]}}`, `vars.products.length` in code) or `json`
+(`{{vars.brand.tone}}`). A value that does not fit its type is refused when saved. Saving a task type refuses a
+name that is not a variable there, so add variables first. A variable saved with `"secret": true` is sealed, never
+returned, and never readable by templates or code; saving refuses a workflow that names one.
+
+Rules:
+- `Math.random` is seeded from the task, the step and the attempt, so the same seed replays the same choices. The
+  seed and the logs are kept on the step and shown in the task. Pin `seed` to test a choice.
+- `new Date()` and `Date.now()` give the moment the step started.
+- There is no network, file system, Node or timer: nothing outside is reachable. To call a service, use a tool step.
+- It stops at `timeoutMs` and `memoryMb`. An error fails the step with its line ("Near line 3: TypeError…"); add
+  an On failure connector to handle it. It is not retried unless it has `retry`, because the same code fails the
+  same way.
+- Saving refuses code that does not parse, or that reads `steps.x` where x does not run before it.
+- It costs nothing. Use it, not a model step, for any choice that must be random by weight or exact.
 
 ## Answer shapes
 

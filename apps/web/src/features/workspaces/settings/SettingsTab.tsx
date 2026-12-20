@@ -2,13 +2,16 @@ import { useWorkspaceCan } from "../../../lib/auth";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../../lib/api";
 import { clock } from "../../../lib/format";
-import { Button, Card, ErrorNote } from "../../../ui";
+import { Button, Card, ErrorNote, Info } from "../../../ui";
 import { AvatarPicker, defaultAvatar } from "../../../ui/WorkspaceAvatar";
 import { BudgetCard } from "../team/TeamTab";
 import { useWorkspace } from "../WorkspaceLayout";
 import { PoliciesCard } from "./PoliciesCard";
 import { TriggersCard } from "./TriggersCard";
 import { ChannelsCard } from "./ChannelsCard";
+import { VariablesPanel } from "../../settings/VariablesPanel";
+import { PublicLinksCard } from "../files/PublicLinks";
+import { StorageCard } from "./StorageCard";
 
 export function SettingsTab() {
   const { workspaceId, ws } = useWorkspace();
@@ -59,20 +62,28 @@ export function SettingsTab() {
             aria-describedby="planner-help" checked={ws.data.plannerEnabled} disabled={!canEdit || planner.isPending}
             onChange={e => planner.mutate(e.target.checked)} />
         </div>
-        <p id="planner-help" className="m-0 text-[13px] leading-5 text-ink-2">
-          Set a task budget and compare models for each step. Team members who can run tasks can also rate outputs.
-        </p>
-        <p className="m-0 text-xs leading-5 text-muted">
-          Still in testing. Check estimates before starting. Workspace limits always apply.
+        <p id="planner-help" className="m-0 flex items-center gap-1.5 text-[13px] leading-5 text-ink-2">
+          A budget and model choice per step
+          <Info label="About the cost-aware planner">
+            Team members who can run tasks can also rate outputs. Still in testing: check estimates before starting. Workspace limits always
+            apply.
+          </Info>
         </p>
         <ErrorNote error={planner.error} />
       </Card>
+      {canEdit && <Card as="section" className="flex flex-col gap-3 p-5">
+        <h2 className="m-0 text-[15px] font-medium">Variables</h2>
+        <VariablesPanel workspaceId={workspaceId} canEdit={canEdit} />
+      </Card>}
       <TriggersCard ws={ws.data} />
       <ChannelsCard ws={ws.data} />
       <PoliciesCard ws={ws.data} />
+      <StorageCard ws={ws.data} />
+      <PublicLinksCard ws={ws.data} />
       <Card as="section" className="flex flex-col gap-3 p-[18px]">
-        <h2 className="m-0 text-[15px] font-semibold">Export</h2>
-        <p className="m-0 text-[13px] text-muted">Download this workspace as a portable package: roles, task types and workflows, with no keys or secrets.</p>
+        <h2 className="flex items-center gap-1.5 m-0 text-[15px] font-semibold">Export
+        <Info label="About export">Download this workspace as a portable package: roles, task types and workflows, with no keys or secrets.</Info>
+        </h2>
         <ErrorNote error={exportPkg.error} />
         <Button className="self-start" onClick={() => exportPkg.mutate()} disabled={exportPkg.isPending}>
           Download package

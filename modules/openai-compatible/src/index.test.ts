@@ -53,6 +53,26 @@ describe("OpenAI-compatible protocol dock", () => {
     expect(call.body).toMatchObject({ model: "llama-test", stream: true, messages: [{ role: "system", content: "Be brief." }, { role: "user", content: "hi" }] });
   });
 
+  it("sends attached images and PDFs as content parts", async () => {
+    const { fetchImpl, requests } = fakeServer();
+    const instance = openaiCompatible.create({ config: { ...config, baseUrl: "https://api.example.com/v1" }, secrets: { apiKey: "k" }, fetch: fetchImpl, log: { info() {}, warn() {} } });
+    expect(instance.ports.model!.reads).toEqual({ image: true, pdf: true });
+    const attachments = [
+      { mimeType: "image/png", name: "a.png", data: Uint8Array.from([1, 2, 3]) },
+      { mimeType: "application/pdf", name: "b.pdf", data: Uint8Array.from([4]) },
+    ];
+    await instance.ports.model!.generate({ model: "llama-test", messages: [{ role: "user", content: "look", attachments }], maxTokens: 10 }, testCallContext());
+    const call = requests.find((r) => r.url.endsWith("/chat/completions"))!;
+    expect((call.body as { messages: unknown[] }).messages[0]).toEqual({
+      role: "user",
+      content: [
+        { type: "image_url", image_url: { url: "data:image/png;base64,AQID" } },
+        { type: "file", file: { filename: "b.pdf", file_data: "data:application/pdf;base64,BA==" } },
+        { type: "text", text: "look" },
+      ],
+    });
+  });
+
   it("labels usage as estimated when the server sends none", async () => {
     const { fetchImpl } = fakeServer({ usage: false });
     const instance = openaiCompatible.create({ config, secrets: {}, fetch: fetchImpl, log: { info() {}, warn() {} } });

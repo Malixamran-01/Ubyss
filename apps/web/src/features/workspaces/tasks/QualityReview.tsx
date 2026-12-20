@@ -1,7 +1,7 @@
 import { useWorkspace } from "../WorkspaceLayout";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../../lib/api";
-import { Button, ErrorNote, Fold, Input } from "../../../ui";
+import { Button, ErrorNote, Fold, Input, Info } from "../../../ui";
 import type { StepDto } from "@ubyss/contract";
 import { money } from "../../../lib/format";
 
@@ -48,7 +48,10 @@ export function QualityReview({ runId, step, canRun }: { runId: string; step: St
         e.preventDefault();
         save.mutate(new FormData(e.currentTarget));
       }}>
-        <p className="m-0 text-xs leading-5 text-muted">Rate from 0 to 100 to guide future model choices. Skip optional scores you can’t judge.</p>
+        <p className="m-0 flex items-center gap-1.5 text-xs text-muted">
+          Scores from 0 to 100
+          <Info label="About scores">They guide future model choices. Skip optional scores you can’t judge.</Info>
+        </p>
         <fieldset disabled={save.isPending} className="min-w-0 space-y-2">
           {(["requirements", "grounding", "creativity"] as const).map(axis => (
             <label key={axis} className="flex items-center justify-between gap-2">

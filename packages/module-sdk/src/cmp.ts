@@ -9,6 +9,7 @@ import {
   type AgentEvent,
   type AgentRunHandle,
   type CallContext,
+  type GenerateRequest,
   type KnowledgeSearchRequest,
   type ErrorCode,
   type NodeCall,
@@ -33,6 +34,16 @@ import type { ModuleManifest } from "./manifest";
  * Over stdio the module may call host.fetch (egress through the host's
  * allow-list) and send host.log notifications.
  */
+/** A generate request as JSON: attached files carry base64, since bytes do not survive JSON (MVP item 6). */
+function wireRequest(req: GenerateRequest): unknown {
+  if (!req.messages.some((m) => m.attachments?.length)) return req;
+  return { ...req, messages: req.messages.map((m) => (m.attachments?.length ? { ...m, attachments: m.attachments.map((a) => ({ ...a, data: Buffer.from(a.data).toString("base64") })) } : m)) };
+}
+
+function fromWire(req: GenerateRequest): GenerateRequest {
+  if (!req.messages?.some((m) => m.attachments?.length)) return req;
+  return { ...req, messages: req.messages.map((m) => (m.attachments?.length ? { ...m, attachments: m.attachments.map((a) => ({ ...a, data: typeof a.data === "string" ? new Uint8Array(Buffer.from(a.data, "base64")) : a.data })) } : m)) };
+}
 export const CMP_VERSION = "1.0";
 
 export interface CmpRequest {
@@ -62,6 +73,8 @@ type CmpMessage = CmpRequest | CmpNotification | CmpResponse;
 /** What a module says about itself in reply to initialize: its manifest, without anything secret. */
 export interface CmpModuleInfo {
   cmp: string;
+  /** The files its ports take (MVP item 6): an agent's files with a run, and what its models read. Left out: none. */
+  files?: { agent?: boolean; model?: { image?: boolean; pdf?: boolean } };
   manifest: Pick<ModuleManifest, "id" | "version" | "name" | "description" | "ports" | "docks" | "permissions" | "outsideVersions" | "sensitiveActions">;
 }
 
@@ -197,13 +210,17 @@ export function createDispatcher(mod: UbyssModule, opts: DispatcherOptions = {})
           sensitiveActions: m.sensitiveActions,
         },
       };
+      const ports = inst().ports;
+      const agentFiles = typeof ports.agent?.takesFiles === "function" ? await ports.agent.takesFiles().catch(() => false) : !!ports.agent?.takesFiles;
+      const reads = typeof ports.model?.reads === "function" ? await ports.model.reads().catch(() => undefined) : ports.model?.reads;
+      if (agentFiles || reads?.image || reads?.pdf) info.files = { ...(agentFiles ? { agent: true } : {}), ...(reads?.image || reads?.pdf ? { model: { ...(reads.image ? { image: true } : {}), ...(reads.pdf ? { pdf: true } : {}) } } : {}) };
       return info;
     },
     health: (_p, signal) => inst().health(signal),
     outsideVersion: async (_p, signal) => (await inst().outsideVersion?.(signal)) ?? null,
     discover: async (_p, signal) => (await inst().discover?.(signal)) ?? {},
     "model.listModels": () => port("model").listModels(),
-    "model.generate": (p, signal) => port("model").generate(p.req, ctx(p.call, signal)),
+    "model.generate": (p, signal) => port("model").generate(fromWire(p.req), ctx(p.call, signal)),
     "knowledge.listSources": () => port("knowledge").listSources(),
     "knowledge.search": (p, signal) => port("knowledge").search(p.req as KnowledgeSearchRequest, ctx(p.call, signal)),
     "tool.listTools": () => port("tool").listTools(),
@@ -856,7 +873,8 @@ export function cmpInstance(
   Object.assign(ports, {
       model: {
         listModels: () => call("model", "model.listModels", {}) as never,
-        generate: (req, ctx) => call("model", "model.generate", { req, call: ctx.call }, ctx.signal) as never,
+        generate: (req, ctx) => call("model", "model.generate", { req: wireRequest(req), call: ctx.call }, ctx.signal) as never,
+        reads: async () => (await info()).files?.model ?? {},
       },
       knowledge: {
         listSources: () => call("knowledge", "knowledge.listSources", {}) as never,
@@ -867,6 +885,7 @@ export function cmpInstance(
         call: (name, args, ctx) => call("tool", "tool.call", { name, args, call: ctx.call }, ctx.signal) as never,
       },
       agent: {
+        takesFiles: async () => !!(await info()).files?.agent,
         listSkills: () => call("agent", "agent.listSkills", {}) as never,
         startRun: (input, ctx) => call("agent", "agent.startRun", { input, call: ctx.call }, ctx.signal) as never,
         async *streamEvents(handle, ctx) {

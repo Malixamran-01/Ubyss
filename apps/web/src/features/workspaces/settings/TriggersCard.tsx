@@ -31,7 +31,7 @@ import {
   Select,
   useContextMenu,
   type MenuItem,
-  ErrorLine,
+  ErrorLine, Info,
 } from "../../../ui";
 import {
   BoltIcon,
@@ -630,8 +630,11 @@ function TriggerForm({
       </fieldset>
 
       {kind !== "schedule" ? (
-        <p className="m-0 text-xs text-muted">
-          Loop guards always on: Ubyss’s own actions never start tasks; a task that calls this trigger’s address{kind === "event" ? " or sets off another trigger" : ""} cannot start it again, and a chain of triggers stops at 3; a workspace holds new starts after 30 in 10 minutes, or when an hour’s spend passes a quarter of its monthly budget. Held events wait in the log.
+        <p className="m-0 flex items-center gap-1.5 text-xs text-muted">
+          Loop guards are on
+          <Info label="About loop guards">
+          Ubyss’s own actions never start tasks; a task that calls this trigger’s address{kind === "event" ? " or sets off another trigger" : ""} cannot start it again, and a chain of triggers stops at 3; a workspace holds new starts after 30 in 10 minutes, or when an hour’s spend passes a quarter of its monthly budget. Held events wait in the log.
+          </Info>
         </p>
       ) : null}
       <ErrorNote error={save.error} />
@@ -999,11 +1002,10 @@ export function TriggersCard({ ws }: { ws: WorkspaceDetailDto }) {
     <Card as="section" className="flex flex-col gap-4 p-5 col-span-full">
       <div className="flex flex-wrap items-start gap-3">
         <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <h2 className="m-0 text-[15px] font-medium">Triggers</h2>
-          <p className="m-0 text-[13px] text-muted">
-            Start a task when something happens in another app, on a schedule, or when another system calls an address. Each task runs as the person who
-            made the trigger, inside this workspace’s budgets and rules. A workflow’s own triggers also show on its Brief step in the editor.
-          </p>
+          <h2 className="flex items-center gap-1.5 m-0 text-[15px] font-medium">Triggers
+            <Info label="About triggers">Start a task when something happens in another app, on a schedule, or when another system calls an address. Each task runs as the person who
+            made the trigger, inside this workspace’s budgets and rules. A workflow’s own triggers also show on its Brief step in the editor.</Info>
+          </h2>
         </div>
         {canEdit && !adding && !editing && ws.taskTypes.length ? <Button onClick={() => (setAdding(true), setHookUrl(null))}>Add a trigger</Button> : null}
       </div>
@@ -1055,7 +1057,15 @@ export function WorkflowTriggers({ ws, taskTypeId, unsavedFields }: { ws: Worksp
   return (
     <section className="flex flex-col gap-2 border-t border-line pt-4" aria-label="Started by">
       <div className="flex items-center gap-2">
-        <h3 className="m-0 flex-1 text-[13px] font-medium">Started by</h3>
+        <h3 className="m-0 flex flex-1 items-center gap-1.5 text-[13px] font-medium">
+          Started by
+          {taskTypeId ? (
+            <Info label="About what starts this workflow">
+              People pressing Run, and anything below. Each fills the brief fields above. Triggers added here are listed with the others in the
+              workspace’s Settings.
+            </Info>
+          ) : null}
+        </h3>
         {taskTypeId && canEdit && !adding && !editing ? (
           <Button size="sm" onClick={() => (setAdding(true), setHookUrl(null))}>
             Add a trigger
@@ -1066,10 +1076,6 @@ export function WorkflowTriggers({ ws, taskTypeId, unsavedFields }: { ws: Worksp
         <p className="m-0 text-xs text-muted">Save the workflow first, then add what starts it here.</p>
       ) : (
         <>
-          <p className="m-0 text-xs text-muted">
-            People pressing Run, and anything below. Each fills the brief fields above. Triggers added here are listed with the others in the workspace’s
-            Settings.
-          </p>
           {hookUrl ? <HookNote url={hookUrl} /> : null}
           <ErrorNote error={triggers.error ?? channels.error} />
           {mine.length ? <TriggerList ws={ws} list={mine} showWorkflow={false} onEdit={(t) => (setAdding(false), setEditing(t))} /> : null}

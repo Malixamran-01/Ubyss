@@ -60,6 +60,9 @@ type ModelStep = Extract<Step, { kind: "role" | "classify" }>;
 const isModelStep = (s: Step): s is ModelStep => s.kind === "role" || s.kind === "classify";
 const isMedia = (s: ModelStep) => s.kind === "role" && (s.output === "image" || s.output === "video" || s.output === "audio");
 const id = (connectionId: string, model: string) => `${connectionId}:${model}`;
+/** What one attached file is counted as, in input tokens, before the task has it. */
+export const ATTACH_TOKENS = 1_600;
+
 const thinks = (info: ModelInfo | undefined, effort: Effort | null) => !!info?.supports?.reasoning || effort !== null;
 
 function price(info: ModelInfo | undefined, inTok: number, outTok: number): number | null {
@@ -153,7 +156,10 @@ export function plan(input: PlanInput): PlanDto {
     // Without history: the prompt as written, the brief, and what earlier steps it quotes are expected to say.
     const text = step.kind === "classify" ? step.value + " ".repeat(200 * step.categories.length) : step.prompt;
     const quoted = [...text.matchAll(/steps\.([\w-]+)\.output/g)].reduce((sum, m) => sum + (outputs.get(m[1]!) ?? 0), 0);
-    const promptTokens = Math.ceil((text.length + role.instructions.length + input.briefChars) / 4) + quoted;
+    // Each attached file counts as an image of about 1,600 tokens (a 1,092 px square on Claude; OpenAI's tiles
+    // land close): the files do not exist yet when a task is planned.
+    const attached = step.kind === "role" ? (step.attach?.length ?? 0) * ATTACH_TOKENS : 0;
+    const promptTokens = Math.ceil((text.length + role.instructions.length + input.briefChars) / 4) + quoted + attached;
     const targetTokens = step.kind === "role" && step.targetWords ? Math.ceil(step.targetWords * TOKENS_PER_WORD) : null;
     const guessOut = step.kind === "classify" ? Math.min(16, maxTokens) : (targetTokens ?? Math.round(maxTokens * 0.35));
     const basis = h?.outputTokens ? "history" : "prompt";
@@ -186,6 +192,8 @@ export function plan(input: PlanInput): PlanDto {
         if (m.info.maxOutputTokens && m.info.maxOutputTokens < baseOutput) continue;
         if (m.info.contextTokens && m.info.contextTokens < inputTokens + baseOutput) continue;
         if (step.kind === "role" && step.output === "json" && m.info.supports?.json === false) continue;
+        // A step that attaches files only moves to a model that is known to read images.
+        if (step.kind === "role" && step.attach?.length && m.info.supports?.vision !== true) continue;
         const seen = h?.outcomes.get(id(m.connectionId, m.info.id));
         if (seen && seen.tries >= 3 && seen.ok / seen.tries < 0.5) continue;
         const c = choice(base, m, m.connectionId, m.info.id, thinks(m.info, null) ? ownEffort : null);

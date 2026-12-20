@@ -96,6 +96,7 @@ export function toStepDto(row: StepRow): StepDto {
     nodeLabel: row.node_label,
     output: row.output,
     ...(row.kind === "role" && row.input?.review ? { review: row.input.review as NonNullable<StepDto["review"]> } : {}),
+    ...(row.kind === "code" && typeof row.input?.seed === "number" ? { code: row.input as unknown as NonNullable<StepDto["code"]> } : {}),
     error: row.error,
     inputTokens: row.tokens_in,
     outputTokens: row.tokens_out,
@@ -115,7 +116,7 @@ function externalFields(row: StepRow): Pick<StepDto, "progress" | "question" | "
   // A rule can ask before any step that calls something (a model, a tool, an agent), so any of them may wait to be allowed.
   const rule = (row.input as { askingRule?: string } | null)?.askingRule;
   const permission = rule && row.status === "waiting" ? { permission: { approvalId: rule } } : {};
-  if ((row.kind !== "agent" && row.kind !== "automation") || !row.input) return permission;
+  if ((row.kind !== "agent" && row.kind !== "automation" && row.kind !== "media") || !row.input) return permission;
   const input = row.input as {
     progress?: string[];
     asking?: string;

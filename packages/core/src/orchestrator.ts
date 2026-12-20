@@ -21,6 +21,7 @@ import {
   type GatewayContextDto,
   type AgentEvent,
   type AgentRunHandle,
+  type FileInput,
   type AgentStep,
   type ApprovalStep,
   type BranchStep,
@@ -36,6 +37,9 @@ import {
   type MergeStep,
   type StopStep,
   type TextStep,
+  type CodeStep,
+  type ImageStep,
+  type MediaStep,
   type EstimateDto,
   type ModelInfo,
   type OutputRating,
@@ -63,17 +67,24 @@ import { json, num, type Db, type Queryable } from "@ubyss/db";
 import type { AdvanceOutcome, ExecutionEngine, Signal } from "@ubyss/engine";
 import { Access, isRole, type Principal } from "./access";
 import { costOf, effectiveMaxTokens, historicalP90, lengthNote, percentile, pricingFor, release, reserve, settle, upperBound } from "./budget";
-import { plan as makePlan, type PlanModel, type PlanRole, type StepHistory } from "./planner";
+import { ATTACH_TOKENS, plan as makePlan, type PlanModel, type PlanRole, type StepHistory } from "./planner";
 import type { Connections } from "./connections";
 import { audit } from "./connections";
 import { listActiveRuns, listRuns, taskTotals, loadInboxItem, type ListCursor, loadRunDetail, loadRunSummary, toInboxDto, toStepDto, type InboxRow, type RunRow, type StepRow } from "./dto";
 import { budgetBlocked, UbyssError, invalid, notFound, type Actor } from "./errors";
-import { fileUrl, loadFiles, saveFiles, type FileRef } from "./files";
+import { claimBriefFiles, fileUrl, loadFiles, saveFiles, type FileRef } from "./files";
 import { emit, type EventBus } from "./events";
 import { listItems, readJson, render, today } from "./render";
 import { shapeErrors, shapeNote } from "./json-shape";
+import { codeSteps, runCode, seedFrom } from "./code-runner";
+import { varsFor } from "./variables";
+import { mergeLists } from "./merge-lists";
+import { editImage, imageMime, imageNames, MAX_IMAGES, type ImageIn, type ImageOut } from "./image-step";
+import { describeMedia, MAX_MEDIA_IN_BYTES, runMedia } from "./media-step";
+import { cannotRead, fileNote, readAttached, readFileBytes, readFileInputs, readsOf, shapeFiles, takesFilesOf } from "./attachments";
 import { decide, Policies, type PolicyRule } from "./policies";
-import { monthStart } from "./workspaces";
+import { monthStart, templatesOf } from "./workspaces";
+import { linkedSteps, taskLinks } from "./file-links";
 import { withCause } from "./cause";
 import { noteWrite } from "./echoes";
 
@@ -102,6 +113,8 @@ type CallStep = RoleStep | ToolStep | LookupStep | ClassifyStep | ExternalStep;
 type InstantStep = BranchStep | MergeStep | TextStep | StopStep;
 /** Finished states whose output later steps can read. A failed step's output is its error, for "On failure" connectors. */
 const READABLE = new Set(["succeeded", "skipped", "failed"]);
+/** Everything a step reads: its templates, and a code step's source. */
+const readsText = (s: Step): string[] => (s.kind === "code" ? [s.code] : templatesOf(s));
 const CAN_RETRY = (s: Step): s is CallStep => s.kind === "role" || s.kind === "tool" || s.kind === "lookup" || s.kind === "classify" || s.kind === "agent" || s.kind === "automation";
 const isExternal = (s: Step): s is ExternalStep => s.kind === "agent" || s.kind === "automation";
 /** What each kind of role is filled with, for messages. */
@@ -113,6 +126,8 @@ interface ExternalInput {
   workflow?: string;
   text?: string;
   data?: Record<string, unknown>;
+  /** The names of files sent with it; the bytes are never kept here. */
+  files?: string[];
   handle?: AgentRunHandle;
   execution?: WorkflowExecution;
   /** Latest progress lines, newest last. */
@@ -146,8 +161,12 @@ interface LoadedRun {
   run: RunRow;
   def: WorkflowDefinition;
   rows: StepRow[];
+  /** {{vars.key}}: the organisation's variables with the workspace's on top, read once when the run is loaded. */
+  vars: Record<string, unknown>;
   /** For each waiting step: time spent waiting on people (approvals, questions), on it or any sub-task under it. */
   waits: Map<string, PersonWait>;
+  /** Public links for {{steps.<key>.links}}: file id -> address, or "off" when the workspace does not allow them. */
+  links?: Map<string, string> | "off";
 }
 
 /** Waiting on a person does not count against a step's time limit. */
@@ -724,7 +743,9 @@ export class Orchestrator {
         throw budgetBlocked(`This workspace has used its $${num(ws!.budget_month_usd).toFixed(2)} monthly budget. Raise it in Settings to run more tasks.`);
       }
       await beforeEnqueue?.(q, runId);
-      const firstField = tt.input_fields.find((f) => input.brief[f.key]);
+      // File fields name uploads of this workspace; the task claims them, so they go when it does.
+      const briefFiles = tt.input_fields.filter((f) => f.type === "file" && input.brief[f.key]).map((f) => input.brief[f.key]!.split("/").at(-1)!.toLowerCase());
+      const firstField = tt.input_fields.find((f) => f.type !== "file" && input.brief[f.key]);
       const title = (firstField ? input.brief[firstField.key]! : tt.name).replace(/\s+/g, " ").trim().slice(0, 120);
       await q.query(
         `insert into runs (id, org_id, workspace_id, task_type_id, root_run_id, title, brief, workflow, status, budget_usd, created_by, trigger_chain, plan)
@@ -757,6 +778,7 @@ export class Orchestrator {
           plan ? json(plan) : null,
         ],
       );
+      await claimBriefFiles(q, { orgId: actor.orgId, workspaceId: input.workspaceId, runId }, briefFiles);
       await this.engine.wake(q, runId);
       await this.emitRun(q, runId);
       await audit(q, actor, "task.started", runId, {
@@ -816,7 +838,7 @@ export class Orchestrator {
       );
       if (latest) def = until ? truncateWorkflow(latest.workflow, until) : latest.workflow;
     }
-    const state: LoadedRun = { run, def, rows, waits: new Map() };
+    const state: LoadedRun = { run, def, rows, vars: {}, waits: new Map() };
     const g = this.graph(state);
     const before = new Map(run.workflow.steps.map((s) => [s.key, sameStep(s)]));
     // What has to run again: what failed (and nothing caught it), what was cut short, and what was edited.
@@ -1039,7 +1061,14 @@ export class Orchestrator {
     const [run] = await this.db.query<RunRow>(`select * from runs where id = $1`, [runId]);
     if (!run) return null;
     const rows = await this.db.query<StepRow>(`select * from run_steps where run_id = $1 order by step_key, attempt`, [runId]);
-    return { run, def: run.workflow, rows, waits: await this.personWaits(rows) };
+    const state: LoadedRun = { run, def: run.workflow, rows, vars: await varsFor(this.db, run.org_id, run.workspace_id), waits: await this.personWaits(rows) };
+    // Public links only for the steps a template asks for, made once per file and task.
+    const linked = linkedSteps(run.workflow.steps.flatMap(readsText));
+    if (linked.size) {
+      const files = [...this.current(rows)].filter(([key, row]) => linked.has(key) && READABLE.has(row.status)).flatMap(([, row]) => row.files ?? []);
+      state.links = await taskLinks(this.db, run, files).catch(() => new Map<string, string>());
+    }
+    return state;
   }
 
   /**
@@ -1325,6 +1354,8 @@ export class Orchestrator {
 
   private async runStep(state: LoadedRun, step: Step, pending: StepRow | undefined, heartbeat: () => Promise<void>): Promise<void> {
     if (step.disabled) return this.passThrough(state, step, pending);
+    if (state.links === "off" && linkedSteps(readsText(step)).size)
+      return this.failInstant(state.run, step, pending, `${labelOf(step)} reads public links, which are off in this workspace. Turn them on in its settings, or use files instead of links.`);
     switch (step.kind) {
       case "approval":
         return this.openApproval(state, step, pending);
@@ -1339,6 +1370,12 @@ export class Orchestrator {
       case "role":
       case "classify":
         return this.runRoleStep(state, step, pending, heartbeat);
+      case "code":
+        return this.runCodeStep(state, step, pending);
+      case "image":
+        return this.runImageStep(state, step, pending);
+      case "media":
+        return this.runMediaStep(state, step, pending, heartbeat);
       default:
         return this.runInstant(state, step, pending);
     }
@@ -1357,7 +1394,7 @@ export class Orchestrator {
   /** If/Switch, Merge, Text and Stop: decided right here, with no node and no cost (WF-009). */
   private async runInstant(state: LoadedRun, step: InstantStep, pending: StepRow | undefined): Promise<void> {
     const { run } = state;
-    const ctx = { input: run.brief, steps: this.stepOutputs(state.rows), ...this.loopVars(state, step.key) };
+    const ctx = { input: run.brief, vars: state.vars, steps: this.stepOutputs(state.rows, state.links), ...this.loopVars(state, step.key) };
     const inputs = this.graph(state).inputs(step);
     const first = inputs[0]?.output ?? "";
     switch (step.kind) {
@@ -1370,6 +1407,15 @@ export class Orchestrator {
         return this.writeInstant(run, step, pending, { status: "succeeded", output: value, chosen: keys, label: `Took ${labels.join(" + ")}` });
       }
       case "merge": {
+        if (step.mode === "key" || step.mode === "position") {
+          const merged = mergeLists(step.mode, inputs, step.field ?? "", step.keep);
+          if (!merged.ok) return this.failInstant(run, step, pending, merged.message);
+          return this.writeInstant(run, step, pending, {
+            status: "succeeded",
+            output: JSON.stringify(merged.value, null, 2),
+            label: `Merged ${merged.value.length} ${merged.value.length === 1 ? "record" : "records"} from ${inputs.map((i) => i.title).join(", ") || "nothing"}`,
+          });
+        }
         const outputs = inputs.map((i) => i.output);
         const output =
           step.mode === "json"
@@ -1391,6 +1437,212 @@ export class Orchestrator {
     }
   }
 
+  /**
+   * A code step: JavaScript in a sandbox on the code runner's threads, with no node and no cost. Its seed and what
+   * it logged are kept on the step, so the trace shows exactly what ran and the same seed replays the same choice.
+   */
+  private async runCodeStep(state: LoadedRun, step: CodeStep, pending: StepRow | undefined): Promise<void> {
+    const { run } = state;
+    const started = new Date();
+    const { attempt, id } = await this.db.tx(async (q) => {
+      const attempt = pending?.attempt ?? (await this.nextAttempt(q, run.id, step.key));
+      const id = pending?.id ?? (await this.insertStep(q, run, step, attempt, { status: "pending" }));
+      await this.updateStep(q, run, id, `status = 'running', started_at = now(), node_label = 'Code'`, []);
+      await q.query(`update runs set status = 'running', started_at = coalesce(started_at, now()) where id = $1 and status in ('queued', 'waiting')`, [run.id]);
+      return { attempt, id };
+    });
+    const seed = step.seed ?? seedFrom(`${run.id}:${step.key}:${attempt}`);
+    const loop = this.loopVars(state, step.key).loop ?? null;
+    const result = await runCode({
+      code: step.code,
+      data: {
+        input: run.brief,
+        steps: codeSteps(this.stepOutputs(state.rows, state.links)),
+        loop,
+        vars: state.vars,
+        now: started.toISOString(),
+        today: started.toISOString().slice(0, 10),
+        seed,
+      },
+      timeoutMs: step.timeoutMs,
+      memoryMb: step.memoryMb,
+    });
+    const output = !result.ok
+      ? ""
+      : result.value === undefined || result.value === null
+        ? ""
+        : step.output === "text" && typeof result.value === "string"
+          ? result.value
+          : JSON.stringify(result.value, null, step.output === "json" ? 2 : 0);
+    await this.db.tx(async (q) => {
+      const [live] = await q.query<{ status: string }>(`select status from runs where id = $1 for update`, [run.id]);
+      if (live?.status === "cancelled") return;
+      const kept = json({ seed, logs: result.logs, ms: result.ms });
+      if (result.ok) {
+        await this.updateStep(q, run, id, `status = 'succeeded', output = $2, input = $3::jsonb, latency_ms = $4, finished_at = now()`, [output, kept, result.ms]);
+      } else {
+        await q.query(`update run_steps set input = $2::jsonb where id = $1`, [id, kept]);
+        // The same code on the same data fails the same way: no retry unless the step asks for one.
+        await this.failStep(q, run, step, id, attempt, result.message, "code_error", false, result.ms);
+      }
+      await this.emitRun(q, run.id);
+    });
+  }
+
+  /**
+   * An image step (MVP item 7): edits the images `from` gives, or a blank canvas, with sharp, and keeps what it makes
+   * as the step's files. No model and no cost; the same input fails the same way, so it is not retried.
+   */
+  private async runImageStep(state: LoadedRun, step: ImageStep, pending: StepRow | undefined): Promise<void> {
+    const { run } = state;
+    const started = Date.now();
+    const { attempt, id } = await this.db.tx(async (q) => {
+      const attempt = pending?.attempt ?? (await this.nextAttempt(q, run.id, step.key));
+      const id = pending?.id ?? (await this.insertStep(q, run, step, attempt, { status: "pending" }));
+      await this.updateStep(q, run, id, `status = 'running', started_at = now(), node_label = 'Image'`, []);
+      await q.query(`update runs set status = 'running', started_at = coalesce(started_at, now()) where id = $1 and status in ('queued', 'waiting')`, [run.id]);
+      return { attempt, id };
+    });
+    const vars = { input: run.brief, vars: state.vars, steps: this.stepOutputs(state.rows, state.links), ...this.loopVars(state, step.key) };
+    const fail = (message: string) =>
+      this.db.tx(async (q) => {
+        const [live] = await q.query<{ status: string }>(`select status from runs where id = $1 for update`, [run.id]);
+        if (live?.status === "cancelled") return;
+        await this.failStep(q, run, step, id, attempt, message, "image_error", false, Date.now() - started);
+        await this.emitRun(q, run.id);
+      });
+    const toImage = (f: FileInput): ImageIn => ({ name: f.name, mimeType: f.mimeType, data: Buffer.from(f.data, "base64") });
+    let inputs: (ImageIn | null)[] = [null];
+    if (step.from) {
+      const got = await readFileInputs(this.db, run.org_id, [render(step.from, vars)]);
+      if (typeof got === "string") return void (await fail(got));
+      if (!got.length) {
+        if (!step.canvas) return void (await fail(`${labelOf(step)} was given no image: ${step.from} gave no file links.`));
+      } else {
+        inputs = (step.each ? got : got.slice(0, 1)).map(toImage);
+        if (inputs.length > MAX_IMAGES) return void (await fail(`${labelOf(step)} was given ${inputs.length} images; it does at most ${MAX_IMAGES}.`));
+      }
+    }
+    const ctx = {
+      render: (t: string) => render(t, vars),
+      overlay: async (rendered: string) => {
+        const got = await readFileInputs(this.db, run.org_id, [rendered]);
+        if (typeof got === "string") return got;
+        return got[0] ? toImage(got[0]) : `The image to put on top (${rendered.slice(0, 80) || "empty"}) is not a file link.`;
+      },
+    };
+    const made: ImageOut[] = [];
+    let format: Parameters<typeof imageMime>[0] = "png";
+    for (const input of inputs) {
+      const out = await editImage(input, step, ctx);
+      if (typeof out === "string") return void (await fail(inputs.length > 1 && input ? `${input.name}: ${out}` : out));
+      format = out.format;
+      made.push({ name: "", mimeType: imageMime(out.format), data: new Uint8Array(out.data), width: out.width, height: out.height });
+    }
+    const names = imageNames(step.name ? render(step.name, vars) : step.key, made.length, format);
+    made.forEach((m, i) => (m.name = names[i]!));
+    const output =
+      made.length === 1
+        ? `Made ${made[0]!.name}, ${made[0]!.width} × ${made[0]!.height}.`
+        : `Made ${made.length} images: ${made.map((m) => `${m.name} (${m.width} × ${m.height})`).join(", ")}.`;
+    await this.db.tx(async (q) => {
+      const [live] = await q.query<{ status: string }>(`select status from runs where id = $1 for update`, [run.id]);
+      if (live?.status === "cancelled") return;
+      const files = await saveFiles(q, { orgId: run.org_id, workspaceId: run.workspace_id, runId: run.id, stepId: id, stepKey: step.key }, made);
+      await this.updateStep(q, run, id, `status = 'succeeded', output = $2, files = $3::jsonb, input = $4::jsonb, latency_ms = $5, finished_at = now()`, [
+        output,
+        json(files),
+        json({ from: inputs.filter(Boolean).map((i) => i!.name), ops: step.ops.map((o) => o.op) }),
+        Date.now() - started,
+      ]);
+      await this.emitRun(q, run.id);
+    });
+  }
+
+  /**
+   * A media step (MVP item 8): one ffmpeg action on the files `from` gives. It runs inside the task's job, keeping
+   * the job's lease with a heartbeat; its progress goes on the step for the task to show, and a cancelled task
+   * stops ffmpeg. Free and exact, so a failure is not retried.
+   */
+  private async runMediaStep(state: LoadedRun, step: MediaStep, pending: StepRow | undefined, heartbeat: () => Promise<void>): Promise<void> {
+    const { run } = state;
+    const started = Date.now();
+    const { attempt, id } = await this.db.tx(async (q) => {
+      const attempt = pending?.attempt ?? (await this.nextAttempt(q, run.id, step.key));
+      const id = pending?.id ?? (await this.insertStep(q, run, step, attempt, { status: "pending" }));
+      await this.updateStep(q, run, id, `status = 'running', started_at = now(), node_label = 'Media', input = $2::jsonb`, [json({ progress: ["Starting"] })]);
+      await q.query(`update runs set status = 'running', started_at = coalesce(started_at, now()) where id = $1 and status in ('queued', 'waiting')`, [run.id]);
+      await this.emitRun(q, run.id);
+      return { attempt, id };
+    });
+    const vars = { input: run.brief, vars: state.vars, steps: this.stepOutputs(state.rows, state.links), ...this.loopVars(state, step.key) };
+    const fail = (message: string) =>
+      this.db.tx(async (q) => {
+        const [live] = await q.query<{ status: string }>(`select status from runs where id = $1 for update`, [run.id]);
+        if (live?.status === "cancelled") return;
+        await this.failStep(q, run, step, id, attempt, message, "media_error", false, Date.now() - started);
+        await this.emitRun(q, run.id);
+      });
+    const got = await readFileBytes(this.db, run.org_id, [render(step.from, vars)], MAX_MEDIA_IN_BYTES);
+    if (typeof got === "string") return void (await fail(`${labelOf(step)}: ${got}`));
+    if (!got.length) return void (await fail(`${labelOf(step)} was given no files: ${step.from} gave no file links.`));
+
+    const stop = new AbortController();
+    const beat = setInterval(() => void heartbeat().catch(() => {}), 60_000);
+    let lastWrite = 0;
+    const onProgress = (_done: number, line: string) => {
+      if (Date.now() - lastWrite < 2_000) return;
+      lastWrite = Date.now();
+      void this.db
+        .query<{ status: string }>(
+          `with s as (update run_steps set input = jsonb_set(coalesce(input, '{}'::jsonb), '{progress}', $2::jsonb) where id = $1 and status = 'running')
+           select status from runs where id = $3`,
+          [id, json([line]), run.id],
+        )
+        .then(async ([r]) => {
+          if (r?.status === "cancelled") stop.abort();
+          else await this.db.tx((q) => this.emitRun(q, run.id));
+        })
+        .catch(() => {});
+    };
+    let made;
+    try {
+      made = await runMedia(step, got, { render: (t) => render(t, vars), onProgress, signal: stop.signal });
+    } finally {
+      clearInterval(beat);
+    }
+    if (typeof made === "string") return void (await fail(`${labelOf(step)}: ${made}`));
+    const describe = (m: (typeof made)[number]) =>
+      [m.width && m.height ? `${m.width} × ${m.height}` : "", m.seconds ? `${m.seconds} s` : ""].filter(Boolean).join(", ");
+    const output =
+      made.length === 1
+        ? `Made ${made[0]!.name}${describe(made[0]!) ? `, ${describe(made[0]!)}` : ""}.`
+        : `Made ${made.length} files: ${made.map((m) => m.name).join(", ")}.`;
+    await this.db.tx(async (q) => {
+      const [live] = await q.query<{ status: string }>(`select status from runs where id = $1 for update`, [run.id]);
+      if (live?.status === "cancelled") return;
+      const files = await saveFiles(q, { orgId: run.org_id, workspaceId: run.workspace_id, runId: run.id, stepId: id, stepKey: step.key }, made);
+      await this.updateStep(q, run, id, `status = 'succeeded', output = $2, files = $3::jsonb, input = $4::jsonb, latency_ms = $5, finished_at = now()`, [
+        output,
+        json(files),
+        json({ from: got.map((g) => fileNote([{ name: g.name, mimeType: g.mimeType, data: "", bytes: g.data.byteLength }])), action: describeMedia(step.action) }),
+        Date.now() - started,
+      ]);
+      await this.emitRun(q, run.id);
+    });
+  }
+
+  /** An instant step (no model, no wait) that cannot do its work: it fails at once, and is not retried. */
+  private async failInstant(run: RunRow, step: Step, pending: StepRow | undefined, message: string): Promise<void> {
+    await this.db.tx(async (q) => {
+      const attempt = pending?.attempt ?? (await this.nextAttempt(q, run.id, step.key));
+      const id = pending?.id ?? (await this.insertStep(q, run, step, attempt, { status: "pending" }));
+      await this.updateStep(q, run, id, `started_at = coalesce(started_at, now())`, []);
+      await this.failStep(q, run, step, id, attempt, message, "invalid_input", false, 0);
+      await this.emitRun(q, run.id);
+    });
+  }
+
   private async writeInstant(
     run: RunRow,
     step: Step,
@@ -1410,13 +1662,14 @@ export class Orchestrator {
     });
   }
 
-  private stepOutputs(rows: StepRow[]): Record<string, { output: string; files?: string }> {
-    const outputs: Record<string, { output: string; files?: string }> = {};
+  private stepOutputs(rows: StepRow[], links?: LoadedRun["links"]): Record<string, { output: string; files?: string; links?: string }> {
+    const outputs: Record<string, { output: string; files?: string; links?: string }> = {};
     for (const [key, row] of this.current(rows)) {
       if (!READABLE.has(row.status)) continue;
       outputs[key] = {
         output: (row.status === "failed" ? row.error : row.output) ?? "",
         ...(row.files?.length ? { files: row.files.map((f) => `${this.opts.publicUrl}${fileUrl(f.id)}`).join("\n") } : {}),
+        ...(row.files?.length && links instanceof Map ? { links: row.files.map((f) => links.get(f.id)).filter(Boolean).join("\n") } : {}),
       };
     }
     return outputs;
@@ -1424,7 +1677,7 @@ export class Orchestrator {
 
   private async openApproval(state: LoadedRun, step: ApprovalStep, pending: StepRow | undefined): Promise<void> {
     const { run } = state;
-    const vars = { input: run.brief, steps: this.stepOutputs(state.rows), ...this.loopVars(state, step.key) };
+    const vars = { input: run.brief, vars: state.vars, steps: this.stepOutputs(state.rows, state.links), ...this.loopVars(state, step.key) };
     const body = render(step.show, vars);
     const decider = step.decider ? { ...step.decider, criteria: render(step.decider.criteria, vars), changes: step.revises.length > 0 } : null;
     await this.db.tx(async (q) => {
@@ -1502,12 +1755,12 @@ export class Orchestrator {
         ));
       }
     }
-    const outputs = this.stepOutputs(state.rows);
+    const outputs = this.stepOutputs(state.rows, state.links);
     const arriving = this.graph(state).inputs(step);
     let prompt =
       step.kind === "classify"
-        ? classifyPrompt(step, step.value.trim() ? render(step.value, { input: run.brief, steps: outputs, ...this.loopVars(state, step.key) }) : (arriving[0]?.output ?? ""))
-        : render(step.prompt, { input: run.brief, steps: outputs, ...this.loopVars(state, step.key) });
+        ? classifyPrompt(step, step.value.trim() ? render(step.value, { input: run.brief, vars: state.vars, steps: outputs, ...this.loopVars(state, step.key) }) : (arriving[0]?.output ?? ""))
+        : render(step.prompt, { input: run.brief, vars: state.vars, steps: outputs, ...this.loopVars(state, step.key) });
     // A loop that starts here tells it how the last round ended (WF-010).
     const back = this.carryFor(state, step.key);
     if (back) prompt += `\n\n---\nThis is round ${back.round}. The last round ended with:\n${back.previous}\n\nImprove on it.`;
@@ -1528,6 +1781,17 @@ export class Orchestrator {
       const previous = [...state.rows].reverse().find((r) => r.step_key === step.key && r.status === "superseded" && r.output);
       prompt += `\n\n---\nA reviewer asked for changes to your previous version:\n${feedback}\n\nYour previous version:\n${previous?.output ?? "(not available)"}\n\nWrite the revised version in full.`;
     }
+    // Files the step attaches (MVP item 6): read now, and refused in words if this model cannot read them.
+    const attachTemplates = step.kind === "role" ? (step.attach ?? []) : [];
+    const attached = attachTemplates.length
+      ? await readAttached(this.db, run.org_id, attachTemplates.map((t) => render(t, { input: run.brief, vars: state.vars, steps: outputs, ...this.loopVars(state, step.key) })))
+      : null;
+    if (typeof attached === "string") return void (await failEarly(attached, "invalid_request"));
+    if (attached?.text) prompt += attached.text;
+    if (attached && !media) {
+      const why = cannotRead(attached.needs, await readsOf(model.reads), listed.find((m) => m.id === role!.model), `${conn.name} · ${role!.model}`);
+      if (why) return void (await failEarly(why, "invalid_request"));
+    }
     const repeated = await this.repeated(run, conn.id, { prompt, model: role!.model });
     if (repeated) return void (await failEarly(repeated, "loop_detected"));
     const system = role!.instructions || undefined;
@@ -1547,13 +1811,13 @@ export class Orchestrator {
     // A step the plan moved has no history on its new model, so its worst case is what is held.
     const reserveUsd =
       (movedByPlan || run.plan?.budgetUsd !== undefined ? null : await historicalP90(this.db, run.task_type_id, step.key)) ??
-      (step.pricePerCallUsd ?? flatUsd ?? upperBound(pricing, prompt.length + (system?.length ?? 0), media ? 8_000 : maxTokens));
+      (step.pricePerCallUsd ?? flatUsd ?? upperBound(pricing, prompt.length + (system?.length ?? 0) + (attached?.files.length ?? 0) * ATTACH_TOKENS * 4, media ? 8_000 : maxTokens));
     const nodeLabel = `${role!.name} · ${conn.name} · ${role!.model}`;
     const idempotencyKey = `${run.id}:${step.key}:${attempt}`;
 
     await this.db.tx(async (q) => {
       const fields = `status = 'running', started_at = now(), role_key = $2, connection_id = $3, node_label = $4, input = $5::jsonb, idempotency_key = $6`;
-      const params = [role!.key, conn.id, nodeLabel, json({ prompt, system: system ?? null, model: role!.model }), idempotencyKey];
+      const params = [role!.key, conn.id, nodeLabel, json({ prompt, system: system ?? null, model: role!.model, ...(attached?.names.length ? { attached: attached.names } : {}) }), idempotencyKey];
       if (!pending) await this.insertStep(q, run, step, attempt, { status: "pending", id: stepId });
       await this.updateStep(q, run, stepId, fields, params);
       await q.query(`update runs set status = 'running', started_at = coalesce(started_at, now()) where id = $1 and status in ('queued', 'waiting')`, [run.id]);
@@ -1607,10 +1871,13 @@ export class Orchestrator {
               kind: media,
               prompt,
               ...(system ? { system } : {}),
-              inputs: await loadFiles(
-                this.db,
-                arriving.flatMap((i) => (this.current(state.rows).get(i.key)?.files ?? []).filter((f) => f.kind === "image").map((f) => f.id)),
-              ),
+              // Attached images when the step names them; else the images arriving from the steps before.
+              inputs: attached?.files.some((f) => f.mimeType.startsWith("image/"))
+                ? attached.files.filter((f) => f.mimeType.startsWith("image/"))
+                : await loadFiles(
+                    this.db,
+                    arriving.flatMap((i) => (this.current(state.rows).get(i.key)?.files ?? []).filter((f) => f.kind === "image").map((f) => f.id)),
+                  ),
               ...(mediaShape?.size ? { size: mediaShape.size } : {}),
               ...(mediaShape?.quality ? { quality: mediaShape.quality } : {}),
               ...(mediaShape?.seconds ? { seconds: mediaShape.seconds } : {}),
@@ -1631,7 +1898,7 @@ export class Orchestrator {
         {
           model: role!.model!,
           ...(system ? { system } : {}),
-          messages: [{ role: "user", content: prompt }],
+          messages: [{ role: "user", content: prompt, ...(attached?.files.length ? { attachments: attached.files } : {}) }],
           maxTokens,
           ...(role!.effort ? { effort: role!.effort as Effort } : {}),
           responseFormat: step.kind === "role" && step.output === "json" ? "json" : "text",
@@ -1809,11 +2076,11 @@ export class Orchestrator {
     const knowledge = instance.ports.knowledge;
     if (lookup ? !knowledge : !tools) return void (await failEarly(`${conn.name} does not provide ${lookup ? "knowledge" : "tools"}.`, "invalid_request"));
     const toolName = role!.model!;
-    const outputs = this.stepOutputs(state.rows);
+    const outputs = this.stepOutputs(state.rows, state.links);
     // A lookup's node is one source, or "*" for every source of the connection.
     let args: Record<string, unknown> = step.kind === "lookup"
-      ? { query: render(step.query, { input: run.brief, steps: outputs, ...this.loopVars(state, step.key) }).trim(), limit: step.limit, ...(toolName === "*" ? {} : { sources: [toolName] }) }
-      : Object.fromEntries(Object.entries(step.args).map(([k, v]) => [k, render(v, { input: run.brief, steps: outputs, ...this.loopVars(state, step.key) })]));
+      ? { query: render(step.query, { input: run.brief, vars: state.vars, steps: outputs, ...this.loopVars(state, step.key) }).trim(), limit: step.limit, ...(toolName === "*" ? {} : { sources: [toolName] }) }
+      : Object.fromEntries(Object.entries(step.args).map(([k, v]) => [k, render(v, { input: run.brief, vars: state.vars, steps: outputs, ...this.loopVars(state, step.key) })]));
     // Arguments written for one tool often name the same field differently: map a single value onto
     // the tool's only required text parameter.
     const info = lookup ? undefined : (await this.connections.runtime.tools(conn.id, instance).catch(() => [])).find((t) => t.name === toolName);
@@ -1824,6 +2091,19 @@ export class Orchestrator {
         await this.updateStep(q, run, stepId, `status = 'succeeded', output = '', started_at = now(), finished_at = now(), role_key = $2, connection_id = $3`, [role!.key, conn.id]);
         await this.emitRun(q, run.id);
       }));
+    }
+    // Arguments that take files (MVP item 6): filled here, in the form the tool's schema asks for, so no model
+    // copies base64. The step's record keeps only the file names.
+    const fileNotes: Record<string, string> = {};
+    if (step.kind === "tool" && step.files) {
+      const props = ((info?.inputSchema as { properties?: Record<string, unknown> } | undefined)?.properties ?? {}) as Record<string, unknown>;
+      for (const [name, template] of Object.entries(step.files)) {
+        const got = await readFileInputs(this.db, run.org_id, [render(template, { input: run.brief, vars: state.vars, steps: outputs, ...this.loopVars(state, step.key) })]);
+        if (typeof got === "string") return void (await failEarly(got, "invalid_request"));
+        if (!got.length) continue;
+        args[name] = shapeFiles(got, props[name]);
+        fileNotes[name] = fileNote(got);
+      }
     }
     // Fit the arguments to the tool's own inputs (query → question, say). A required input that is still
     // missing fails the step now, saying what to add, instead of a call the tool would refuse.
@@ -1838,7 +2118,8 @@ export class Orchestrator {
       args = fitted.args;
     }
 
-    const stepInput = lookup ? { lookup: toolName, args } : { tool: toolName, args };
+    const keptArgs = Object.keys(fileNotes).length ? { ...args, ...fileNotes } : args;
+    const stepInput = lookup ? { lookup: toolName, args } : { tool: toolName, args: keptArgs };
     const repeated = await this.repeated(run, conn.id, stepInput);
     if (repeated) return void (await failEarly(repeated, "loop_detected"));
     const price = step.pricePerCallUsd ?? (Number(conn.config.pricePerCallUsd ?? 0) || 0);
@@ -2185,7 +2466,7 @@ export class Orchestrator {
       `select r.name, r.model, c.name as conn from roles r left join connections c on c.id = r.connection_id where r.workspace_id = $1 and r.key = $2`,
       [state.run.workspace_id, step.role],
     );
-    const vars = { input: state.run.brief, steps: this.stepOutputs(state.rows), ...this.loopVars(state, step.key) };
+    const vars = { input: state.run.brief, vars: state.vars, steps: this.stepOutputs(state.rows, state.links), ...this.loopVars(state, step.key) };
     const cut = (t: string) => (t.length > 3_000 ? `${t.slice(0, 3_000)}…` : t);
     const sends =
       step.kind === "tool"
@@ -2632,7 +2913,7 @@ export class Orchestrator {
     const flow = step.kind === "automation" ? instance.ports.workflow : undefined;
     if (!agent && !flow) return void (await failEarly(`${conn.name} does not provide ${step.kind === "agent" ? "agents" : "workflows"}.`, "invalid_request"));
 
-    const vars = { input: run.brief, steps: this.stepOutputs(state.rows), ...this.loopVars(state, step.key) };
+    const vars = { input: run.brief, vars: state.vars, steps: this.stepOutputs(state.rows, state.links), ...this.loopVars(state, step.key) };
     const pick = role!.model!;
     let info: ExternalInput;
     if (step.kind === "agent") {
@@ -2644,6 +2925,30 @@ export class Orchestrator {
       info = { skill: pick, text: parts.filter(Boolean).join("\n\n"), data: renderAll(step.data, vars) };
     } else {
       info = { workflow: pick, data: renderAll(step.inputs, vars) };
+    }
+    // Files (MVP item 6): an agent gets them with the task, if it takes files; a workflow gets them as JSON objects
+    // in its inputs. The step's record keeps only the names.
+    let agentFiles: FileInput[] = [];
+    const sendData: Record<string, unknown> = { ...(info.data ?? {}) };
+    if (step.kind === "agent" && step.attach?.length) {
+      const got = await readFileInputs(this.db, run.org_id, step.attach.map((t) => render(t, vars)));
+      if (typeof got === "string") return void (await failEarly(got, "invalid_request"));
+      if (got.length && !(await takesFilesOf(agent!.takesFiles))) {
+        return void (await failEarly(`${conn.name} doesn't take files with a task, so ${got.map((f) => f.name).join(", ")} can't reach it. Use an A2A or CLI agent, or pass the links in the prompt.`, "invalid_request"));
+      }
+      agentFiles = got;
+      if (got.length) info = { ...info, files: got.map((f) => f.name) };
+    }
+    if (step.kind === "automation" && step.files) {
+      const notes: Record<string, string> = {};
+      for (const [name, template] of Object.entries(step.files)) {
+        const got = await readFileInputs(this.db, run.org_id, [render(template, vars)]);
+        if (typeof got === "string") return void (await failEarly(got, "invalid_request"));
+        if (!got.length) continue;
+        sendData[name] = got.length === 1 ? got[0] : got;
+        notes[name] = fileNote(got);
+      }
+      if (Object.keys(notes).length) info = { ...info, data: { ...(info.data ?? {}), ...notes } };
     }
     const repeated = await this.repeated(run, conn.id, info);
     if (repeated) return void (await failEarly(repeated, "loop_detected"));
@@ -2690,7 +2995,10 @@ export class Orchestrator {
       });
     try {
       if (agent) {
-        const handle = await agent.startRun({ ...(pick !== "default" ? { skill: pick } : {}), text: info.text ?? "", ...(Object.keys(info.data ?? {}).length ? { data: info.data } : {}) }, ctx);
+        const handle = await agent.startRun(
+          { ...(pick !== "default" ? { skill: pick } : {}), text: info.text ?? "", ...(Object.keys(info.data ?? {}).length ? { data: info.data } : {}), ...(agentFiles.length ? { files: agentFiles } : {}) },
+          ctx,
+        );
         if (await toWaiting({ handle })) this.watch(run, stepId, conn.id, handle, deadline);
         else await agent.cancel(handle).catch(() => {});
         return;
@@ -2703,7 +3011,7 @@ export class Orchestrator {
         callbackUrl = `${this.opts.publicUrl}/v1/hooks/runs/${token}`;
       }
       await noteWrite(this.db, { orgId: run.org_id, runId: run.id, stepId, target: `${conn.name} · ${pick}`, payload: info.data ?? {} }).catch(() => {});
-      const { execution, status } = await flow!.trigger(pick, { data: info.data ?? {} }, { ...ctx, ...(callbackUrl ? { callbackUrl } : {}) });
+      const { execution, status } = await flow!.trigger(pick, { data: sendData }, { ...ctx, ...(callbackUrl ? { callbackUrl } : {}) });
       const waiting = await toWaiting({
         execution,
         polls: 0,
@@ -3164,7 +3472,7 @@ export class Orchestrator {
       return void (await fail(`The person who started this task cannot run tasks in ${target.workspaceName}.`, "refused"));
     }
 
-    const ctx = { input: run.brief, steps: this.stepOutputs(state.rows) };
+    const ctx = { input: run.brief, vars: state.vars, steps: this.stepOutputs(state.rows, state.links) };
     let total = 1;
     let items: unknown[] | null = null;
     if (step.repeat?.mode === "times") total = step.repeat.count;
@@ -3332,7 +3640,7 @@ export class Orchestrator {
       }
 
       const done = children.filter((c) => c.status === "succeeded");
-      const ctx = { input: run.brief, steps: this.stepOutputs(state.rows) };
+      const ctx = { input: run.brief, vars: state.vars, steps: this.stepOutputs(state.rows, state.links) };
       const succeed = (output: string) =>
         this.db.tx(async (q) => {
           const cost = children.reduce((n, c) => n + num(c.cost_usd), 0);

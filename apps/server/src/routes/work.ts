@@ -1,8 +1,9 @@
-import { deciderSchema, PLUGIN_CATEGORIES, type PluginCategory, type WorkspaceDetailDto } from "@ubyss/contract";
-import { UbyssError, Logos, parseListCursor, readFile, workspaceOfFile, type Ubyss, type LogoKind } from "@ubyss/core";
+import { codeStepSchema, deciderSchema, PLUGIN_CATEGORIES, VARIABLE_KEY, variableInputSchema, type PluginCategory, type WorkspaceDetailDto } from "@ubyss/contract";
+import { UbyssError, LINK_EXPIRY, Logos, MAX_FILE_BYTES, parseListCursor, readFile, saveUpload, workspaceOfFile, type Ubyss, type LogoKind } from "@ubyss/core";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
-import { param, principal, workspaceOfApproval, workspaceOfTask } from "../auth/guard";
+import { param, principal, RateLimiter, workspaceOfApproval, workspaceOfTask } from "../auth/guard";
+import { isFirstRead, sendFile } from "./send-file";
 
 const uuid = z.string().uuid();
 /** One page of a newest-first list: how many, and the cursor of the last item already shown. */
@@ -281,6 +282,33 @@ export function workRoutes(app: FastifyInstance, ubyss: Ubyss) {
   type TaskTypeBody = Parameters<Ubyss["workspaces"]["saveTaskType"]>[3];
   const keyParam = (name: string) => (req: FastifyRequest) => z.string().min(1).max(80).parse(param(name)(req));
   app.get("/v1/call-targets", { config: { guard: { auth: "user", perm: "workspace:read" } } }, async (req) => ubyss.workspaces.callTargets(principal(req)));
+  // A workspace's variables, then the organisation's ones it can read; secrets come back without their value.
+  app.get("/v1/workspaces/:id/variables", inWs("workspace:edit"), async (req) => ubyss.variables.listWorkspace(principal(req), wsParam(req)));
+  // Add or change a workspace variable; it wins over an organisation variable of the same name in this workspace.
+  app.put("/v1/workspaces/:id/variables/:key", inWs("workspace:edit"), async (req) =>
+    ubyss.variables.set(principal(req), wsParam(req), z.string().regex(VARIABLE_KEY).parse(param("key")(req)), variableInputSchema.parse(req.body)),
+  );
+  // Remove a workspace variable.
+  app.delete("/v1/workspaces/:id/variables/:key", inWs("workspace:edit"), async (req, reply) => {
+    await ubyss.variables.remove(principal(req), wsParam(req), z.string().regex(VARIABLE_KEY).parse(param("key")(req)));
+    return reply.code(204).send();
+  });
+
+  // Sample data for trying a code step: the brief and step outputs of the task type's latest task.
+  app.get("/v1/workspaces/:id/task-types/:key/sample", inWs("workspace:edit"), async (req) =>
+    ubyss.codeTry.sample(principal(req), wsParam(req), keyParam("key")(req)),
+  );
+  const tryLimiter = new RateLimiter(60, 60_000);
+  const codeTry = codeStepSchema.pick({ code: true, output: true, timeoutMs: true, memoryMb: true, seed: true }).extend({
+    input: z.record(z.string(), z.string()).default({}),
+    steps: z.record(z.string(), z.string()).default({}),
+  });
+  // Run a code step's code on sample data, in the task sandbox, without starting a task. Nothing is saved.
+  app.post("/v1/workspaces/:id/code/try", inWs("workspace:edit"), async (req) => {
+    tryLimiter.check(`code:${principal(req).userId}`);
+    return ubyss.codeTry.run(principal(req), wsParam(req), codeTry.parse(req.body));
+  });
+
   app.post("/v1/workspaces/:id/task-types", inWs("workspace:edit"), async (req, reply) =>
     reply.code(201).send(await withRole(req, await ubyss.workspaces.saveTaskType(principal(req), wsParam(req), null, schemas.taskType.parse(req.body) as TaskTypeBody))),
   );
@@ -393,6 +421,20 @@ export function workRoutes(app: FastifyInstance, ubyss: Ubyss) {
     const { days } = z.object({ days: z.coerce.number().int().min(1).max(365).default(30) }).parse(req.query);
     return ubyss.orchestrator.totals(principal(req), wsParam(req), days);
   });
+  const uploads = new RateLimiter(120, 60 * 60_000);
+  void app.register(async (scope) => {
+    scope.removeAllContentTypeParsers();
+    scope.addContentTypeParser("*", { parseAs: "buffer", bodyLimit: MAX_FILE_BYTES }, (_req, body, done) => done(null, body));
+    // Upload a file for a brief's file field: the raw bytes as the body, its type as Content-Type, ?name= its file name. At most 50 MB.
+    scope.post("/v1/workspaces/:id/files", { ...inWs("task:run"), bodyLimit: MAX_FILE_BYTES }, async (req, reply) => {
+      const p = principal(req);
+      uploads.check(`${p.userId}`);
+      const { name } = z.object({ name: z.string().max(200).default("file") }).parse(req.query ?? {});
+      const data = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+      const file = await saveUpload(ubyss.db, { orgId: p.orgId, workspaceId: wsParam(req) }, { name, mimeType: String(req.headers["content-type"] ?? ""), data });
+      return reply.code(201).send(file);
+    });
+  });
   app.post("/v1/workspaces/:id/tasks", inWs("task:run"), async (req, reply) => {
     const body = schemas.taskStart.parse(req.body);
     return startWork(req, reply, () => ubyss.orchestrator.start(principal(req), { workspaceId: wsParam(req), ...body }));
@@ -426,15 +468,61 @@ export function workRoutes(app: FastifyInstance, ubyss: Ubyss) {
   const fileWs = (req: FastifyRequest, c: Ubyss, p: ReturnType<typeof principal>) => workspaceOfFile(c.db, p.orgId, uuid.parse(param("id")(req)));
   app.get("/v1/files/:id", { config: { guard: { auth: "user", perm: "workspace:read", workspace: fileWs } } }, async (req, reply) => {
     const file = await readFile(ubyss.db, principal(req).orgId, uuid.parse(param("id")(req)));
-    const download = (req.query as { download?: string } | undefined)?.download !== undefined;
-    return reply
-      .type(file.mimeType)
-      .header("cache-control", "private, max-age=86400, immutable")
-      .header("x-content-type-options", "nosniff")
-      .header("content-security-policy", "default-src 'none'; sandbox")
-      .header("content-disposition", `${download ? "attachment" : "inline"}; filename="${file.name.replace(/"/g, "")}"`)
-      .send(file.data);
+    return sendFile(req, reply, file, { cache: "private, max-age=86400, immutable" });
   });
+
+  // ----------------------------------------------------------------- storage
+  // A workspace's file storage: bytes used and its limit, where new files go (the server or a storage connection), and space left on that account.
+  app.get("/v1/workspaces/:id/storage", inWs("workspace:read"), async (req) => ubyss.storage.get(principal(req), wsParam(req)));
+  // Send a workspace's new files to a storage connection (connectionId), or back to the server (null). Ubyss writes, reads and deletes a test file first. Files already kept stay where they are.
+  app.put("/v1/workspaces/:id/storage", inWs("workspace:edit"), async (req) =>
+    ubyss.storage.set(principal(req), wsParam(req), z.object({ connectionId: uuid.nullable() }).parse(req.body)),
+  );
+  // Set a workspace's storage limit in bytes (1 MB to 1 TB), or null for the server's default. Organisation admins only.
+  app.put("/v1/workspaces/:id/storage/limit", { config: { guard: { auth: "user", perm: "org:manage" } } }, async (req) =>
+    ubyss.storage.set(principal(req), wsParam(req), { limitBytes: z.object({ limitBytes: z.number().int().positive().nullable() }).parse(req.body).limitBytes }),
+  );
+
+  // ------------------------------------------------------------ public links
+  const linkExpiry = z.enum(Object.keys(LINK_EXPIRY) as [keyof typeof LINK_EXPIRY, ...(keyof typeof LINK_EXPIRY)[]]);
+  const linkWs = (req: FastifyRequest, c: Ubyss, p: ReturnType<typeof principal>) => c.fileLinks.workspaceOf(p.orgId, uuid.parse(param("id")(req)));
+  // Make a public link to a task file: anyone with the address can open it until it ends (expiresIn 1h, 1d, 7d or 30d) or is revoked. The workspace must allow public links.
+  app.post("/v1/files/:id/links", { config: { guard: { auth: "user", perm: "task:run", workspace: fileWs } } }, async (req, reply) => {
+    const { expiresIn } = z.object({ expiresIn: linkExpiry.default("7d") }).parse(req.body ?? {});
+    return reply.code(201).send(await ubyss.fileLinks.create(principal(req), uuid.parse(param("id")(req)), expiresIn));
+  });
+  // The public links to one file that still work.
+  app.get("/v1/files/:id/links", { config: { guard: { auth: "user", perm: "workspace:read", workspace: fileWs } } }, async (req) =>
+    ubyss.fileLinks.list(principal(req).orgId, { fileId: uuid.parse(param("id")(req)) }),
+  );
+  // Every public link in a workspace that still works, newest first, with how often each was opened.
+  app.get("/v1/workspaces/:id/links", inWs("workspace:read"), async (req) => ubyss.fileLinks.list(principal(req).orgId, { workspaceId: wsParam(req) }));
+  // Revoke a public link: it stops working at once.
+  app.delete("/v1/links/:id", { config: { guard: { auth: "user", perm: "task:run", workspace: linkWs } } }, async (req, reply) => {
+    await ubyss.fileLinks.revoke(principal(req), uuid.parse(param("id")(req)));
+    return reply.code(204).send();
+  });
+  // Allow or stop public links in a workspace. Turning them off revokes every link it has.
+  app.put("/v1/workspaces/:id/public-links", inWs("workspace:edit"), async (req) =>
+    ubyss.fileLinks.setEnabled(principal(req), wsParam(req), z.object({ enabled: z.boolean() }).parse(req.body).enabled),
+  );
+  const opens = new RateLimiter(600, 5 * 60_000);
+  const openLink = async (req: FastifyRequest, reply: FastifyReply) => {
+    opens.check(`link:${req.ip}`);
+    const file = await ubyss.fileLinks.open(String((req.params as { token?: string }).token ?? ""), isFirstRead(req));
+    if (!file) {
+      return reply.code(404).header("cache-control", "no-store").header("x-robots-tag", "noindex").type("text/plain; charset=utf-8").send("This link has ended or does not exist.");
+    }
+    const left = Math.max(0, Math.floor((file.expiresAt.getTime() - Date.now()) / 1000));
+    return sendFile(req, reply, file, {
+      cache: `private, max-age=${Math.min(60, left)}`,
+      extra: { "x-robots-tag": "noindex, nofollow", "referrer-policy": "no-referrer", "cross-origin-resource-policy": "cross-origin" },
+    });
+  };
+  // Open a public link. No sign-in; a link that ended, was revoked or never existed is the same 404.
+  app.get("/p/:token/:name", { config: { guard: { auth: "public" } } }, openLink);
+  // Open a public link without the file name on the end.
+  app.get("/p/:token", { config: { guard: { auth: "public" } } }, openLink);
   app.get("/v1/tasks/:id", { config: { guard: { auth: "user", perm: "workspace:read", workspace: taskWs } } }, async (req) =>
     ubyss.orchestrator.get(principal(req), uuid.parse(param("id")(req))),
   );

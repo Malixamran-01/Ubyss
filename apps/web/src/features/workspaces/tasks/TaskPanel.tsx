@@ -26,7 +26,8 @@ import {
 import { ChevronIcon } from "../../../ui/icons";
 import { ApprovalPanel } from "../../inbox/ApprovalActions";
 import { Prose } from "../../../ui/Prose";
-import { Files } from "../../../ui/Files";
+import { FileActions, Files } from "../../../ui/Files";
+import { ShareFile } from "../files/PublicLinks";
 import { QuestionPanel } from "../../inbox/QuestionPanel";
 
 export function StepMarker({ step, run }: { step: StepDto; run: Pick<RunDetailDto, "createdBy"> }) {
@@ -204,6 +205,12 @@ function StepRow({ run, step, canRun }: { canRun: boolean; run: RunDetailDto; st
         </ul>
       ) : null}
       {step.decider ? <DeciderLine decider={step.decider} /> : null}
+      {step.kind === "media" && step.status === "running" && step.progress?.length ? (
+        <p className="m-0 mb-2 ml-7 flex items-center gap-2 font-mono text-xs text-ink-2 tabular-nums" aria-live="polite">
+          <Loader size={14} />
+          {step.progress.at(-1)}
+        </p>
+      ) : null}
       {outside && step.progress?.length && (open || working) ? (
         <ol
           className="m-0 mb-2 ml-7 flex list-none flex-col gap-0.5 border-l-2 border-line-soft p-0 pl-3 text-[13px] text-ink-2"
@@ -356,6 +363,7 @@ export function TaskPanel({ taskId, onClose }: { taskId: string; onClose: () => 
   };
 
   return (
+    <FileActions.Provider value={ws.data ? (f) => <ShareFile file={f} ws={ws.data!} /> : null}>
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex flex-col gap-3 px-5 pt-4 pb-3">
         <div className="flex items-center gap-2">
@@ -443,6 +451,7 @@ export function TaskPanel({ taskId, onClose }: { taskId: string; onClose: () => 
         <Meter used={run.costUsd} of={run.budgetUsd} />
       </div>
     </div>
+    </FileActions.Provider>
   );
 }
 
@@ -513,6 +522,18 @@ function StepDetail({ run, step, onBack, canDecide, canRun }: { canRun: boolean;
         </p>
       ) : !step.error ? (
         <p className="m-0 text-[13px] text-muted">Nothing written by this step</p>
+      ) : null}
+      {step.code ? (
+        <div className="flex flex-col gap-2 border-t border-line-soft pt-3">
+          {step.code.logs.length ? (
+            <pre className="m-0 max-h-48 overflow-auto rounded-lg border border-line-soft bg-surface p-3 font-mono text-[12px] leading-relaxed text-ink-2" aria-label="What the code logged">
+              {step.code.logs.join("\n")}
+            </pre>
+          ) : null}
+          <p className="m-0 text-xs text-muted">
+            Ran in <span className="font-mono">{step.code.ms} ms</span> · seed <span className="font-mono">{step.code.seed}</span> · no model, no cost
+          </p>
+        </div>
       ) : null}
       <QualityReview key={step.id} runId={run.id} step={step} canRun={canRun} />
       {step.status === "succeeded" && step.inputTokens + step.outputTokens > 0 ? (
@@ -633,7 +654,7 @@ function FilesTab({ files }: { files: Labelled[] }) {
   if (!files.length)
     return (
       <p className="m-0 text-[13px] text-muted">
-        No files yet. Pictures, documents and recordings the steps make show here, and so do the files of the result
+        No files yet
       </p>
     );
   const groups = new Map<string, Labelled[]>();
@@ -665,7 +686,7 @@ function ActionsTab({ loading, error, spans }: { loading: boolean; error: Error 
   if (!spans.length)
     return (
       <p className="m-0 text-[13px] text-muted">
-        Nothing outside Ubyss yet. Tools, agents and apps this task calls, the sub-tasks it starts and the reviews people give show here
+        Nothing outside Ubyss yet
       </p>
     );
   return (

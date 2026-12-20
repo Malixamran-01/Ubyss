@@ -6,7 +6,8 @@
   "description": "Build Ubyss modules: manifest schema, defineModule, helpers and the conformance kit (MOD-002, MOD-005, MOD-006).",
   "exports": {
     ".": "./src/index.ts",
-    "./conformance": "./src/conformance.ts"
+    "./conformance": "./src/conformance.ts",
+    "./s3": "./src/s3.ts"
   },
   "dependencies": {
     "@ubyss/contract": "*",

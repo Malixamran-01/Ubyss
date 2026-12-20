@@ -1,0 +1,40 @@
+{
+  "$comment": "A task type body for POST /v1/workspaces/:id/task-types. Needs one role: strategist (model@1). Shows a code step that picks the post format by weight (40/35/25) with a seeded Math.random, so the pick is random but can be replayed from the trace; template paths into a JSON step's answer; an answer shape; and date maths in a time zone. No model call is spent on picking or reshaping.",
+  "key": "content-plan",
+  "name": "Plan today's post",
+  "description": "Pick a format by weight, plan the post for it, and say when it goes out.",
+  "inputFields": [
+    { "key": "brand", "label": "Brand", "type": "text", "required": true },
+    { "key": "products", "label": "Products, one per line", "type": "longtext", "required": true }
+  ],
+  "workflow": {
+    "version": 1,
+    "steps": [
+      {
+        "key": "choose",
+        "kind": "code",
+        "code": "const products = input.products.split(\"\\n\").map((p) => p.trim()).filter(Boolean);\nconst format = pick({ reel: 40, carousel: 35, photo: 25 });\nconsole.log(\"picked\", format, \"from\", products.length, \"products\");\nreturn { format, product: shuffle(products)[0] ?? \"\" };"
+      },
+      {
+        "key": "plan",
+        "kind": "role",
+        "role": "strategist",
+        "needs": ["choose"],
+        "output": "json",
+        "prompt": "Plan one {{steps.choose.output.format}} post for {{input.brand}} about {{steps.choose.output.product}}. Give a hook of at most 8 words and a caption.",
+        "schema": {
+          "type": "object",
+          "required": ["hook", "caption"],
+          "properties": { "hook": { "type": "string" }, "caption": { "type": "string" } }
+        },
+        "retry": { "maxAttempts": 2, "backoffMs": 0, "factor": 1 }
+      },
+      {
+        "key": "summary",
+        "kind": "text",
+        "needs": ["plan"],
+        "template": "{{steps.choose.output.format | upper}} about {{steps.choose.output.product}}, going out {{now | tz:\"Asia/Kolkata\" | nextWeekday:\"tue,wed,thu\" | date:\"EEEE d MMM\"}}\nHook: {{steps.plan.output.hook}}\n\n{{steps.plan.output.caption}}"
+      }
+    ]
+  }
+}

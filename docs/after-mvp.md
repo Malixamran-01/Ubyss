@@ -36,37 +36,61 @@ Each item ships with:
 - tests.
 
 ### Phase 1: compute without a model
-1. **Field paths and filters in templates.** Built (December 2026): `packages/core/src/render.ts`, with
-   `templateProblems` refusing bad references when a task type is saved. The editor's autocomplete for them is item 19.
-   - Paths: `{{steps.plan.output.reel.voiceover}}`, `{{input.brand.name}}`, `{{steps.x.output.items[0].title}}`.
-   - Filters: a fixed list, no code: `now`, `tz`, `date`, `addDays`, `addHours`, `nextWeekday`, `json`, `join`,
-     `default`, `upper`, `lower`, `trim`, `slug`, `count`, `first`, `last`, `truncate`.
-   - Unknown paths render empty, and the editor warns.
-2. **A code step** (`kind: "code"`): JavaScript in QuickJS compiled to WebAssembly (`quickjs-emscripten`).
-   - Inputs are read-only: input, steps, files, loop, `now`, store, variables.
-   - Limits: memory 64 MB, time 2 s by default (10 s at most); no network or file system.
-   - Seeded random numbers, with the seed in the trace, so a run replays exactly.
-   - Costs $0.
-   - Voted over the alternatives: `node:vm` is not a security boundary, `isolated-vm` needs a native build, and
-     Deno is another runtime to ship.
-3. **JSON schema on `output: "json"`.** Built (December 2026): `schema` on role steps,
-   `packages/core/src/json-shape.ts`, and an Answer shape field in the editor. The retry follows the step's own
-   `retry` setting rather than always one. Checked with Ajv. A bad shape gets one automatic retry with the
-   validator's errors; after that the step fails and the errors are in the trace. The schema feeds the editor's
-   autocomplete.
-4. **Data steps as code-step starters**: filter, sort, limit, dedupe, split out, aggregate, compare. Plus merge by
-   key and by position.
-5. **Variables**: organisation and workspace values (`{{vars.brand_tone}}`), with secrets kept separate and never
-   rendered into prompts.
+1. **Field paths and filters in templates.** Built: `render.ts`; bad references are refused at save.
+2. **A code step.** Built: `code-runner.ts`, `code-worker.mjs`.
+   - `node:vm` / vm2: not a security boundary; vm2 discontinued after escapes.
+   - isolated-vm: maintenance mode, native build per Electron ABI.
+   - SES: can't stop an infinite loop.
+   - Wasmtime / Extism: adds a native runtime.
+   - Deno subprocess: ~50 ms a spawn and a 100 MB binary.
+   - A container per run: strongest, too heavy for now.
+   - **Winner: QuickJS-ng in WebAssembly on worker threads.** Pure npm, memory and time capped, nothing from the host reachable.
+   - Editor: CodeMirror 6, lazy-loaded (Monaco too heavy; a textarea overlay has no completion).
+   - Try it: the server's own sandbox (`/code/try`), so results match real runs.
+3. **JSON schema on `output: "json"`.** Built: `json-shape.ts`, checked with Ajv, one retry with the errors.
+4. **Data steps.** Built.
+   - A step kind per operation: eleven nodes to keep in step.
+   - One declarative data step: a new mini-language.
+   - JSONata: a second expression language.
+   - **Winner: code-step helpers and starters, plus two Merge modes.** One engine, nothing new to learn.
+5. **Variables.** Built.
+   - Environment variables: restart needed, no per-workspace values.
+   - A JSON column: no audit, secrets beside plain values.
+   - Connections as the store: wrong shape.
+   - **Winner: a `variables` table, org and workspace rows, secrets sealed apart.** Typed, audited, checked at save.
 
 ### Phase 2: files through the workflow
-6. **Files as step inputs**: `attach: ["{{steps.photo.files}}"]` on role, tool and agent steps. The planner picks
-   only models that accept them, and the estimate counts them.
-7. **An image step** with `sharp`: crop, resize, fit, rotate, composite, text cards and format, chained.
-8. **A media step** with ffmpeg: frame or thumbnail, image plus audio to video, burned-in text, trim, join, and
-   convert. It runs on the job queue with progress shown.
-9. **Signed public links to task files** (HMAC, expiry, revocable, off by default per workspace).
-10. **File storage on disk or S3**, with size limits per workspace.
+6. **Files as step inputs.** Built for role, tool, agent and automation steps, plus brief File fields.
+   - Links in the prompt: providers can't fetch signed-in files.
+   - Provider Files APIs: a second copy and clean-up per provider.
+   - A file part for every module: modules that can't read files drop them silently.
+   - **Winner: base64 parts sent only to modules that say they read them.** No second copy; refused in words otherwise.
+   - Tools, agents, workflows: model-typed base64 corrupts files; links need public access; **winner: Ubyss resolves links and sends each receiver its own form.**
+   - Unclaimed uploads are swept after a day.
+7. **An image step.** Built: `image-step.ts`.
+   - Jimp: slow, blocks the event loop, poor text.
+   - ImageMagick: large binary, long security history.
+   - Cloudinary / imgproxy: files leave, cost per transform.
+   - An image model: slow, priced, not exact.
+   - **Winner: sharp (libvips) in process.** Already a dependency, prebuilt everywhere, off the event loop.
+8. **A media step.** Built: `media-step.ts`.
+   - ffmpeg.wasm: 10–25× slower, files held in memory.
+   - ffmpeg-static: old build, downloaded at install, no updates.
+   - Shotstack / Creatomate / Mux: cost per render, files leave.
+   - fluent-ffmpeg: archived.
+   - **Winner: the system's ffmpeg, spawned with an argument list.** Native speed and distro security updates; inputs probed and allowlisted.
+9. **Signed public links to task files.** Built: `file-links.ts`.
+   - Stateless signed URLs: one link can't be revoked.
+   - A stored random token: a database copy holds working links.
+   - JWTs: a library, and still no revocation.
+   - Object-storage presigned links: files were in Postgres.
+   - **Winner: a row per link, addressed by its id plus an HMAC.** Revocable and listed, token never stored, forgeries refused before the database.
+10. **File storage on disk or S3**, with size limits per workspace, and cloud drives as workspace storage. Built: `file-store.ts`, `storage.ts`, `modules/cloud-storage`.
+   - OpenDAL: its Node package lacks Drive, Dropbox and OneDrive, and is 25 MB native.
+   - rclone: a 60 MB daemon with its own token store.
+   - AWS SDK: heavy, and S3 only.
+   - unstorage / flystorage: no consumer drives.
+   - **Winner: db, disk or S3 (own SigV4) on the server, and drives as `storage@1` connections (Drive, Dropbox, OneDrive, WebDAV, S3-compatible, MEGA).** Small, no native code, one port for every provider, least access each offers, limits per workspace.
 
 ### Phase 3: time, state and the outside world
 11. **A wait step**: for a duration, until a time in a time zone, or until a webhook call. The task parks and a
@@ -94,7 +118,7 @@ Each item ships with:
 ### Phase 4: building and debugging
 18. **A data view in the editor**: each step's last input and output as a table, JSON or fields. Drag a field into
     a setting to insert its path.
-19. **A template editor**: autocomplete for paths and filters, a live preview against sample or pinned data, and
+19. (The code step's part is built, December 2026: see "Code editor" under item 2.) **A template editor**: autocomplete for paths and filters, a live preview against sample or pinned data, and
     errors as you type.
 20. **Pinned and sample data**: freeze a step's output, or paste or edit samples. Pins never run in a published
     version.
@@ -153,6 +177,54 @@ Each item ships with:
 51. **A command line** (`ubyss`): export and import, run a task, and run the security check.
 52. **Embedding and white-label**: run Ubyss inside another product under its own brand. A licence statement in
     the README.
+
+### Phase 9: local and cloud editions, storage plans
+Planned December 2026. Item 10's flat 5 GB per workspace is replaced. Local installs keep everything; the hosted
+cloud gives a small free pool and sells more.
+
+53. **Two editions from one build**: `UBYSS_EDITION=local` (default: desktop app and self-hosting) or `cloud`
+    (our hosted service).
+    - Separate builds: two things to ship and test.
+    - A plan flag per organisation only: can't tell a self-hosted server from ours.
+    - **Winner: one server setting.** Local: files on disk, no limit, no billing code. Cloud: plans, limits, billing.
+54. **Limits per organisation**, with optional caps per workspace under them.
+    - Per workspace: free workspaces would multiply the free space.
+    - Per person: teams share files, and the organisation is who pays.
+    - **Winner: one pool per organisation.** It can't be gamed, and it matches who subscribes.
+55. **Plans as our own entitlements**: tables `plans` and `org_entitlements` (storage bytes, largest file, public
+    links, seats), read locally on every check. Local edition: unlimited.
+    - Tier checks written in code: every price change ships code.
+    - The billing provider's entitlements at check time: a network call per check, tied to one provider.
+    - **Winner: our own tables, written by billing webhooks.** Fast, any provider, and plans change without a release.
+56. **Cloud file bytes in Cloudflare R2** (`UBYSS_FILES=s3`, the client from item 10).
+    - Postgres: several times the cost per GB, and backups swell.
+    - AWS S3: dearer storage, and paid downloads.
+    - Backblaze B2: cheapest storage, but downloads are free only up to 3x what is stored.
+    - **Winner: R2.** $0.015 per GB-month, free downloads, S3 API already built. B2 works with the same code.
+57. **Billing through a merchant of record**, behind a small adapter.
+    - Stripe Billing and Stripe Tax: lowest fees, but we register for and file sales tax in each country.
+    - Lemon Squeezy: Stripe-owned and folding into Stripe's own service; future unclear.
+    - Polar: cheap and open source, but young.
+    - **Winner: Paddle, behind an adapter.** It takes on VAT, sales tax and chargebacks worldwide. Stripe Managed Payments can replace it.
+58. **When an organisation is full**: new files go to its connected drive if it has one. If not, the step fails
+    with "Storage full". Files already kept stay readable. After a downgrade, 30 days' grace, then read-only.
+    Never delete automatically.
+    - Delete the oldest files (n8n's way): quiet data loss.
+    - Stop every task: one full pool halts all work.
+    - Expire free files after 90 days: surprising, and saves little on R2.
+    - **Winner: spill to the drive, otherwise fail that step.** Nothing is lost, and tasks keep running.
+59. **Ubyss Cloud storage as a connection** for local installs: sign in with a Ubyss account and store files in
+    our R2 under that account's plan. One product sells storage to both editions.
+
+Tiers (prices are placeholders, to be set):
+| Plan | Storage per organisation | Largest file | Public links |
+|---|---|---|---|
+| Local | the disk | no limit | yes |
+| Cloud Free | 200 MB | 25 MB | 20 open |
+| Cloud Plus, about $5 a month | 10 GB | 250 MB | yes |
+| Cloud Team, per seat | 25 GB + 5 GB per seat | 1 GB | yes |
+| Storage add-on | +50 GB for about $5 a month | | |
+Connected drives are free on every plan and don't count against the pool.
 
 Not buildable as features: the community (forum, tutorials, consultants). Plan it as launch work: docs site,
 example gallery, videos.

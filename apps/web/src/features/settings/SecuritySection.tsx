@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "../../lib/api";
 import { ago } from "../../lib/format";
-import { Button, Card, ErrorNote, Field, Input, Pill } from "../../ui";
+import { Button, Card, ErrorNote, Field, Input, Pill, Info } from "../../ui";
 
 const KEY = ["security"];
 const digits = (v: string) => v.replace(/\D/g, "").slice(0, 6);
@@ -67,12 +67,12 @@ function TotpCard() {
   return (
     <Card as="section" aria-labelledby="sec-totp" className="flex flex-col gap-4 p-5">
       <div className="flex items-center justify-between gap-2">
-        <h2 id="sec-totp" className="m-0 text-[15px] font-semibold">
+        <h2 id="sec-totp" className="flex items-center gap-1.5 m-0 text-[15px] font-semibold">
           Authenticator app
+          <Info label="About authenticator app">After your password, sign-in asks for a six-digit code from an app like 1Password, Google Authenticator or Authy.</Info>
         </h2>
         {totp?.enabled ? <Pill tone="good">On</Pill> : <Pill>Off</Pill>}
       </div>
-      <p className="m-0 text-xs text-muted">After your password, sign-in asks for a six-digit code from an app like 1Password, Google Authenticator or Authy.</p>
 
       {codes && <RecoveryCodes codes={codes} onDone={() => setCodes(null)} />}
 
@@ -176,12 +176,10 @@ function PasskeysCard() {
 
   return (
     <Card as="section" aria-labelledby="sec-passkeys" className="flex flex-col gap-4 p-5">
-      <h2 id="sec-passkeys" className="m-0 text-[15px] font-semibold">
+      <h2 id="sec-passkeys" className="flex items-center gap-1.5 m-0 text-[15px] font-semibold">
         Passkeys
+        <Info label="About passkeys">Sign in with your fingerprint, face or device PIN instead of a password. A passkey also counts as your second step after a password.</Info>
       </h2>
-      <p className="m-0 text-xs text-muted">
-        Sign in with your fingerprint, face or device PIN instead of a password. A passkey also counts as your second step after a password.
-      </p>
       {security.data?.passkeys.length ? (
         <ul aria-label="Your passkeys" className="m-0 flex list-none flex-col gap-1.5 p-0">
           {security.data.passkeys.map((p) => (

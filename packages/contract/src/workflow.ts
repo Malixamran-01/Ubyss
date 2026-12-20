@@ -111,6 +111,12 @@ export const roleStepSchema = z.object({
     .record(z.string(), z.unknown())
     .refine((s) => JSON.stringify(s).length <= 20_000, "An answer shape is at most 20,000 characters")
     .optional(),
+  /**
+   * Files the model reads with the prompt (MVP item 6): templates that give file links, such as
+   * {{steps.photo.files}} or {{input.product_photo}}. Images and PDFs go to the model as files; text, CSV and
+   * JSON files are put in the prompt. Image, video and audio steps work from the images among them.
+   */
+  attach: z.array(z.string().min(1).max(2_000)).max(20).optional(),
   /** Image, video and audio steps: the shape of what to make. */
   media: z
     .object({
@@ -161,6 +167,12 @@ export const toolStepSchema = z.object({
   role: z.string().min(1),
   /** Tool arguments; each value is a template like the prompt of a role step. */
   args: z.record(z.string(), z.string()).default({}),
+  /**
+   * Arguments that take files: argument name → a template giving file links ({{steps.photo.files}},
+   * {{input.photo}}). The files go in the form the tool's input schema asks for: base64, a data URL, or
+   * { name, mimeType, data } objects, one or a list.
+   */
+  files: z.record(z.string(), z.string().min(1).max(2_000)).optional(),
   retry: retryPolicySchema.optional(),
   timeoutMs: z.number().int().min(1_000).max(3_600_000).default(120_000),
   /** Overrides the connection's per-call price (COST-004). */
@@ -199,6 +211,8 @@ export const agentStepSchema = z.object({
   prompt: z.string().min(1).max(50_000),
   /** Extra named values for the agent, each a template. */
   data: z.record(z.string(), z.string()).default({}),
+  /** Files the agent gets with the task: templates giving file links. Sent only to agents that take files. */
+  attach: z.array(z.string().min(1).max(2_000)).max(20).optional(),
   /** ask: questions go to the inbox. fail: a question fails the step. */
   onQuestion: z.enum(["ask", "fail"]).default("ask"),
   /** Most this step may spend; reserved before it starts (COST). Omitted = the connection's prices. */
@@ -220,6 +234,8 @@ export const automationStepSchema = z.object({
   role: z.string().min(1),
   /** Named values sent to the workflow, each a template. */
   inputs: z.record(z.string(), z.string()).default({}),
+  /** Inputs that carry files: input name → a template giving file links. Each is sent as { name, mimeType, data, bytes } (base64), or a list of them. */
+  files: z.record(z.string(), z.string().min(1).max(2_000)).optional(),
   maxCostUsd: z.number().min(0).max(10_000).optional(),
   retry: retryPolicySchema.optional(),
   timeoutMs: z.number().int().min(10_000).max(7 * 24 * 3_600_000).default(3_600_000),
@@ -312,9 +328,16 @@ export const classifyStepSchema = z.object({
 export const mergeStepSchema = z.object({
   ...baseStep,
   kind: z.literal("merge"),
-  /** first: the first non-empty input (after an If, the branch that ran). concat: all of them. json: an object by step. */
-  mode: z.enum(["first", "concat", "json"]).default("first"),
+  /**
+   * first: the first non-empty input (after an If, the branch that ran). concat: all of them. json: an object by
+   * step. key: lists of records joined on a field, in connector order. position: lists joined item by item.
+   */
+  mode: z.enum(["first", "concat", "json", "key", "position"]).default("first"),
   separator: z.string().max(40).default("\n\n"),
+  /** For key: the field the records share, a name or a dotted path such as "sku" or "product.id". */
+  field: z.string().max(200).optional(),
+  /** For key: inner keeps only records found in every input; left keeps every record of the first; outer keeps all. */
+  keep: z.enum(["inner", "left", "outer"]).default("left"),
 });
 
 /** Text (WF-009): writes its output from a template, with no model and no cost. */
@@ -322,6 +345,180 @@ export const textStepSchema = z.object({
   ...baseStep,
   kind: z.literal("text"),
   template: z.string().min(1).max(50_000),
+});
+
+/**
+ * Code: JavaScript that computes the step's output with no model and no cost. It reads `input`, `steps`
+ * (`steps.plan.output` is parsed JSON when the step wrote JSON, `.text` the text, `.files` the links), `loop`,
+ * `vars`, `now` and `today`, and `return` gives the output. Math.random is seeded from the task and step, so a
+ * run can be replayed; `pick({ reel: 40, carousel: 35 })` makes a weighted choice. No network, files or Node.
+ */
+/** A colour: #rgb, #rrggbb or #rrggbbaa, or "transparent". */
+const imageColour = z.string().regex(/^(#[0-9a-f]{3}|#[0-9a-f]{6}|#[0-9a-f]{8}|transparent)$/i, "A colour is #rgb, #rrggbb, #rrggbbaa or transparent");
+/** Where on the image: the middle, a side or a corner. */
+export const IMAGE_GRAVITIES = ["centre", "north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest"] as const;
+const gravity = z.enum(IMAGE_GRAVITIES).default("centre");
+const side = z.number().int().min(1).max(8_000);
+
+/** One operation of an image step, applied in order (MVP item 7). */
+export const imageOpSchema = z.discriminatedUnion("op", [
+  /** Make it this size. fit: cover crops to fill, contain letterboxes, fill stretches, inside and outside keep the shape. */
+  z.object({
+    op: z.literal("resize"),
+    width: side.optional(),
+    height: side.optional(),
+    fit: z.enum(["cover", "contain", "fill", "inside", "outside"]).default("cover"),
+    /** What cover keeps, and where contain places the image. "attention" keeps the busiest part. */
+    position: z.enum([...IMAGE_GRAVITIES, "attention", "entropy"]).default("centre"),
+    /** The bars contain adds. */
+    background: imageColour.default("transparent"),
+    /** Never make a small image bigger. */
+    noEnlarge: z.boolean().default(false),
+  }).refine((o) => o.width || o.height, "A resize needs a width, a height or both"),
+  /** Cut out a rectangle, in pixels from the top left. */
+  z.object({ op: z.literal("crop"), left: z.number().int().min(0), top: z.number().int().min(0), width: side, height: side }),
+  /** Turn it; corners a turn opens up get the background. */
+  z.object({ op: z.literal("rotate"), angle: z.number().min(-360).max(360), background: imageColour.default("transparent") }),
+  /** Mirror it. */
+  z.object({ op: z.literal("flip"), direction: z.enum(["horizontal", "vertical"]) }),
+  /** Put another image on top: a logo, a badge. file is a template giving a file link. */
+  z.object({
+    op: z.literal("overlay"),
+    file: z.string().min(1).max(2_000),
+    gravity,
+    /** Its width, as a share of the image's width (0.2 = a fifth). Left out: its own size. */
+    scale: z.number().min(0.01).max(1).optional(),
+    /** Space from the edge it sits against, in pixels. */
+    margin: z.number().int().min(0).max(2_000).default(0),
+    opacity: z.number().min(0).max(1).default(1),
+  }),
+  /** Write text on it: a title on a card, a caption. text is a template. */
+  z.object({
+    op: z.literal("text"),
+    text: z.string().min(1).max(2_000),
+    gravity,
+    font: z.enum(["sans", "serif", "mono"]).default("sans"),
+    bold: z.boolean().default(false),
+    /** Letter height in pixels. */
+    size: z.number().int().min(6).max(600).default(48),
+    colour: imageColour.default("#ffffff"),
+    /** A box behind the text, for reading over a photo. */
+    background: imageColour.optional(),
+    /** Space inside the box, and from the image's edge, in pixels. */
+    padding: z.number().int().min(0).max(400).default(24),
+    /** Lines wrap at this share of the image's width. */
+    width: z.number().min(0.1).max(1).default(0.9),
+    align: z.enum(["left", "centre", "right"]).default("left"),
+  }),
+  /** Blur or sharpen, or make it black and white. */
+  z.object({ op: z.literal("adjust"), blur: z.number().min(0).max(100).optional(), sharpen: z.boolean().optional(), greyscale: z.boolean().optional() }),
+  /** Save as this format. Without it, PNG. */
+  z.object({ op: z.literal("format"), type: z.enum(["png", "jpeg", "webp", "avif"]), quality: z.number().int().min(1).max(100).default(85) }),
+]);
+export type ImageOp = z.infer<typeof imageOpSchema>;
+
+/**
+ * Edits images in the task, with no model and no cost (MVP item 7): resize, crop, rotate, flip, overlay a logo,
+ * write text and pick a format, in order. It starts from the files `from` gives, or from a blank `canvas` for a
+ * card; with `each`, every file is done the same way. What it makes is kept like any step's files.
+ */
+export const imageStepSchema = z
+  .object({
+    ...baseStep,
+    kind: z.literal("image"),
+    /** A template giving file links: {{steps.photo.files}} or {{input.photo}}. Left out: start from the canvas. */
+    from: z.string().min(1).max(2_000).optional(),
+    /** A blank image to start from, for cards made from text. */
+    canvas: z.object({ width: side, height: side, background: imageColour.default("#0b0b0c") }).optional(),
+    /** Do every image `from` gives; else only the first. At most 50. */
+    each: z.boolean().default(false),
+    ops: z.array(imageOpSchema).max(30).default([]),
+    /** The file name, a template, without the extension. Left out: the step's key. */
+    name: z.string().max(200).optional(),
+  })
+  .refine((s) => s.from || s.canvas, "An image step starts from files (from) or a blank canvas");
+
+const mediaSeconds = z.number().min(0).max(86_400);
+/** What a media step can save: video, an animated GIF, or sound. */
+export const MEDIA_FORMATS = ["mp4", "webm", "gif", "mp3", "m4a", "wav", "ogg"] as const;
+const mediaFormat = z.enum(MEDIA_FORMATS);
+const mediaSide = z.number().int().min(16).max(3840);
+
+/** One thing a media step does (MVP item 8). Each step does one; chain steps for more. */
+export const mediaActionSchema = z.discriminatedUnion("do", [
+  /** Stills from a video: one at `at` seconds (the middle when left out), or `count` spread evenly. */
+  z.object({
+    do: z.literal("frame"),
+    at: mediaSeconds.optional(),
+    count: z.number().int().min(1).max(20).default(1),
+    width: mediaSide.optional(),
+    type: z.enum(["jpeg", "png", "webp"]).default("jpeg"),
+  }),
+  /** A part of a video or a sound, from `start` to `end` seconds (the end when left out). */
+  z
+    .object({ do: z.literal("trim"), start: mediaSeconds.default(0), end: mediaSeconds.optional(), format: mediaFormat.optional() })
+    .refine((a) => a.end === undefined || a.end > a.start, "A trim's end comes after its start"),
+  /** Every file `from` gives, one after another. Videos take the first one's size. */
+  z.object({ do: z.literal("join"), format: mediaFormat.optional() }),
+  /** Images shown in turn, over a sound if `from` gives one: `seconds` each, or the sound's length shared out. */
+  z.object({
+    do: z.literal("slideshow"),
+    seconds: z.number().min(0.5).max(600).optional(),
+    width: mediaSide.optional(),
+    height: mediaSide.optional(),
+    format: z.enum(["mp4", "webm", "gif"]).default("mp4"),
+  }),
+  /** Text burned into a video, from `from` to `until` seconds (all of it when left out). */
+  z.object({
+    do: z.literal("caption"),
+    text: z.string().min(1).max(2_000),
+    position: z.enum(["top", "middle", "bottom"]).default("bottom"),
+    size: z.number().int().min(8).max(300).default(48),
+    colour: imageColour.default("#ffffff"),
+    background: imageColour.optional(),
+    from: mediaSeconds.optional(),
+    until: mediaSeconds.optional(),
+    format: mediaFormat.optional(),
+  }),
+  /** Another format: a video as WebM or GIF, the sound of a video as MP3, and so on. */
+  z.object({
+    do: z.literal("convert"),
+    format: mediaFormat,
+    width: mediaSide.optional(),
+    fps: z.number().int().min(1).max(60).optional(),
+    mute: z.boolean().default(false),
+  }),
+]);
+export type MediaAction = z.infer<typeof mediaActionSchema>;
+
+/**
+ * Works on video and sound with ffmpeg, with no model and no cost (MVP item 8): a frame or thumbnails, a trim,
+ * a join, images and a sound made into a video, a caption burned in, or another format. It runs as the task's
+ * job, shows how far it has got, and keeps what it makes as the step's files.
+ */
+export const mediaStepSchema = z.object({
+  ...baseStep,
+  kind: z.literal("media"),
+  /** A template giving file links: {{steps.clip.files}}, {{input.video}}, or several lines of them. */
+  from: z.string().min(1).max(2_000),
+  action: mediaActionSchema,
+  /** The file name, a template, without the extension. Left out: the step's key. */
+  name: z.string().max(200).optional(),
+  /** The most it may take, in seconds. */
+  timeoutSec: z.number().int().min(10).max(1_800).default(600),
+});
+
+export const codeStepSchema = z.object({
+  ...baseStep,
+  kind: z.literal("code"),
+  code: z.string().min(1).max(50_000),
+  /** json: the returned value as JSON (the default). text: a string as it is, anything else as JSON. */
+  output: z.enum(["json", "text"]).default("json"),
+  /** How long it may run. Data steps finish in milliseconds; the limit stops loops that never end. */
+  timeoutMs: z.number().int().min(100).max(10_000).default(2_000),
+  memoryMb: z.number().int().min(8).max(256).default(64),
+  /** Fixes Math.random's seed, to test a step or replay a choice. Otherwise it follows from the task and attempt. */
+  seed: z.number().int().min(0).max(4_294_967_295).optional(),
 });
 
 /** Stop (WF-009): ends the task here, as done with a result or as failed with a reason. */
@@ -343,6 +540,9 @@ export const stepSchema = z.discriminatedUnion("kind", [
   branchStepSchema,
   classifyStepSchema,
   mergeStepSchema,
+  codeStepSchema,
+  imageStepSchema,
+  mediaStepSchema,
   textStepSchema,
   stopStepSchema,
 ]);
@@ -350,6 +550,9 @@ export type BranchStep = z.infer<typeof branchStepSchema>;
 export type ClassifyStep = z.infer<typeof classifyStepSchema>;
 export type MergeStep = z.infer<typeof mergeStepSchema>;
 export type TextStep = z.infer<typeof textStepSchema>;
+export type CodeStep = z.infer<typeof codeStepSchema>;
+export type ImageStep = z.infer<typeof imageStepSchema>;
+export type MediaStep = z.infer<typeof mediaStepSchema>;
 export type StopStep = z.infer<typeof stopStepSchema>;
 export type RoleStep = z.infer<typeof roleStepSchema>;
 export type ApprovalStep = z.infer<typeof approvalStepSchema>;
@@ -396,7 +599,7 @@ export type CanvasNote = z.infer<typeof canvasNoteSchema>;
 
 /** Steps whose failure a connector can catch: the ones that call something. */
 export const canFail = (s: Step) =>
-  s.kind === "role" || s.kind === "tool" || s.kind === "lookup" || s.kind === "workspace" || s.kind === "classify" || s.kind === "agent" || s.kind === "automation";
+  s.kind === "role" || s.kind === "tool" || s.kind === "lookup" || s.kind === "workspace" || s.kind === "classify" || s.kind === "agent" || s.kind === "automation" || s.kind === "code" || s.kind === "image" || s.kind === "media" || (s.kind === "merge" && (s.mode === "key" || s.mode === "position"));
 
 /** The named outputs of a step: an If/Switch's cases and "else", an AI router's categories and "other". */
 export function portsOf(s: Step): { key: string; label: string }[] {
@@ -614,10 +817,12 @@ export function wouldCycle(def: Pick<WorkflowDefinition, "steps">, from: string,
 
 /**
  * Rename a step and every reference to it: needs, revises, the output,
- * the layout and {{steps.key...}} in templates.
+ * the layout, {{steps.key...}} in templates and steps.key in code steps.
  */
 export function renameStep(def: WorkflowDefinition, from: string, to: string): WorkflowDefinition {
-  const ref = new RegExp(`(\\{\\{\\s*steps\\.)${from}(?=[.\\s}])`, "gi");
+  const ref = new RegExp(`(\\{\\{\\s*steps\\.)${from}(?=[.\\s}|\\[])`, "gi");
+  // In code: steps.key and steps["key"].
+  const inCode = new RegExp(`(\\bsteps\\.)${from}\\b|(\\bsteps\\[\\s*["'])${from}(?=["']\\s*\\])`, "g");
   const swap = (k: string) => (k === from ? to : k);
   const text = (t: string) => t.replace(ref, `$1${to}`);
   const steps = def.steps.map((s): Step => {
@@ -629,17 +834,30 @@ export function renameStep(def: WorkflowDefinition, from: string, to: string): W
     };
     switch (base.kind) {
       case "role":
-        return { ...base, prompt: text(base.prompt) };
+        return { ...base, prompt: text(base.prompt), ...(base.attach ? { attach: base.attach.map(text) } : {}) };
       case "approval":
         return { ...base, show: text(base.show), revises: base.revises.map(swap) };
       case "tool":
-        return { ...base, args: Object.fromEntries(Object.entries(base.args).map(([k, v]) => [k, text(v)])) };
+        return {
+          ...base,
+          args: Object.fromEntries(Object.entries(base.args).map(([k, v]) => [k, text(v)])),
+          ...(base.files ? { files: Object.fromEntries(Object.entries(base.files).map(([k, v]) => [k, text(v)])) } : {}),
+        };
       case "lookup":
         return { ...base, query: text(base.query) };
       case "agent":
-        return { ...base, prompt: text(base.prompt), data: Object.fromEntries(Object.entries(base.data).map(([k, v]) => [k, text(v)])) };
+        return {
+          ...base,
+          prompt: text(base.prompt),
+          data: Object.fromEntries(Object.entries(base.data).map(([k, v]) => [k, text(v)])),
+          ...(base.attach ? { attach: base.attach.map(text) } : {}),
+        };
       case "automation":
-        return { ...base, inputs: Object.fromEntries(Object.entries(base.inputs).map(([k, v]) => [k, text(v)])) };
+        return {
+          ...base,
+          inputs: Object.fromEntries(Object.entries(base.inputs).map(([k, v]) => [k, text(v)])),
+          ...(base.files ? { files: Object.fromEntries(Object.entries(base.files).map(([k, v]) => [k, text(v)])) } : {}),
+        };
       case "workspace":
         return {
           ...base,
@@ -651,10 +869,26 @@ export function renameStep(def: WorkflowDefinition, from: string, to: string): W
         return { ...base, value: text(base.value) };
       case "text":
         return { ...base, template: text(base.template) };
+      case "image":
+        return {
+          ...base,
+          ...(base.from ? { from: text(base.from) } : {}),
+          ...(base.name ? { name: text(base.name) } : {}),
+          ops: base.ops.map((o) => (o.op === "overlay" ? { ...o, file: text(o.file) } : o.op === "text" ? { ...o, text: text(o.text) } : o)),
+        };
+      case "media":
+        return {
+          ...base,
+          from: text(base.from),
+          ...(base.name ? { name: text(base.name) } : {}),
+          action: base.action.do === "caption" ? { ...base.action, text: text(base.action.text) } : base.action,
+        };
       case "stop":
         return { ...base, message: text(base.message) };
       case "merge":
         return base;
+      case "code":
+        return { ...base, code: base.code.replace(inCode, (_m, dot: string | undefined, bracket: string | undefined) => `${dot ?? bracket}${to}`) };
     }
   });
   const layout = def.layout ? Object.fromEntries(Object.entries(def.layout).map(([k, v]) => [swap(k), v])) : undefined;
@@ -741,7 +975,8 @@ function findCycle(needs: Map<string, string[]>): string[] | null {
 export const inputFieldSchema = z.object({
   key: z.string().regex(/^[a-z][a-z0-9_]*$/),
   label: z.string(),
-  type: z.enum(["text", "longtext"]).default("text"),
+  /** file: a file chosen when the task starts (at most 50 MB); templates read it as its link. */
+  type: z.enum(["text", "longtext", "file"]).default("text"),
   required: z.boolean().default(true),
   placeholder: z.string().optional(),
   /** Set once in the workflow: used whenever a task's brief leaves the field empty. */
@@ -789,6 +1024,9 @@ export const workspaceTemplateSchema = z.object({
 export type WorkspaceTemplate = z.infer<typeof workspaceTemplateSchema>;
 
 /** Validate a brief against a task type's fields (TASK-001). Returns error messages. */
+/** A file field's value: the link of one uploaded file. */
+export const FILE_LINK = /^(?:https?:\/\/[^/\s]+)?\/v1\/files\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export function validateBrief(fields: InputField[], brief: Record<string, unknown>): string[] {
   const errors: string[] = [];
   for (const field of fields) {
@@ -798,6 +1036,7 @@ export function validateBrief(fields: InputField[], brief: Record<string, unknow
       continue;
     }
     if (typeof value !== "string") errors.push(`${field.label} must be text.`);
+    else if (field.type === "file" && !FILE_LINK.test(value)) errors.push(`${field.label} needs a file: upload it first and give its link (/v1/files/…).`);
     else if (value.length > 50_000) errors.push(`${field.label} is longer than 50,000 characters.`);
   }
   const known = new Set(fields.map((f) => f.key));

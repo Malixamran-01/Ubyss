@@ -1,6 +1,6 @@
 import * as Icons from "../../../../ui/icons";
 import { confirmAction } from "../../../../ui/confirm";
-import { dialogOpen } from "../../../../ui/overlay";
+import { dialogOpen, Info } from "../../../../ui/overlay";
 import {
   edgesOf,
   needKey,
@@ -53,8 +53,9 @@ import {
   uniqueKey,
   updateEdge,
   type Draft,
+  MEDIA_LABEL,
 } from "./graph";
-import { StepPanel, TaskTypePanel } from "./Inspector";
+import { EditorVars, StepPanel, TaskTypePanel } from "./Inspector";
 import { WorkflowTriggers } from "../../settings/TriggersCard";
 import { AddMenu, toolLabel } from "./AddMenu";
 import { ConnectorPanel, LoopPanel } from "./Logic";
@@ -66,7 +67,12 @@ interface History {
   saved: string;
   past: Draft[];
   future: Draft[];
+  /** The last change that made an undo step: typing in one step's fields within a moment joins it. */
+  last?: { group: string; at: number };
 }
+
+/** Changes in one group closer together than this are one undo step: a burst of typing, not each key. */
+const TYPING_MS = 1_200;
 
 /** The node editor for one task type (WF-007): a canvas of steps, and a panel for the selected one. */
 export function WorkflowEditor() {
@@ -79,6 +85,13 @@ export function WorkflowEditor() {
     queryKey: ["call-targets"],
     queryFn: api.callTargets,
   });
+  // Variables, for the chips under templates and code. Only editors can read them; others see none.
+  const variables = useQuery({
+    queryKey: ["variables", workspaceId],
+    queryFn: () => api.variables(workspaceId),
+    retry: false,
+  });
+  const varKeys = useMemo(() => (variables.data ?? []).filter((v) => !v.secret).map((v) => v.key).filter((k, i, all) => all.indexOf(k) === i), [variables.data]);
   const connections = useQuery({
     queryKey: ["connections"],
     queryFn: api.connections,
@@ -160,18 +173,22 @@ export function WorkflowEditor() {
     setRestored(false);
   };
 
-  const apply = useCallback((fn: (d: Draft) => Draft, record = true) => {
-    setH((cur) =>
-      cur
-        ? {
-            ...cur,
-            draft: fn(cur.draft),
-            ...(record
-              ? { past: [...cur.past.slice(-60), cur.draft], future: [] }
-              : {}),
-          }
-        : cur,
-    );
+  const apply = useCallback((fn: (d: Draft) => Draft, record = true, group?: string) => {
+    setH((cur) => {
+      if (!cur) return cur;
+      const now = Date.now();
+      const joins = !!group && cur.last?.group === group && now - cur.last.at < TYPING_MS;
+      return {
+        ...cur,
+        draft: fn(cur.draft),
+        ...(record && !joins
+          ? { past: [...cur.past.slice(-60), cur.draft], future: [] }
+          : record
+            ? { future: [] }
+            : {}),
+        ...(record ? { last: group ? { group, at: now } : undefined } : {}),
+      };
+    });
   }, []);
   const checkpoint = useCallback(
     () =>
@@ -328,8 +345,15 @@ export function WorkflowEditor() {
         ? "Whichever branch ran"
         : s.mode === "concat"
           ? "All inputs, joined"
-          : "All inputs as JSON";
+          : s.mode === "key"
+            ? `Records matched on ${s.field || "a field"}`
+            : s.mode === "position"
+              ? "Records matched by position"
+              : "All inputs as JSON";
     if (s.kind === "text") return "Writes text, no model";
+    if (s.kind === "code") return "JavaScript, no model";
+    if (s.kind === "image") return `${s.ops.length} edit${s.ops.length === 1 ? "" : "s"}${s.from ? (s.each ? ", every image" : "") : " on a blank card"}, no model`;
+    if (s.kind === "media") return `${MEDIA_LABEL[s.action.do]}, no model`;
     if (s.kind === "stop")
       return s.outcome === "succeed"
         ? "Ends the task: done"
@@ -603,6 +627,7 @@ export function WorkflowEditor() {
   const canDelete = !isNew && w.taskTypes.length > 1;
 
   return (
+    <EditorVars.Provider value={varKeys}>
     <main
       data-scroll-lock-allow={full ? "" : undefined}
       className={
@@ -815,7 +840,7 @@ export function WorkflowEditor() {
               step={step}
               ws={w}
               targets={targets.data ?? []}
-              onChange={(next) => apply((d) => replaceStep(d, step.key, next))}
+              onChange={(next) => apply((d) => replaceStep(d, step.key, next), true, `step:${step.key}`)}
               onRename={(to) => {
                 if (draft.workflow.steps.some((s) => s.key === to))
                   return `Another step is already called "${to}".`;
@@ -857,16 +882,14 @@ export function WorkflowEditor() {
           ) : (
             <>
               <div className="flex flex-col gap-1">
-                <h2 className="m-0 text-[15px] font-semibold">
+                <h2 className="m-0 flex items-center gap-2 text-[15px] font-semibold">
                   {selected?.type === "brief" ? "Brief" : "Task type"}
+                  <Info label="How to build a workflow">
+                    Add steps with + Add. Drag from a step's right-hand dot to another step to say it runs after it, or use
+                    Runs after in a step's settings. Click a connector's label to make it conditional, a failure path, or to
+                    give the next step an instruction.
+                  </Info>
                 </h2>
-                <p className="m-0 text-xs text-muted">
-                  Add steps with + Add. Drag from a step's right-hand dot to
-                  another step to say it runs after it, or use "Runs after" in a
-                  step's settings. Click a connector's label to make it
-                  conditional (Only if, Otherwise), a failure path, or to give
-                  the next step an instruction.
-                </p>
               </div>
               <TaskTypePanel draft={draft} onChange={(d) => apply(() => d)} />
               {ws.data ? (
@@ -900,10 +923,7 @@ export function WorkflowEditor() {
             </>
           )}
           {step ? (
-            <p className="m-0 text-xs text-muted">
-              Changes apply to new tasks once you save. Tasks already running
-              keep the workflow they started with.
-            </p>
+            <p className="m-0 text-xs text-muted">Changes apply to new tasks once saved</p>
           ) : null}
         </aside>
       </div>
@@ -930,6 +950,7 @@ export function WorkflowEditor() {
         />
       </Modal>
     </main>
+    </EditorVars.Provider>
   );
 }
 

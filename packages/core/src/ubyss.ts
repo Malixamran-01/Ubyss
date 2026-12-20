@@ -1,3 +1,7 @@
+import { sweepUploads } from "./files";
+import { configureFileLinks, FileLinks, sweepLinks } from "./file-links";
+import { configureFileStore, sweepTombstones, DEFAULT_WORKSPACE_LIMIT, type BlobStore } from "./file-store";
+import { WorkspaceStorage } from "./storage";
 import { Search } from "./search";
 import { AgentConnects } from "./agent-connects";
 import { Feedback } from "./feedback";
@@ -23,6 +27,8 @@ import { Orchestrator, type OrchestratorOptions } from "./orchestrator";
 import { OtelExporter, type OtelOptions } from "./otel";
 import { Policies } from "./policies";
 import { SecretVault } from "./secrets";
+import { Variables } from "./variables";
+import { CodeTry } from "./code-try";
 import { Triggers } from "./triggers";
 import { configureCause } from "./cause";
 import { hkdfSync } from "node:crypto";
@@ -46,6 +52,8 @@ export interface UbyssOptions {
   otel?: OtelOptions;
   /** Relying party for passkeys (ACC-002). Defaults to localhost. */
   webauthn?: WebAuthnConfig;
+  /** Where file bytes go (MVP item 10): the server's store (null keeps them in the database) and the default workspace limit. */
+  files?: { store?: BlobStore | null; workspaceLimitBytes?: number };
   /** The plugin catalogue: the MCP registry to search (null turns the directory off), and the base URL OAuth sign-ins return to. */
   gmail?: { clientId: string; clientSecret: string };
   plugins?: { registry?: string | null; publicUrl?: string; /** Sign in with ChatGPT: this host's stable, opaque id. */ hostId?: string };
@@ -79,6 +87,8 @@ export interface Ubyss {
   passwordResets: PasswordResets;
   /** Feedback people send and errors the app and server catch (ACC-008). */
   feedback: Feedback;
+  variables: Variables;
+  codeTry: CodeTry;
   /** Agents connecting by code, approved by a signed-in person (RFC 8628). */
   agentConnects: AgentConnects;
   mfa: SecondFactors;
@@ -88,6 +98,8 @@ export interface Ubyss {
   oauth: OAuthFlows;
   /** Tasks and workflows across every workspace the caller can see. */
   search: Search;
+  fileLinks: FileLinks;
+  storage: WorkspaceStorage;
   /** Make sure an owner org and user exist; returns them. Single-user until accounts land (ACC-001). */
   bootstrapOwner(input?: { email?: string; name?: string; orgName?: string }): Promise<Actor>;
   /** Start the engine worker, the outbox relay and periodic health checks. */
@@ -110,6 +122,14 @@ export async function createUbyss(opts: UbyssOptions): Promise<Ubyss> {
   const orchestrator = new Orchestrator(opts.db, engine, connections, bus, opts.orchestrator);
   const insights = new Insights(opts.db);
   const publicUrl = opts.notifications?.publicUrl ?? opts.plugins?.publicUrl ?? "http://localhost:8787";
+  configureFileLinks({ key: Buffer.from(hkdfSync("sha256", opts.masterKey, KEY_SALT, "file-link-key", 32)), publicUrl });
+  const fileLinks = new FileLinks(opts.db);
+  configureFileStore({
+    server: opts.files?.store ?? null,
+    defaultLimit: opts.files?.workspaceLimitBytes ?? DEFAULT_WORKSPACE_LIMIT,
+    connection: (orgId, id) => connections.storagePort(orgId, id),
+  });
+  const storage = new WorkspaceStorage(opts.db, connections);
   configureCause({ key: Buffer.from(hkdfSync("sha256", opts.masterKey, KEY_SALT, "trigger-cause-key", 32)), publicUrl });
   const triggers = new Triggers(opts.db, orchestrator, connections, registry, { publicUrl, masterKey: opts.masterKey });
   const channels = new Channels(opts.db, connections, registry, orchestrator, { publicUrl, masterKey: opts.masterKey });
@@ -127,6 +147,7 @@ export async function createUbyss(opts: UbyssOptions): Promise<Ubyss> {
 
   let worker: EngineWorker | undefined;
   let healthTimer: NodeJS.Timeout | undefined;
+  let uploadsTimer: NodeJS.Timeout | undefined;
   let owner: Actor | undefined;
 
   return {
@@ -148,12 +169,16 @@ export async function createUbyss(opts: UbyssOptions): Promise<Ubyss> {
     notifier,
     passwordResets: new PasswordResets(opts.db, { mailer: opts.notifications?.mailer, publicUrl }),
     feedback: new Feedback(opts.db, { mailer: opts.notifications?.mailer, publicUrl }),
+    variables: new Variables(opts.db, vault),
+    codeTry: new CodeTry(opts.db),
     agentConnects: new AgentConnects(opts.db, accounts, publicUrl),
     mfa,
     devices,
     plugins,
     oauth,
     search,
+    fileLinks,
+    storage,
 
     async bootstrapOwner(input = {}) {
       const [existing] = await opts.db.query<{ org_id: string; user_id: string }>(
@@ -189,11 +214,21 @@ export async function createUbyss(opts: UbyssOptions): Promise<Ubyss> {
           if (owner) void connections.checkAll(owner).catch(() => {});
         }, every);
       }
+      // Uploads no task claimed within a day go, once an hour.
+      const sweep = () => {
+        void sweepUploads(opts.db).catch(() => {});
+        void sweepLinks(opts.db).catch(() => {});
+        void sweepTombstones(opts.db).catch(() => {});
+      };
+      sweep();
+      uploadsTimer = setInterval(sweep, 60 * 60_000);
+      uploadsTimer.unref?.();
       return worker;
     },
 
     async stop() {
       clearInterval(healthTimer);
+      clearInterval(uploadsTimer);
       catalog.stop();
       await triggers.stop();
       await worker?.stop();

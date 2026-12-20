@@ -20,6 +20,8 @@ ENV NODE_ENV=production \
     UBYSS_DATA_DIR=/data
 WORKDIR /app
 COPY --from=build --chown=node:node /app /app
+# Fonts for image-step text and captions (sans, serif and mono), and ffmpeg for media steps (Debian's build, kept patched by the distribution).
+RUN apt-get update && apt-get install -y --no-install-recommends fonts-dejavu-core fontconfig ffmpeg && rm -rf /var/lib/apt/lists/*
 RUN mkdir -p /data && chown node:node /data
 USER node
 VOLUME ["/data"]

@@ -81,12 +81,17 @@ export interface ModelInfo {
   /** Most tokens the model writes in one call. */
   maxOutputTokens?: number;
   /** What the model can do, where the catalog knows. */
-  supports?: { tools?: boolean; vision?: boolean; json?: boolean; reasoning?: boolean };
+  supports?: { tools?: boolean; vision?: boolean; pdf?: boolean; json?: boolean; reasoning?: boolean };
 }
 
 export interface ChatMessage {
   role: "user" | "assistant";
   content: string;
+  /**
+   * Files the model reads with this message: images and PDFs, as bytes. Only sent to a module whose model port
+   * says it `reads` them; text files are put in `content` instead.
+   */
+  attachments?: MediaFile[];
 }
 
 export interface GenerateRequest {
@@ -166,6 +171,29 @@ export interface ModelPortV1 {
    * leave it out, and steps that ask them for media fail before any spend.
    */
   generateMedia?(req: MediaRequest, ctx: CallContext): Promise<MediaResult>;
+  /**
+   * The files this module can hand its models with a message (ChatMessage.attachments). A module that leaves it
+   * out is never sent files: a step that attaches one fails before any spend, instead of the files being dropped.
+   */
+  reads?: FileReads | (() => Promise<FileReads>);
+}
+
+/** Which files a model can read with a message. */
+export interface FileReads {
+  image?: boolean;
+  pdf?: boolean;
+}
+
+/**
+ * A file handed to an agent, a tool or an outside workflow, as plain JSON so it crosses CMP, bridges and HTTP:
+ * the bytes are base64.
+ */
+export interface FileInput {
+  name: string;
+  mimeType: string;
+  /** The bytes, base64. */
+  data: string;
+  bytes: number;
 }
 
 // ----------------------------------------------------------------- Tool port
@@ -203,6 +231,8 @@ export interface AgentRunInput {
   skill?: string;
   text: string;
   data?: Record<string, unknown>;
+  /** Files the step attaches. Only sent to a port whose `takesFiles` says so. */
+  files?: FileInput[];
 }
 
 /**
@@ -229,6 +259,11 @@ export type AgentEvent =
  * finished run yields its final event again.
  */
 export interface AgentPortV1 {
+  /**
+   * The agent takes files with a run (AgentRunInput.files). Left out: a step that attaches files fails before any
+   * spend, instead of the files being dropped. A function when the answer comes from the module process (CMP).
+   */
+  takesFiles?: boolean | (() => Promise<boolean>);
   listSkills(): Promise<AgentSkill[]>;
   startRun(input: AgentRunInput, ctx: CallContext): Promise<AgentRunHandle>;
   streamEvents(handle: AgentRunHandle, ctx: CallContext): AsyncIterable<AgentEvent>;
@@ -505,6 +540,20 @@ export interface TriggerPortV1 {
 }
 
 /**
+ * Storage port: a place outside the server that keeps a workspace's files (a bucket, a cloud drive, a
+ * WebDAV share). Core decides names, sizes and limits and keeps the index; the module only moves bytes.
+ */
+export interface StoragePortV1 {
+  /** Keep a file under `path` ("<workspace>/<yyyy-mm>/<id>-<name>"); returns the key to read it back with. */
+  put(path: string, data: Uint8Array, mimeType: string, ctx?: { signal?: AbortSignal }): Promise<{ key: string }>;
+  get(key: string, ctx?: { signal?: AbortSignal }): Promise<Uint8Array>;
+  /** Remove for good. A key that is already gone is not an error. */
+  delete(key: string, ctx?: { signal?: AbortSignal }): Promise<void>;
+  /** Space on the account, when the service says: bytes used and in all (null when there is no fixed size). */
+  space?(ctx?: { signal?: AbortSignal }): Promise<{ used: number; total: number | null }>;
+}
+
+/**
  * The ports a module instance provides. Ports without an implementation yet
  * are typed as `unknown` so modules can be declared before core supports them.
  */
@@ -518,7 +567,7 @@ export interface PortImplementations {
   channel?: ChannelPortV1;
   speech?: import("./speech").SpeechPortV1;
   device?: unknown;
-  storage?: unknown;
+  storage?: StoragePortV1;
   media?: unknown;
   identity?: unknown;
   secrets?: unknown;

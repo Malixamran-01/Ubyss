@@ -18,15 +18,19 @@ import {
   type WorkspaceStep,
 } from "@ubyss/contract";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useId, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useId, useRef, useState, type ReactNode } from "react";
 import { api } from "../../../../lib/api";
 import { useWorkspaceCan } from "../../../../lib/auth";
 import { ClockIcon } from "../../../../ui/icons";
 import { useWriteToolChecks } from "./writeTools";
-import { Button, cx, ErrorNote, Field, Fold, Input, PlainErrorText, Segmented, Select, StatusGlyph, Textarea, Tile } from "../../../../ui";
+import { Button, cx, ErrorNote, Field, Fold, Info, Input, PlainErrorText, Segmented, Select, StatusGlyph, Textarea, Tile } from "../../../../ui";
 import { NodePicker, type NodeValue } from "../../../connections/NodePicker";
+import { fileSources, NO_FILES_YET } from "./graph";
+import { ImageFields } from "./ImageFields";
+import { MediaFields } from "./MediaFields";
 import { CONNECTOR_LOOK, KIND_LOOK, loopLabel, needFrom, newLoop, resultKey, titleOf, type Draft } from "./graph";
 import { BranchFields, ClassifyFields, MergeFields, StopFields, TextFields } from "./Logic";
+import { CodeFields } from "./CodeFields";
 
 const KEY_RE = /^[a-z][a-z0-9_]{0,47}$/;
 const toKey = (s: string) =>
@@ -45,6 +49,9 @@ interface Ref {
 }
 
 /** A template box with buttons that insert {{...}} references where the cursor is. */
+/** The variable names a workflow here can read (secrets left out), for the chips under templates and code. */
+export const EditorVars = createContext<string[]>([]);
+
 export function TemplateField({
   label,
   value,
@@ -64,6 +71,8 @@ export function TemplateField({
 }) {
   const id = useId();
   const ref = useRef<HTMLTextAreaElement>(null);
+  const vars = useContext(EditorVars);
+  refs = [...refs, ...vars.map((k) => ({ label: `vars.${k}`, token: `{{vars.${k}}}` }))];
   const insert = (token: string) => {
     const el = ref.current;
     const at = el?.selectionStart ?? value.length;
@@ -110,7 +119,8 @@ export function refsFor(draft: Draft, key: string | null, loop = false): Ref[] {
       out.push({ label: `${k}.output`, token: `{{steps.${k}.output}}` });
       // Steps that make files also offer links to them.
       const up = draft.workflow.steps.find((s) => s.key === k);
-      if (up?.kind === "role" && MEDIA.has(up.output)) out.push({ label: `${k}.files`, token: `{{steps.${k}.files}}` });
+      if ((up?.kind === "role" && MEDIA.has(up.output)) || up?.kind === "image" || up?.kind === "media")
+        out.push({ label: `${k}.files`, token: `{{steps.${k}.files}}` }, { label: `${k}.links`, token: `{{steps.${k}.links}}` });
     }
   }
   // Inside a loop (WF-010), or a repeated workspace step.
@@ -262,17 +272,20 @@ export function TaskTypePanel({ draft, onChange }: { draft: Draft; onChange: (d:
       </Field>
 
       <section className="flex flex-col gap-2" aria-labelledby={`${keyId}-brief`}>
-        <h3 id={`${keyId}-brief`} className="m-0 text-[13px] font-medium">
+        <h3 id={`${keyId}-brief`} className="m-0 flex items-center gap-1.5 text-[13px] font-medium">
           Brief fields
+          <Info label="About brief fields">
+            What someone fills in to start a task. Steps read them as {"{{input.key}}"}. The first is what people type in the task box; give
+            the others a default, like an audience, and nobody has to fill them in each time.
+          </Info>
         </h3>
-        <p className="m-0 text-xs text-muted">What someone fills in to start a task. Steps read them as {"{{input.key}}"}. The first is what people type in the task box; give the others a default, like an audience, and nobody has to fill them in each time.</p>
         {draft.inputFields.map((f, i) => (
           <div key={i} className="flex flex-col gap-1.5 rounded-[10px] border border-line p-2.5">
             <div className="flex gap-2">
               <Input aria-label={`Field ${i + 1} label`} value={f.label} onChange={(e) => setField(i, { label: e.target.value })} className="!h-8 text-[13px]" />
               <Input aria-label={`Field ${i + 1} key`} value={f.key} onChange={(e) => setField(i, { key: toKey(e.target.value) })} className="!h-8 w-32 font-mono text-[12px]" />
             </div>
-            {i > 0 ? (
+            {i > 0 && f.type !== "file" ? (
               <Input
                 aria-label={`Field ${i + 1} default`}
                 value={f.default ?? ""}
@@ -282,9 +295,17 @@ export function TaskTypePanel({ draft, onChange }: { draft: Draft; onChange: (d:
               />
             ) : null}
             <div className="flex flex-wrap items-center gap-3 text-xs">
-              <label className="flex items-center gap-1.5">
-                <input type="checkbox" checked={f.type === "longtext"} onChange={(e) => setField(i, { type: e.target.checked ? "longtext" : "text" })} /> Long text
-              </label>
+              <Segmented
+                label={`Field ${i + 1} type`}
+                value={f.type}
+                onChange={(type) => setField(i, type === "file" ? { type, default: undefined } : { type })}
+                options={[
+                  { value: "text", label: "Text" },
+                  { value: "longtext", label: "Long text" },
+                  // The first field is the task's main box, so it stays text.
+                  ...(i > 0 ? [{ value: "file" as const, label: "File" }] : []),
+                ]}
+              />
               <label className="flex items-center gap-1.5">
                 <input type="checkbox" checked={f.required} onChange={(e) => setField(i, { required: e.target.checked })} /> Required
               </label>
@@ -387,7 +408,10 @@ export function StepPanel({
         <Tile text={look.short} palette={look.palette} mark={look.mark} size={32} />
         <div className="flex min-w-0 flex-1 flex-col">
           <h2 className="m-0 truncate text-[15px] font-medium">{titleOf(step)}</h2>
-          <span className="text-xs text-muted">{look.help}</span>
+          <span className="flex items-center gap-1.5 text-xs text-muted">
+            {look.label}
+            <Info label={`About ${look.label.toLowerCase()} steps`}>{look.help}</Info>
+          </span>
         </div>
       </div>
 
@@ -402,6 +426,9 @@ export function StepPanel({
       {step.kind === "classify" ? <ClassifyFields draft={draft} step={step} ws={ws} onChange={onChange} /> : null}
       {step.kind === "merge" ? <MergeFields step={step} onChange={onChange} /> : null}
       {step.kind === "text" ? <TextFields draft={draft} step={step} onChange={onChange} /> : null}
+      {step.kind === "code" ? <CodeFields draft={draft} step={step} ws={ws} onChange={onChange} /> : null}
+      {step.kind === "image" ? <ImageFields draft={draft} step={step} onChange={onChange} /> : null}
+      {step.kind === "media" ? <MediaFields draft={draft} step={step} onChange={onChange} /> : null}
       {step.kind === "stop" ? <StopFields draft={draft} step={step} onChange={onChange} /> : null}
 
       <Fold
@@ -433,8 +460,10 @@ export function StepPanel({
 
         {incoming.length + outgoing.length ? (
           <section className="flex flex-col gap-1.5" aria-label="Connectors">
-            <span className="text-[13px] text-ink-2">Connectors</span>
-            <p className="m-0 text-xs text-muted">Open one to make it conditional, an otherwise or failure path, or to give the next step an instruction.</p>
+            <span className="flex items-center gap-1.5 text-[13px] text-ink-2">
+              Connectors
+              <Info label="About connectors">Open one to make it conditional, an otherwise or failure path, or to give the next step an instruction.</Info>
+            </span>
             <ul className="m-0 flex list-none flex-col gap-1 p-0">
               {[...incoming, ...outgoing].map((e) => (
                 <li key={`${e.from}-${e.to}`}>
@@ -502,7 +531,7 @@ export function StepPanel({
       )}
 
       <Fold title="Key and switches" summary={<span className="font-mono">{step.key}</span>}>
-        <Field label="Step key" htmlFor={keyId} help={keyError ?? "Other steps read this step's output as {{steps.key.output}}. Renaming updates them."}>
+        <Field label="Step key" htmlFor={keyId} help="Other steps read this step's output as {{steps.key.output}}. Renaming updates them.">
           <Input
             id={keyId}
             value={key}
@@ -512,6 +541,7 @@ export function StepPanel({
             onKeyDown={(e) => e.key === "Enter" && commitKey()}
             className="font-mono text-[13px]"
           />
+          {keyError ? <PlainErrorText raw={keyError} compact /> : null}
         </Field>
 
         <div className="flex flex-col gap-2 text-[13px]">
@@ -533,7 +563,7 @@ export function StepPanel({
             Turn off: skip this step and pass its input on
           </label>
           {isResult && draft.workflow.output !== step.key ? (
-            <p className="m-0 text-xs text-muted">This step's output is the task's result, because it is the last one that writes.</p>
+            <p className="m-0 text-xs text-muted">This is the task's result</p>
           ) : null}
         </div>
       </Fold>
@@ -548,6 +578,94 @@ export function StepPanel({
 const MEDIA = new Set<string>(["image", "video", "audio"]);
 const MEDIA_NOUN: Record<string, string> = { image: "images", video: "videos", audio: "sounds" };
 type RoleStep = Extract<Step, { kind: "role" }>;
+
+/**
+ * Files the model reads with the prompt (MVP item 6): the files of earlier steps that make them, and the brief's
+ * file fields. Images and PDFs reach the model as files; text, CSV and JSON files are put in the prompt.
+ */
+
+/**
+ * Files a model or an agent gets (MVP item 6): the brief's file fields and each earlier step that makes files,
+ * as checkboxes. Entries written by hand (an agent's, say) stay listed with Remove.
+ */
+function AttachFields({ draft, stepKey, chosen, onSet, label, help, warning }: { draft: Draft; stepKey: string; chosen: string[]; onSet: (next: string[]) => void; label: string; help: string; warning?: ReactNode }) {
+  const sources = fileSources(draft, stepKey);
+  const others = chosen.filter((t) => !sources.some((s) => s.ref === t));
+  const toggle = (ref: string, on: boolean) => onSet(on ? [...chosen, ref] : chosen.filter((t) => t !== ref));
+  if (!sources.length && !chosen.length) return <p className="m-0 text-xs text-muted">{NO_FILES_YET}</p>;
+  return (
+    <Field label={label} help={help}>
+      <div className="flex flex-col gap-1.5">
+        {sources.map((s) => (
+          <label key={s.ref} className="flex items-center gap-2 text-[13px] text-ink-2">
+            <input type="checkbox" checked={chosen.includes(s.ref)} onChange={(e) => toggle(s.ref, e.target.checked)} />
+            {s.label}
+            <span className="font-mono text-xs text-muted">{s.ref}</span>
+          </label>
+        ))}
+        {others.map((t) => (
+          <span key={t} className="flex items-center gap-2 text-[13px] text-ink-2">
+            <span className="min-w-0 flex-1 truncate font-mono text-xs">{t}</span>
+            <button type="button" className="text-xs text-ink-2 transition-colors hover:text-ink" onClick={() => toggle(t, false)}>
+              Remove
+            </button>
+          </span>
+        ))}
+        {chosen.length && warning ? (
+          <span className="flex items-center gap-1.5 text-[13px] text-ink">
+            <span className="inline-flex text-warn-ink"><StatusGlyph glyph="wait" size={14} /></span> {warning}
+          </span>
+        ) : null}
+      </div>
+    </Field>
+  );
+}
+
+/**
+ * Named values that carry files, for tool arguments and workflow inputs: a name and where its files come from.
+ * Ubyss fills them when the step runs, so the files never pass through a model.
+ */
+function FileValues({ draft, stepKey, values, onChange, label, help, names }: { draft: Draft; stepKey: string; values: Record<string, string>; onChange: (v: Record<string, string>) => void; label: string; help: string; names?: string[] }) {
+  const sources = fileSources(draft, stepKey);
+  const list = Object.entries(values);
+  const listId = useId();
+  const set = (next: [string, string][]) => onChange(Object.fromEntries(next.filter(([k]) => k)));
+  if (!sources.length && !list.length) return <p className="m-0 text-xs text-muted">{NO_FILES_YET}</p>;
+  return (
+    <section className="flex flex-col gap-2" aria-label={label}>
+      <span className="text-[13px] font-medium">{label}</span>
+      <span className="text-xs text-muted">{help}</span>
+      {names?.length ? (
+        <datalist id={listId}>
+          {names.map((n) => (
+            <option key={n} value={n} />
+          ))}
+        </datalist>
+      ) : null}
+      {list.map(([k, v], i) => (
+        <div key={i} className="flex gap-2">
+          <Input aria-label={`File value ${i + 1} name`} list={names?.length ? listId : undefined} value={k} onChange={(e) => set(list.map((a, j) => (j === i ? [e.target.value.replace(/\s/g, ""), a[1]] : a)))} className="!h-8 w-36 font-mono text-[12px]" />
+          <Select aria-label={`File value ${i + 1} source`} value={v} onChange={(e) => set(list.map((a, j) => (j === i ? [a[0], e.target.value] : a)))} className="!h-8 min-w-0 flex-1 text-[13px]">
+            {sources.some((s) => s.ref === v) ? null : <option value={v}>{v}</option>}
+            {sources.map((s) => (
+              <option key={s.ref} value={s.ref}>
+                {s.label}
+              </option>
+            ))}
+          </Select>
+          <Button size="sm" variant="ghost" onClick={() => set(list.filter((_, j) => j !== i))}>
+            Remove
+          </Button>
+        </div>
+      ))}
+      {sources.length ? (
+        <Button size="sm" className="self-start" onClick={() => set([...list, [names?.find((n) => !(n in values)) ?? `file${list.length + 1}`, sources[0]!.ref]])}>
+          Add a file
+        </Button>
+      ) : null}
+    </section>
+  );
+}
 
 function RoleFields({ draft, step, ws, onChange }: { draft: Draft; step: RoleStep; ws: WorkspaceDetailDto; onChange: (s: Step) => void }) {
   const role = ws.roles.find((r) => r.key === step.role);
@@ -585,6 +703,18 @@ function RoleFields({ draft, step, ws, onChange }: { draft: Draft; step: RoleSte
         onChange={(prompt) => onChange({ ...step, prompt })}
         refs={refsFor(draft, step.key)}
         rows={6}
+      />
+      <AttachFields
+        draft={draft}
+        stepKey={step.key}
+        chosen={step.attach ?? []}
+        onSet={(next) => {
+          const { attach: _a, ...rest } = step;
+          onChange(next.length ? { ...rest, attach: next } : rest);
+        }}
+        label="Files to read"
+        help="Images and PDFs go to the model as files; text, CSV and JSON files go in the prompt. Each file counts as about 1,600 tokens in the estimate"
+        warning={info?.supports?.vision === false ? `${role?.model} can't read images. Choose a model that can in the role, or the step stops before it spends` : undefined}
       />
       {step.output === "json" ? <AnswerShape step={step} onChange={onChange} /> : null}
       {media ? (
@@ -850,6 +980,18 @@ function ToolFields({ draft, step, ws, onChange }: { draft: Draft; step: Extract
           Add an argument
         </Button>
       </section>
+      <FileValues
+        draft={draft}
+        stepKey={step.key}
+        values={step.files ?? {}}
+        onChange={(files) => {
+          const { files: _f, ...rest } = step;
+          onChange(Object.keys(files).length ? { ...rest, files } : rest);
+        }}
+        label="Files for the tool"
+        help="Each argument gets its files in the form the tool asks for: base64, a data URL, or file objects"
+        names={inputs.map((f) => f.key).filter((k) => !(k in step.args))}
+      />
     </>
   );
 }
@@ -939,6 +1081,17 @@ function AgentFields({ draft, step, ws, onChange }: { draft: Draft; step: Extrac
       {role ? <RoleSetup key={`${role.key}:${role.connectionId}:${role.model}`} ws={ws} role={role} /> : null}
       <TemplateField label="Task for the agent" value={step.prompt} onChange={(prompt) => onChange({ ...step, prompt })} refs={refsFor(draft, step.key)} rows={5} />
       <NamedValues draft={draft} stepKey={step.key} label="Data for the agent" noun="Value" values={step.data} onChange={(data) => onChange({ ...step, data })} />
+      <AttachFields
+        draft={draft}
+        stepKey={step.key}
+        chosen={step.attach ?? []}
+        onSet={(next) => {
+          const { attach: _a, ...rest } = step;
+          onChange(next.length ? { ...rest, attach: next } : rest);
+        }}
+        label="Files for the agent"
+        help="A2A agents get them as file parts; CLI agents find them in .ubyss-inputs in their folder. An agent that doesn't take files stops the step before it spends"
+      />
       <Field label="When the agent asks something" htmlFor={qId}>
         <Select id={qId} value={step.onQuestion} onChange={(e) => onChange({ ...step, onQuestion: e.target.value as "ask" | "fail" })}>
           <option value="ask">Ask in the inbox and send the answer back</option>
@@ -957,7 +1110,17 @@ function AutomationFields({ draft, step, ws, onChange }: { draft: Draft; step: E
       <RolePicker ws={ws} port="workflow@1" value={step.role} onChange={(role) => onChange({ ...step, role })} />
       {role ? <RoleSetup key={`${role.key}:${role.connectionId}:${role.model}`} ws={ws} role={role} /> : null}
       <NamedValues draft={draft} stepKey={step.key} label="Inputs sent to the workflow" noun="Input" values={step.inputs} onChange={(inputs) => onChange({ ...step, inputs })} />
-      <p className="m-0 text-xs text-muted">The workflow's result, text or JSON, is this step's output. It may answer at once, be checked on, or call back when done.</p>
+      <FileValues
+        draft={draft}
+        stepKey={step.key}
+        values={step.files ?? {}}
+        onChange={(files) => {
+          const { files: _f, ...rest } = step;
+          onChange(Object.keys(files).length ? { ...rest, files } : rest);
+        }}
+        label="Files sent to the workflow"
+        help="Each input gets { name, mimeType, data, bytes } with the bytes in base64, or a list of them. In n8n, a Convert to File node turns one back into a file"
+      />
       <OutsideLimits step={step} onChange={onChange} />
     </>
   );
@@ -1006,11 +1169,8 @@ function ApprovalFields({
             value={decider.criteria}
             onChange={(criteria) => onChange({ ...step, decider: { ...decider, criteria } })}
             refs={refsFor(draft, step.key)}
+            help={`The model reads what the approval shows and these conditions, then approves, rejects${step.revises.length ? " or asks for changes" : ""} with its reason. Any model works, local or hosted.`}
           />
-          <p className="m-0 -mt-2 text-xs text-muted">
-            The model reads what the approval shows and these conditions, then approves, rejects{step.revises.length ? " or asks for changes" : ""} with its reason. Any model works,
-            local or hosted.
-          </p>
           <span className="-mb-2 text-[13px] font-medium">When it is unsure</span>
           <Segmented
             label="When it is unsure"
@@ -1110,7 +1270,7 @@ function WorkspaceFields({
             ))}
         </Select>
       </Field>
-      <Field label="Task type to run" htmlFor={ttId} help={recursive ? "This workflow runs itself. Set where the inner run stops, or it would never end." : undefined}>
+      <Field label="Task type to run" htmlFor={ttId}>
         <Select
           id={ttId}
           value={called ? step.taskType : ""}
@@ -1131,6 +1291,7 @@ function WorkspaceFields({
             </option>
           ))}
         </Select>
+        {recursive ? <p className="m-0 text-xs text-warn-ink">It runs itself: set where the inner run stops</p> : null}
       </Field>
       {called ? (
         <>

@@ -35,7 +35,7 @@ function describeRoutes(): Map<string, string> {
   for (const file of files) {
     const lines = readFileSync(file, "utf8").split(/\r?\n/);
     lines.forEach((line, i) => {
-      const m = /app\.(get|post|put|patch|delete)\(\s*"([^"]+)"/.exec(line);
+      const m = /\b(?:app|scope)\.(get|post|put|patch|delete)\(\s*"([^"]+)"/.exec(line);
       if (!m) return;
       const comment: string[] = [];
       for (let j = i - 1; j >= 0 && /^\s*\/\//.test(lines[j]!); j--) {

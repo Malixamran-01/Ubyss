@@ -14,7 +14,7 @@ import {
   ErrorNote,
   SectionTitle,
   StatusPill,
-  Tile,
+  Tile, Info,
 } from "../../../ui";
 import { ChevronIcon } from "../../../ui/icons";
 import { useKept } from "../../../lib/kept";
@@ -651,10 +651,12 @@ export function TracePage() {
             Steps appear here as the task starts them.
           </Empty>
         )}
-        <p className="m-0 text-xs text-muted">
-          Bars show when each step ran within the task. A thin grey bar is a
-          task or sub-task; steps under it are its own. Select a row for the
-          node, budget hold, decision and error behind it.
+        <p className="m-0 flex items-center gap-1.5 text-xs text-muted">
+          Reading the timeline
+          <Info label="How to read the timeline">
+            Bars show when each step ran within the task. A thin grey bar is a task or sub-task; steps under it are its own. Select a row
+            for the node, budget hold, decision and error behind it.
+          </Info>
         </p>
       </section>
     </main>

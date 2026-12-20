@@ -14,7 +14,7 @@ const navigation = {
   Text:"document-text", Router:"branching-paths-down", Stop:"stop-circle", Calendar:"calendar",
   Shield:"shield", Globe:"globe", Cart:"cart", Pen:"pen", Cloud:"cloud", Megaphone:"megaphone",
   Headset:"headphones-round", Card:"card", Code:"code", Key:"key", Folder:"folder",
-  Metal:"layers", Badge:"verified-check",
+  Metal:"layers", Badge:"verified-check", Info:"info-circle",
 };
 const controls = {
   Search:"search-01", SignOut:"logout-01", Sun:"sun-03", Moon:"moon-02", Plus:"add-01", Check:"tick-02",
@@ -38,7 +38,7 @@ for (const [group, catalog] of [[navigation, solar], [controls, huge]]) {
     const icon = catalog.icons[id];
     if (!icon) throw new Error(id);
     // Keep the inset symbols distinct from their secondary fill at small sizes.
-    const inset = ["Clock","Result","Problem","Off","Question","Warn","Workflow","Activity"].includes(name);
+    const inset = ["Clock","Result","Problem","Off","Question","Warn","Workflow","Activity","Info"].includes(name);
     const svg = catalog === solar ? icon.body.replaceAll('opacity=".5"', inset ? 'opacity=".38"' : 'opacity=".74"') : icon.body.replaceAll('stroke-width="1.5"', 'stroke-width="1.8"');
     const weight = catalog === solar ? ' stroke="currentColor" strokeWidth={0.35} strokeLinejoin="round"' : '';
     const body = svg.replace(/([a-z]+)-([a-z])(?=[a-z]*=)/g, (_, a, b) => a + b.toUpperCase());

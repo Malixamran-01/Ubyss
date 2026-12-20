@@ -1,4 +1,6 @@
-import { newId, type AgentSkill, type ConnectionDto, type ConnectionStatus, type ConnectionTestDto, type ModelInfo, type PortRef, type ToolInfo, type KnowledgeSource, type WorkflowInfo } from "@ubyss/contract";
+import { newId, type AgentSkill, type ConnectionDto, type ConnectionStatus, type ConnectionTestDto, type ModelInfo, type PortRef, type ToolInfo, type KnowledgeSource, type WorkflowInfo, type StoragePortV1 } from "@ubyss/contract";
+/** The user id for work no person asked for (file storage reads, writes and sweeps). */
+const SYSTEM_USER = "00000000-0000-0000-0000-000000000000";
 import { iso, json, num, type Db, type Queryable } from "@ubyss/db";
 import type { DockedModuleInfo, ModuleInstance } from "@ubyss/module-sdk";
 import { UbyssError, invalid, notFound, type Actor } from "./errors";
@@ -55,6 +57,8 @@ export interface ConnectionInput {
 
 /** OAuth connections: MCP servers signed in with OAuth, and REST APIs with oauth2 signing. */
 const usesOAuth = (config: Record<string, unknown>) => config.auth === "oauth" || config.authType === "oauth2";
+/** Modules that always sign in with OAuth. */
+const OAUTH_MODULES = new Set(["ubyss/gmail", "ubyss/google-drive", "ubyss/dropbox", "ubyss/onedrive"]);
 
 /** A connection's logo: its catalogue entry's, else one for the address it calls. */
 function logoOfConnection(row: ConnectionRow): string | undefined {
@@ -84,7 +88,7 @@ function toDto(row: ConnectionRow, registry?: ModuleRegistry): ConnectionDto {
     createdAt: iso(row.created_at)!,
     pluginId: row.plugin_id ?? null,
     ...(logoOfConnection(row) ? { logo: logoOfConnection(row)! } : {}),
-    ...((row.module_id === "ubyss/gmail" || usesOAuth(row.config)) ? { oauth: { signedIn: row.secret_keys.includes("oauth"), expiresAt: null } } : {}),
+    ...((OAUTH_MODULES.has(row.module_id) || usesOAuth(row.config)) ? { oauth: { signedIn: row.secret_keys.includes("oauth"), expiresAt: null } } : {}),
     ...(row.personal_user_id ? { personal: { userId: row.personal_user_id, name: row.personal_name ?? "its owner" } } : {}),
   };
 }
@@ -291,6 +295,10 @@ export class Connections {
   async remove(actor: Actor, id: string): Promise<void> {
     await this.db.tx(async (q) => {
       await this.row(q, actor, id);
+      const [held] = await q.query<{ n: number }>(`select count(*)::int as n from files where connection_id = $1`, [id]);
+      if (held?.n)
+        throw new UbyssError(409, "It still holds files", `${held.n} task ${held.n === 1 ? "file is" : "files are"} kept in this storage. Delete those tasks, or the workspace, first.`);
+      await q.query(`update workspaces set storage_connection_id = null where storage_connection_id = $1`, [id]);
       await q.query(`update roles set connection_id = null where connection_id = $1`, [id]);
       await q.query(`delete from connections where id = $1`, [id]);
       await audit(q, actor, "connection.deleted", id, {});
@@ -298,11 +306,18 @@ export class Connections {
     this.runtime.evict(id);
   }
 
+  /** A connection's storage port, for file storage (no person is asking: reads, writes and the sweep). */
+  async storagePort(orgId: string, id: string): Promise<StoragePortV1> {
+    const { instance, row } = await this.instance({ orgId, userId: SYSTEM_USER }, id);
+    if (!instance.ports.storage) throw new UbyssError(400, "Not storage", `${row.name} can't keep files.`);
+    return instance.ports.storage;
+  }
+
   /** A live instance for one call. Secrets are decrypted here and stay inside the instance (MOD-009). */
   async instance(actor: Actor, id: string): Promise<{ instance: ModuleInstance; row: ConnectionDto; revision: number }> {
     let row = await this.row(this.db, actor, id);
     if ((row.module_id === "ubyss/gmail" || this.registry.get(row.module_id).manifest.ports.includes("speech@1")) && row.personal_user_id !== actor.userId) throw ownerOnly(row.name);
-    if (this.oauth && (row.module_id === "ubyss/gmail" || usesOAuth(row.config)) && row.secret_id && row.secret_keys.includes("oauth")) {
+    if (this.oauth && (OAUTH_MODULES.has(row.module_id) || usesOAuth(row.config)) && row.secret_id && row.secret_keys.includes("oauth")) {
       const fresh = await this.oauth.refreshIfDue(await this.vault.reveal(this.db, row.secret_id)).catch(() => null);
       if (fresh) {
         await this.writeSecrets(actor, id, fresh, {});

@@ -375,7 +375,9 @@ export function ExecutionMap({ days }: { days: number }) {
     <div className="flex flex-col gap-4">
       <Card as="section" className="flex flex-col gap-3 p-4">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-          <SectionTitle>What called what</SectionTitle>
+          <SectionTitle info="Built from the steps that ran, not from how workspaces are set up. A thicker line is more calls. Point at a box to see only its lines, and click a line to see the tasks behind it.">
+            What called what
+          </SectionTitle>
           <span className="flex-1" />
           <ul
             className="m-0 flex list-none flex-wrap gap-x-3 gap-y-1 p-0 text-xs text-ink-2"
@@ -412,11 +414,6 @@ export function ExecutionMap({ days }: { days: number }) {
         <div className="hidden sm:block">
           <Graph map={map} onOpen={setOpen} />
         </div>
-        <p className="m-0 text-xs text-muted">
-          Built from the steps that ran, not from how workspaces are set up. A
-          thicker line is more calls. Point at a box to see only its lines, and
-          click a line to see the tasks behind it.
-        </p>
       </Card>
 
       <section className="min-w-0 flex flex-col gap-3" aria-label="Calls, as a table">

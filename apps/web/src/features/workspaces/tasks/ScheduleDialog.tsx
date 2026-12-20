@@ -72,7 +72,7 @@ export function ScheduleDialog({ task, workspace, onClose }: { task: RunSummaryD
             <Input id="sch-at" type="time" value={at} onChange={(e) => setAt(e.target.value)} disabled={repeat === "hourly"} />
           </Field>
         </div>
-        <p className="m-0 text-xs text-muted">Times are in your time zone. You can pause or change it under Settings, triggers</p>
+        <p className="m-0 text-xs text-muted">In your time zone. Pause or change it in Settings, Triggers</p>
         <ErrorNote error={save.error ?? full.error} />
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={onClose}>

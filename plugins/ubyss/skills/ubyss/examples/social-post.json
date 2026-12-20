@@ -1,0 +1,122 @@
+{
+  "$comment": "A task type body for POST /v1/workspaces/:id/task-types. Needs one role: writer (model@1, any model that reads images, such as Claude or GPT). Start a task with the photo uploaded first, and optionally a voice-over, (POST /v1/workspaces/:id/files) and its url in the brief's photo field.",
+  "key": "social-post",
+  "name": "Social post from a photo",
+  "description": "Writes a caption for a product photo, makes a captioned square post and a story from it, and a short video of the story over a voice-over when one is given.",
+  "inputFields": [
+    {
+      "key": "request",
+      "label": "What the post is about",
+      "type": "text",
+      "required": true
+    },
+    {
+      "key": "photo",
+      "label": "Photo",
+      "type": "file",
+      "required": true
+    },
+    {
+      "key": "voice",
+      "label": "Voice-over",
+      "type": "file",
+      "required": false
+    }
+  ],
+  "workflow": {
+    "version": 1,
+    "steps": [
+      {
+        "kind": "role",
+        "key": "caption",
+        "role": "writer",
+        "prompt": "Write a caption of at most eight words for this photo, about: {{input.request}}. Give only the caption.",
+        "attach": [
+          "{{input.photo}}"
+        ],
+        "maxTokens": 200
+      },
+      {
+        "kind": "image",
+        "key": "post",
+        "needs": [
+          "caption"
+        ],
+        "from": "{{input.photo}}",
+        "name": "post",
+        "ops": [
+          {
+            "op": "resize",
+            "width": 1080,
+            "height": 1080,
+            "fit": "cover",
+            "position": "attention"
+          },
+          {
+            "op": "text",
+            "text": "{{steps.caption.output}}",
+            "gravity": "south",
+            "size": 56,
+            "bold": true,
+            "background": "#000000a0",
+            "padding": 40
+          },
+          {
+            "op": "format",
+            "type": "webp",
+            "quality": 85
+          }
+        ]
+      },
+      {
+        "kind": "image",
+        "key": "story",
+        "needs": [
+          "caption"
+        ],
+        "from": "{{input.photo}}",
+        "name": "story",
+        "ops": [
+          {
+            "op": "resize",
+            "width": 1080,
+            "height": 1920,
+            "fit": "cover",
+            "position": "attention"
+          },
+          {
+            "op": "text",
+            "text": "{{steps.caption.output}}",
+            "gravity": "north",
+            "size": 72,
+            "bold": true,
+            "padding": 96,
+            "align": "centre"
+          },
+          {
+            "op": "format",
+            "type": "jpeg",
+            "quality": 85
+          }
+        ]
+      },
+      {
+        "kind": "media",
+        "key": "reel",
+        "needs": [
+          "story"
+        ],
+        "optional": true,
+        "from": "{{steps.story.files}}\n{{input.voice}}",
+        "name": "reel",
+        "action": {
+          "do": "slideshow",
+          "seconds": 6,
+          "width": 1080,
+          "height": 1920,
+          "format": "mp4"
+        }
+      }
+    ]
+  }
+}

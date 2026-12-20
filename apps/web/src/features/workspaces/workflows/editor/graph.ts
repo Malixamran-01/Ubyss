@@ -39,20 +39,35 @@ export const NODE_H = 78;
 export const PORT_TOP = 58;
 export const PORT_ROW = 24;
 
-export const KIND_LOOK: Record<StepKind, { label: string; short: string; mark: MarkName; palette: TilePalette; help: string; group: "Work" | "Logic" | "People" }> = {
-  role: { label: "Model step", short: "M", mark: "model", palette: "blue", help: "A role writes, plans or checks with a model.", group: "Work" },
-  tool: { label: "Tool step", short: "T", mark: "tool", palette: "teal", help: "Calls one tool, such as a web search.", group: "Work" },
-  lookup: { label: "Look up", short: "Lk", mark: "lookup", palette: "amber", help: "Finds the passages that answer a question in a knowledge source, such as your notes or docs.", group: "Work" },
-  workspace: { label: "Run a workspace", short: "W", mark: "workspace", palette: "violet", help: "Runs a task type of a workspace as a sub-task, this one included, and waits for it.", group: "Work" },
-  agent: { label: "Agent", short: "Ag", mark: "agent", palette: "green", help: "Hands the task to an outside agent and waits, however long it takes. Its questions come to your inbox.", group: "Work" },
-  automation: { label: "Automation", short: "Au", mark: "workflow", palette: "sky", help: "Starts a workflow in an outside engine and waits for its result.", group: "Work" },
-  text: { label: "Text", short: "Tx", mark: "text", palette: "mint", help: "Writes text from a template, with no model and no cost.", group: "Work" },
-  branch: { label: "If / Switch", short: "If", mark: "branch", palette: "peach", help: "Tests rules and takes the matching way: one case is an If, more is a Switch.", group: "Logic" },
-  classify: { label: "AI router", short: "AI", mark: "router", palette: "sky", help: "A model reads the text and picks one of your categories; that way is taken.", group: "Logic" },
-  merge: { label: "Merge", short: "Mg", mark: "merge", palette: "green", help: "Brings branches back together: the one that ran, or all of them.", group: "Logic" },
-  stop: { label: "Stop", short: "■", mark: "stop", palette: "grey", help: "Ends the task here, as done with a result or as failed with a reason.", group: "Logic" },
-  approval: { label: "Approval", short: "A", mark: "approval", palette: "amber", help: "Stops and asks a person to approve, reject or ask for changes.", group: "People" },
+export const KIND_LOOK: Record<StepKind, { label: string; short: string; mark: MarkName; palette: TilePalette; help: string; brief: string; group: "Work" | "Logic" | "People" }> = {
+  role: { label: "Model step", short: "M", mark: "model", palette: "blue", help: "A role writes, plans or checks with a model.", brief: "Writes with a model", group: "Work" },
+  tool: { label: "Tool step", short: "T", mark: "tool", palette: "teal", help: "Calls one tool, such as a web search.", brief: "Calls one tool", group: "Work" },
+  lookup: { label: "Look up", short: "Lk", mark: "lookup", palette: "amber", help: "Finds the passages that answer a question in a knowledge source, such as your notes or docs.", brief: "Searches a knowledge source", group: "Work" },
+  workspace: { label: "Run a workspace", short: "W", mark: "workspace", palette: "violet", help: "Runs a task type of a workspace as a sub-task, this one included, and waits for it.", brief: "Runs a workspace task", group: "Work" },
+  agent: { label: "Agent", short: "Ag", mark: "agent", palette: "green", help: "Hands the task to an outside agent and waits, however long it takes. Its questions come to your inbox.", brief: "Hands work to an agent", group: "Work" },
+  automation: { label: "Automation", short: "Au", mark: "workflow", palette: "sky", help: "Starts a workflow in an outside engine and waits for its result.", brief: "Runs an outside workflow", group: "Work" },
+  text: { label: "Text", short: "Tx", mark: "text", palette: "mint", help: "Writes text from a template, with no model and no cost.", brief: "Fills in a template", group: "Work" },
+  image: { label: "Image", short: "Im", mark: "media", palette: "violet", help: "Resizes, crops, writes text on, adds a logo to and converts images, or makes a card from text. No model, no cost.", brief: "Resizes and captions images", group: "Work" },
+  media: { label: "Video and sound", short: "Av", mark: "pulse", palette: "peach", help: "Works on video and sound with ffmpeg: takes a frame or thumbnails, trims, joins, makes a video from images and a sound, burns in a caption, or changes the format. No model, no cost.", brief: "Trims, joins and captions", group: "Work" },
+  code: { label: "Code", short: "{}", mark: "code", palette: "grey", help: "Computes with JavaScript: pick at random by weight, reshape JSON, do date maths. No model, no cost, nothing outside reachable.", brief: "Runs JavaScript", group: "Logic" },
+  branch: { label: "If / Switch", short: "If", mark: "branch", palette: "peach", help: "Tests rules and takes the matching way: one case is an If, more is a Switch.", brief: "Takes a way by rules", group: "Logic" },
+  classify: { label: "AI router", short: "AI", mark: "router", palette: "sky", help: "A model reads the text and picks one of your categories; that way is taken.", brief: "A model picks the way", group: "Logic" },
+  merge: { label: "Merge", short: "Mg", mark: "merge", palette: "green", help: "Brings branches back together: the one that ran, or all of them.", brief: "Joins branches", group: "Logic" },
+  stop: { label: "Stop", short: "■", mark: "stop", palette: "grey", help: "Ends the task here, as done with a result or as failed with a reason.", brief: "Ends the task", group: "Logic" },
+  approval: { label: "Approval", short: "A", mark: "approval", palette: "amber", help: "Stops and asks a person to approve, reject or ask for changes.", brief: "Asks a person", group: "People" },
 };
+
+/** Where a step can take files from: the brief's file fields, and earlier steps that make files. */
+export function fileSources(draft: Draft, stepKey: string): { ref: string; label: string }[] {
+  return [
+    ...draft.inputFields.filter((f) => f.type === "file").map((f) => ({ ref: `{{input.${f.key}}}`, label: `${f.label} (from the brief)` })),
+    ...draft.workflow.steps
+      .filter((s) => s.key !== stepKey && ((s.kind === "role" && (s.output === "image" || s.output === "video" || s.output === "audio")) || s.kind === "image" || s.kind === "media"))
+      .map((s) => ({ ref: `{{steps.${s.key}.files}}`, label: `What ${titleOf(s)} makes` })),
+  ];
+}
+
+export const NO_FILES_YET = "No files yet: add a File field to the brief, or a step that makes files before this one";
 
 export const CONNECTOR_LOOK = {
   always: { label: "Always", stroke: "var(--line-dashed)", help: "Runs the next step when this one finishes." },
@@ -179,9 +194,43 @@ export function makeStep(kind: StepKind, def: WorkflowDefinition, roles: RoleDto
         timeoutMs: 120_000,
       };
     case "merge":
-      return { ...base, kind, key: uniqueKey(def, "merge"), mode: "first", separator: "\n\n" };
+      return { ...base, kind, key: uniqueKey(def, "merge"), mode: "first", separator: "\n\n", keep: "left" };
     case "text":
       return { ...base, kind, key: uniqueKey(def, "text"), template: from };
+    case "code":
+      return {
+        ...base,
+        kind,
+        key: uniqueKey(def, "compute"),
+        code: after
+          ? `// steps.${after}.output is that step's output (parsed when it is JSON).\nconst value = steps.${after}.output;\nreturn { value };`
+          : "// input holds the brief, one field per name. Return what later steps should read.\nreturn { ...input };",
+        output: "json",
+        timeoutMs: 2_000,
+        memoryMb: 64,
+      };
+    case "media": {
+      // The files of the step before when it makes some, else the brief's first file field; a thumbnail to start.
+      const prior = after ? def.steps.find((s) => s.key === after) : undefined;
+      const makesFiles = prior && ((prior.kind === "role" && (prior.output === "video" || prior.output === "audio")) || prior.kind === "media");
+      const source = makesFiles ? `{{steps.${after}.files}}` : "{{input.video}}";
+      return { ...base, kind, key: uniqueKey(def, "thumbnail"), from: source, action: { do: "frame", count: 1, type: "jpeg" }, timeoutSec: 600 };
+    }
+    case "image": {
+      // From the files of the step before when it makes some, else the first file field of the brief, else a card.
+      const prior = after ? def.steps.find((s) => s.key === after) : undefined;
+      const makesFiles = prior && ((prior.kind === "role" && (prior.output === "image" || prior.output === "video")) || prior.kind === "image");
+      return makesFiles
+        ? { ...base, kind, key: uniqueKey(def, "image"), from: `{{steps.${after}.files}}`, each: false, ops: [{ op: "resize", width: 1080, height: 1080, fit: "cover", position: "centre", background: "transparent", noEnlarge: false }] }
+        : {
+            ...base,
+            kind,
+            key: uniqueKey(def, "card"),
+            canvas: { width: 1200, height: 630, background: "#0b0b0c" },
+            each: false,
+            ops: [{ op: "text", text: from, gravity: "centre", font: "sans", bold: true, size: 64, colour: "#ffffff", padding: 64, width: 0.9, align: "centre" }],
+          };
+    }
     case "stop":
       return { ...base, kind, key: uniqueKey(def, "stop"), outcome: "succeed", message: from };
   }
@@ -335,3 +384,13 @@ export function freeSpot(draft: Draft, x: number, y: number, w = NODE_W, h = NOD
 
 /** The lowest edge of anything on the canvas. */
 export const bottomOf = (draft: Draft) => Math.max(0, ...boxesOf(draft).map((b) => b.y + b.h));
+
+/** What a media step does, in a few words. */
+export const MEDIA_LABEL: Record<"frame" | "trim" | "join" | "slideshow" | "caption" | "convert", string> = {
+  frame: "Takes frames",
+  trim: "Trims",
+  join: "Joins files",
+  slideshow: "Makes a slideshow",
+  caption: "Burns in a caption",
+  convert: "Converts",
+};

@@ -20,7 +20,7 @@ import {
   Input,
   PageHeader,
   Segmented,
-  Textarea,
+  Textarea, Info,
 } from "../../ui";
 import { NodePicker, type NodeValue } from "../connections/NodePicker";
 import { useForgetKept, useKept } from "../../lib/kept";
@@ -108,19 +108,19 @@ function Toggle({
   help: ReactNode;
 }) {
   return (
-    <label htmlFor={id} className="flex cursor-pointer items-start gap-2.5">
-      <input
-        id={id}
-        type="checkbox"
-        checked={checked}
-        onChange={(e) => onChange(e.target.checked)}
-        className="mt-0.5 size-4 accent-[var(--accent)]"
-      />
-      <span className="flex flex-col">
-        <span className="text-[13px] font-semibold">{label}</span>
-        <span className="text-xs text-muted">{help}</span>
-      </span>
-    </label>
+    <span className="flex items-center gap-2">
+      <label htmlFor={id} className="flex cursor-pointer items-center gap-2.5">
+        <input
+          id={id}
+          type="checkbox"
+          checked={checked}
+          onChange={(e) => onChange(e.target.checked)}
+          className="size-4 accent-[var(--accent)]"
+        />
+        <span className="text-[13px] font-medium">{label}</span>
+      </label>
+      <Info label={`About ${label.toLowerCase()}`}>{help}</Info>
+    </span>
   );
 }
 
@@ -254,7 +254,7 @@ export function NewWorkspacePage() {
       <main className="flex min-w-0 flex-[999_1_560px] flex-col gap-5">
         <PageHeader
           title="Create a workspace"
-          subtitle="A workspace is a team of AI roles with one job. You can change everything later."
+          info="A workspace is a team of AI roles with one job. You can change everything later."
         />
 
         <Segmented
@@ -370,11 +370,7 @@ export function NewWorkspacePage() {
         )}
 
         {start === "blank" && (
-          <p className="m-0 text-[13px] text-ink-2">
-            One assistant role and one request type, with no approval step. It
-            opens in the node editor, where you add steps, connect them, and
-            call other workspaces.
-          </p>
+          <p className="m-0 text-[13px] text-ink-2">One assistant role and one request type, opened in the editor</p>
         )}
 
         {start === "import" && (

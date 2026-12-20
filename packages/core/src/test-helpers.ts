@@ -2,7 +2,7 @@ import { createTestDb } from "@ubyss/db";
 import type { EngineWorker } from "@ubyss/engine";
 import type { UbyssModule } from "@ubyss/module-sdk";
 import mockModel from "@ubyss/module-mock-model";
-import { createUbyss, type Ubyss } from "./ubyss";
+import { createUbyss, type Ubyss, type UbyssOptions } from "./ubyss";
 import type { Actor } from "./errors";
 import { SecretVault } from "./secrets";
 import type { NotifierOptions } from "./notifications";
@@ -21,7 +21,7 @@ export interface Harness {
 }
 
 export async function harness(
-  opts: { modules?: UbyssModule[]; orchestrator?: OrchestratorOptions; fetch?: typeof fetch; model?: string; notifications?: NotifierOptions } = {},
+  opts: { modules?: UbyssModule[]; orchestrator?: OrchestratorOptions; fetch?: typeof fetch; model?: string; notifications?: NotifierOptions; files?: UbyssOptions["files"] } = {},
 ): Promise<Harness> {
   const db = await createTestDb();
   const ubyss = await createUbyss({
@@ -30,6 +30,7 @@ export async function harness(
     masterKey: SecretVault.generateMasterKey(),
     ...(opts.fetch ? { fetch: opts.fetch } : {}),
     ...(opts.notifications ? { notifications: opts.notifications } : {}),
+    ...(opts.files ? { files: opts.files } : {}),
     orchestrator: { defaultRetry: { maxAttempts: 3, backoffMs: 0, factor: 1 }, ...opts.orchestrator },
   });
   const actor = await ubyss.bootstrapOwner();

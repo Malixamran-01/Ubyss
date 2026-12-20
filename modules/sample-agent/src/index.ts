@@ -67,13 +67,16 @@ export default defineModule({
     return {
       ports: {
         agent: {
+          takesFiles: true,
           listSkills: async () => [
             { id: "brief", name: "Write a brief", description: "Works in steps and returns a short brief." },
             { id: "interview", name: "Ask, then answer", description: "Asks what to focus on before it answers." },
           ],
           async startRun(input) {
             const id = `sample-${++counter}-${Date.now().toString(36)}`;
-            runs.set(id, { events: [], wake: new Set(), cancelled: false, text: input.text });
+            // Files it was given are named in its answer, so a test can see they arrived.
+            const text = input.files?.length ? `${input.text}\nFiles: ${input.files.map((f) => `${f.name} (${Buffer.from(f.data, "base64").byteLength} bytes)`).join(", ")}` : input.text;
+            runs.set(id, { events: [], wake: new Set(), cancelled: false, text });
             const skill = input.skill ?? "brief";
             if (skill !== "brief" && skill !== "interview") throw new NodeCallError("invalid_request", `No skill "${skill}".`, false);
             void (async () => {
@@ -82,7 +85,7 @@ export default defineModule({
                 push(id, { type: "progress", text: step });
               }
               if (skill === "interview") push(id, { type: "needs_input", prompt: "What should I focus on?" });
-              else push(id, finish(input.text, "Brief"));
+              else push(id, finish(text, "Brief"));
             })();
             return { externalRunId: id };
           },

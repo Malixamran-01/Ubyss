@@ -17,6 +17,7 @@
     "@ubyss/module-cli-agent": "*",
     "@ubyss/module-mock-model": "*",
     "@ubyss/module-n8n": "*",
+    "@ubyss/module-cloud-storage": "*",
     "@ubyss/module-notes": "*",
     "@ubyss/module-ollama": "*",
     "@ubyss/module-chatgpt-plan": "*",

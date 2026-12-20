@@ -44,7 +44,7 @@ import {
   Segmented,
   Slider,
   StatusGlyph,
-  ErrorLine,
+  ErrorLine, Info,
 } from "../../ui";
 import {
   AutoIcon,
@@ -664,10 +664,7 @@ export function HubBrowser({
               onPick={setRepo}
             />
           ) : null}
-          <p className="m-0 text-xs text-muted">
-            Files go to <span className="font-mono">{hw.modelsDir}</span>,
-            pinned to the repository's current commit and checked against its
-            checksums.{" "}
+          <p className="m-0 flex flex-wrap items-center gap-1.5 text-xs text-muted">
             <span className="font-mono tabular-nums">
               {bytes(hw.disk.usedBytes)} of {bytes(hw.disk.quotaBytes)}
             </span>{" "}
@@ -675,8 +672,11 @@ export function HubBrowser({
             <span className="font-mono tabular-nums">
               {bytes(hw.disk.freeBytes)}
             </span>{" "}
-            free on the disk. Most people run Q4_K_M: close to full quality at a
-            third of the size
+            free
+            <Info label="About model files">
+              Files go to <span className="font-mono">{hw.modelsDir}</span>, pinned to the repository's current commit and checked against its
+              checksums. Most people run Q4_K_M: close to full quality at a third of the size.
+            </Info>
           </p>
         </>
       )}
@@ -815,10 +815,6 @@ export function LocalModelsConnect({
                 {selected.size} picked
               </span>
             </div>
-            <p className="m-0 text-[13px] text-muted">
-              Pick the ones this connection offers. Each becomes a model any
-              role can use, in any step of any workflow
-            </p>
             <ModelChecklist
               data={models.data}
               selected={selected}
@@ -1773,7 +1769,10 @@ function EngineSwitch({ hw }: { hw: LocalHardwareDto }) {
       aria-label="Engine"
     >
       <div className="flex items-center gap-2">
-        <h4 className="m-0 flex-1 text-sm font-medium text-ink">Engine</h4>
+        <h4 className="m-0 flex flex-1 items-center gap-1.5 text-sm font-medium text-ink">
+          Engine
+          <Info label="About the engine">Automatic uses the fastest backend that works. Switching unloads loaded models.</Info>
+        </h4>
         <span className="text-xs text-muted">
           {check.isPending
             ? "Checking"
@@ -1820,11 +1819,7 @@ function EngineSwitch({ hw }: { hw: LocalHardwareDto }) {
           })),
         ]}
       />
-      <p className="m-0 text-xs text-muted">
-        {change.isPending
-          ? "Restarting the engine"
-          : "Automatic uses the fastest backend that works. Switching unloads loaded models"}
-      </p>
+      {change.isPending ? <p className="m-0 text-xs text-muted">Restarting the engine</p> : null}
       <ErrorNote error={change.error ?? check.error} />
       {listed.length ? (
         <ul className="m-0 list-none p-0" aria-label="Backends">

@@ -4,7 +4,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { api } from "../../lib/api";
 import { ago } from "../../lib/format";
 import { askPermission, currentPushSubscription, disablePush, enablePush, notificationsSupported, pushSupported } from "../../lib/notify";
-import { Button, Card, ErrorNote, Input, Pill, Select } from "../../ui";
+import { Button, Card, ErrorNote, Input, Pill, Select, Info } from "../../ui";
 
 const KEY = ["notifications"];
 const browserZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
@@ -222,10 +222,10 @@ export function NotificationsSection() {
         </Card>
 
         <Card as="section" aria-labelledby="n-rules" className="flex flex-col gap-2 p-5">
-          <h2 id="n-rules" className="m-0 text-[15px] font-semibold">
+          <h2 id="n-rules" className="flex items-center gap-1.5 m-0 text-[15px] font-semibold">
             Per workspace
+            <Info label="About per workspace">How loud each workspace may be for you. Nothing is ever hidden from the inbox.</Info>
           </h2>
-          <p className="m-0 text-xs text-muted">How loud each workspace may be for you. Nothing is ever hidden from the inbox.</p>
           {workspaces.data?.length === 0 && <p className="m-0 text-[13px] text-muted">No workspaces yet.</p>}
           {workspaces.data?.map((w) => (
             <div key={w.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-line-soft py-2 last:border-b-0">

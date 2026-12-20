@@ -59,6 +59,7 @@ export default defineModule({
               costUsd: IMAGE_PRICE_USD,
             };
           },
+          reads: { image: true, pdf: true },
           async generate(req: GenerateRequest, call) {
             if (call.signal.aborted) throw new NodeCallError("cancelled", "The call was cancelled.", false);
             if (!req.model || req.messages.length === 0) {
@@ -80,11 +81,12 @@ export default defineModule({
             const firstLine = last.split("\n").find((l) => l.trim()) ?? "";
             // Tests script an approval decider's answer: [[decide:approve]], reject, changes or unsure.
             const decide = /\[\[decide:(approve|reject|changes|unsure)\]\]/.exec(prompt);
+            const read = req.messages.flatMap((m) => m.attachments ?? []).map((f) => `${f.name ?? "file"} ${f.mimeType}`);
             const text = decide
               ? JSON.stringify({ decision: decide[1], reason: `The mock checked the criteria and chose ${decide[1]}.`, changes: decide[1] === "changes" ? "Add the sources." : "" })
               : req.responseFormat === "json"
                 ? JSON.stringify({ model: req.model, summary: firstLine.slice(0, 120) })
-                : `[${req.model}] ${firstLine.slice(0, 200)}`.trim();
+                : `[${req.model}] ${firstLine.slice(0, 200)}${read.length ? ` (read ${read.join(", ")})` : ""}`.trim();
 
             for (const chunk of text.match(/.{1,24}/gs) ?? []) call.emit({ type: "text_delta", data: chunk });
 

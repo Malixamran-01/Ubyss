@@ -8,9 +8,57 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, cleanBrief } from "../../../lib/api";
 import { useWorkspaceCan } from "../../../lib/auth";
 import { money } from "../../../lib/format";
-import { cx, ErrorNote, MenuButton, Meter, PopoverButton } from "../../../ui";
+import { cx, ErrorNote, Info, MenuButton, Meter, PopoverButton } from "../../../ui";
 import { barButton, MessageBar } from "../../../ui/message-bar";
 import { useKept } from "../../../lib/kept";
+import { Loader } from "../../../ui/Loader";
+
+/** A brief's file field: choose a file, which is uploaded at once; the field keeps its link. */
+function BriefFile({ workspaceId, label, value, onChange }: { workspaceId: string; label: string; value: string; onChange: (link: string) => void }) {
+  const input = useRef<HTMLInputElement>(null);
+  const [name, setName] = useState<string | null>(null);
+  const upload = useMutation({
+    mutationFn: (file: File) => api.uploadFile(workspaceId, file),
+    onSuccess: (f) => {
+      setName(f.name);
+      onChange(f.url);
+    },
+  });
+  return (
+    <span className="flex flex-col gap-1">
+      <span className="flex h-8 items-center gap-2 rounded-lg border border-line bg-surface px-2.5 text-[13px]">
+        <Icons.FolderIcon size={16} className="shrink-0 text-muted" />
+        {upload.isPending ? (
+          <Loader size={14} label="Uploading" />
+        ) : (
+          <span className={cx("min-w-0 flex-1 truncate", value ? "text-ink" : "text-muted")}>{value ? (name ?? "File chosen") : "No file yet"}</span>
+        )}
+        <span className="flex-1" />
+        {value && !upload.isPending ? (
+          <button type="button" className="text-xs text-ink-2 transition-colors hover:text-ink" onClick={() => { onChange(""); setName(null); }}>
+            Clear
+          </button>
+        ) : null}
+        <button type="button" className="text-xs text-accent-ink transition-colors hover:text-ink" disabled={upload.isPending} onClick={() => input.current?.click()}>
+          {value ? "Change" : "Choose file"}
+        </button>
+      </span>
+      <input
+        ref={input}
+        type="file"
+        aria-label={label}
+        className="hidden"
+        accept="image/png,image/jpeg,image/webp,image/gif,application/pdf,text/*,.csv,.json,.md,audio/*,video/mp4,video/webm"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = "";
+          if (file) upload.mutate(file);
+        }}
+      />
+      {upload.error ? <ErrorNote error={upload.error} /> : null}
+    </span>
+  );
+}
 
 /**
  * The composer, docked at the foot of the task list so it stays in reach while the list scrolls.
@@ -159,23 +207,23 @@ export function NewTaskCard({
     >
       {!canRun ? <p className="m-0 px-1 text-[13px] text-muted">Your role here can read tasks but not run them</p> : null}
       {unfilled.length > 0 ? (
-        <p className="m-0 px-1 text-[13px] text-warn-ink">
-          {unfilled.map((r) => r.name).join(", ")} {unfilled.length === 1 ? "has" : "have"} no model yet.{" "}
-          <Link to={`/workspaces/${ws.id}/team`}>Choose one in Team</Link>
-        </p>
+        <Notice>
+          {unfilled.map((r) => r.name).join(", ")} {unfilled.length === 1 ? "has" : "have"} no model ·{" "}
+          <Link to={`/workspaces/${ws.id}/team`}>Choose one</Link>
+        </Notice>
       ) : null}
       {[...down.values()].map((d) => (
-        <p key={d.name} className="m-0 px-1 text-[13px] text-warn-ink">
-          {d.roles.length > 1 ? `${d.roles.slice(0, -1).join(", ")} and ${d.roles.at(-1)} use` : `${d.roles[0]} uses`} {d.name}, which{" "}
-          {d.status === "signed_out" ? "was signed out" : "couldn't be reached"} at its last check, so the task may stop there.{" "}
-          <Link to="/connections">Check it in Connections</Link>
-        </p>
+        <Notice
+          key={d.name}
+          info={`${d.roles.length > 1 ? `${d.roles.slice(0, -1).join(", ")} and ${d.roles.at(-1)} use` : `${d.roles[0]} uses`} ${d.name}, which ${d.status === "signed_out" ? "was signed out" : "couldn't be reached"} at its last check, so the task may stop there.`}
+        >
+          {d.name} {d.status === "signed_out" ? "is signed out" : "is unreachable"} · <Link to="/connections">Check it</Link>
+        </Notice>
       ))}
       {missing.length > 0 && text.trim() ? (
-        <p className="m-0 px-1 text-[13px] text-warn-ink">
-          {missing.map((f) => f.label).join(", ")} {missing.length === 1 ? "is" : "are"} needed: fill {missing.length === 1 ? "it" : "them"} in under + or give{" "}
-          {missing.length === 1 ? "it" : "them"} a default in the workflow
-        </p>
+        <Notice info="Fill it in under +, or give it a default in the workflow.">
+          {missing.map((f) => f.label).join(", ")} {missing.length === 1 ? "is" : "are"} needed
+        </Notice>
       ) : null}
       <ErrorNote error={start.error} />
       {draft && active && <BudgetDialog value={draft} limit={ws.budgetTaskUsd} plan={plan ?? preview.data} valid={valid}
@@ -225,7 +273,9 @@ export function NewTaskCard({
                         return (
                           <label key={f.key} className="flex flex-col gap-1 text-xs text-ink-2">
                             {f.label}
-                            {f.type === "longtext" ? (
+                            {f.type === "file" ? (
+                              <BriefFile workspaceId={ws.id} label={f.label} value={brief[f.key] ?? ""} onChange={(v) => set(f.key, v)} />
+                            ) : f.type === "longtext" ? (
                               <textarea {...props} rows={3} onChange={(e) => set(f.key, e.target.value)} className={cx(props.className, "resize-y py-2")} />
                             ) : (
                               <input {...props} onChange={(e) => set(f.key, e.target.value)} className={cx(props.className, "h-8")} />
@@ -343,5 +393,16 @@ function SpendRing({ pct }: { pct: number }) {
       <circle cx="8" cy="8" r={r} fill="none" stroke="var(--line-strong)" strokeWidth="2" />
       <circle cx="8" cy="8" r={r} fill="none" stroke={tone} strokeWidth="2" strokeLinecap="round" strokeDasharray={`${Math.max(pct > 0 ? 1.5 : 0, pct * c)} ${c}`} />
     </svg>
+  );
+}
+
+/** A short warning above the task box: a small mark and a few words, with the reason behind an info icon. */
+function Notice({ children, info }: { children: React.ReactNode; info?: React.ReactNode }) {
+  return (
+    <p className="m-0 flex items-center gap-1.5 px-1 text-[13px] text-ink-2">
+      <Icons.WarnIcon size={14} className="shrink-0 text-warn-ink" />
+      <span className="min-w-0">{children}</span>
+      {info ? <Info label="Why">{info}</Info> : null}
+    </p>
   );
 }

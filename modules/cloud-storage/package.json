@@ -1,0 +1,15 @@
+{
+  "name": "@ubyss/module-cloud-storage",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Cloud storage for workspace files: S3-compatible buckets, WebDAV, Google Drive, Dropbox, OneDrive and MEGA.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@ubyss/contract": "*",
+    "@ubyss/module-sdk": "*",
+    "megajs": "^1.3.10"
+  }
+}

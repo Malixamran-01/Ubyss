@@ -1,7 +1,7 @@
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { NodeCallError, type AgentEvent, type ReportedUsage } from "@ubyss/contract";
 import { defineModule, type UbyssModule } from "@ubyss/module-sdk";
 
@@ -216,6 +216,8 @@ interface Run {
   dir: string | null;
   /** The folder holding TASK.md, for tools that read their task from a file. */
   taskDir?: string | null;
+  /** The task's files, in a folder of the working folder, removed with the run. */
+  inputsDir?: string | null;
 }
 
 export function cliAgent(opts: CliAgentOptions = {}): UbyssModule {
@@ -328,6 +330,7 @@ export function cliAgent(opts: CliAgentOptions = {}): UbyssModule {
           run.done = true;
           if (run.dir) rmSync(run.dir, { recursive: true, force: true, maxRetries: 3 });
           if (run.taskDir) rmSync(run.taskDir, { recursive: true, force: true, maxRetries: 3 });
+          if (run.inputsDir) rmSync(run.inputsDir, { recursive: true, force: true, maxRetries: 3 });
         }
         for (const w of run.wake) w();
         run.wake.clear();
@@ -336,6 +339,7 @@ export function cliAgent(opts: CliAgentOptions = {}): UbyssModule {
       return {
         ports: {
           agent: {
+            takesFiles: true,
             listSkills: async () => [{ id: "task", name: "Do a task", description: "Hands the task to the tool and returns what it reports." }],
 
             async startRun(input, call) {
@@ -345,7 +349,24 @@ export function cliAgent(opts: CliAgentOptions = {}): UbyssModule {
               const dir = p.workdir ? null : mkdtempSync(join(tmpdir(), "ubyss-cli-"));
               const run: Run = { events: [], wake: new Set(), child: null, done: false, dir };
               runs.set(id, run);
-              const task = input.data && Object.keys(input.data).length ? `${input.text}\n\nData:\n${JSON.stringify(input.data, null, 2)}` : input.text;
+              let task = input.data && Object.keys(input.data).length ? `${input.text}\n\nData:\n${JSON.stringify(input.data, null, 2)}` : input.text;
+              // Files the task attaches go in a folder of the working folder, and the task says where (MVP item 6).
+              if (input.files?.length) {
+                const rel = join(".ubyss-inputs", id);
+                const inputsDir = join(p.workdir || dir!, rel);
+                mkdirSync(inputsDir, { recursive: true });
+                const used = new Set<string>();
+                const lines: string[] = [];
+                for (const f of input.files) {
+                  let name = basename(f.name).replace(/[\\/:*?"<>|]+/g, "-").trim() || "file";
+                  for (let n = 2; used.has(name.toLowerCase()); n++) name = name.replace(/(\.[^.]*)?$/, `-${n}$1`);
+                  used.add(name.toLowerCase());
+                  writeFileSync(join(inputsDir, name), Buffer.from(f.data, "base64"));
+                  lines.push(`- ${join(rel, name).replace(/\\/g, "/")} (${f.mimeType}, ${f.bytes} bytes)`);
+                }
+                run.inputsDir = inputsDir;
+                task += `\n\nFiles for this task, in the folder you work in:\n${lines.join("\n")}`;
+              }
               // A tool that cannot read standard input gets the task in its own folder, removed with the run.
               let taskDir: string | null = null;
               if (p.preset.taskFile) {

@@ -33,7 +33,21 @@ export function requestBody(req: GenerateRequest): Record<string, unknown> {
   return {
     model: req.model,
     ...(instructions ? { instructions } : {}),
-    input: req.messages.map((m) => ({ role: m.role, content: m.content })),
+    input: req.messages.map((m) =>
+      m.attachments?.length
+        ? {
+            role: m.role,
+            content: [
+              ...m.attachments.map((f) =>
+                f.mimeType === "application/pdf"
+                  ? { type: "input_file", filename: f.name ?? "file.pdf", file_data: `data:application/pdf;base64,${Buffer.from(f.data).toString("base64")}` }
+                  : { type: "input_image", image_url: `data:${f.mimeType};base64,${Buffer.from(f.data).toString("base64")}` },
+              ),
+              { type: m.role === "assistant" ? "output_text" : "input_text", text: m.content },
+            ],
+          }
+        : { role: m.role, content: m.content },
+    ),
     store: false,
     stream: true,
   };
@@ -313,6 +327,7 @@ export default defineModule({
         model: {
           listModels: () => client.listModels(),
           generate: (req, call) => client.generate(req, call),
+          reads: { image: true, pdf: true },
           generateMedia: (req, call) => client.generateMedia(req, call),
         },
       },

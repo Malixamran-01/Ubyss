@@ -1,3 +1,4 @@
+import { z } from "zod";
 import type { CostSource } from "./call";
 import type {
   Decider,
@@ -269,6 +270,8 @@ export interface WorkspaceDto {
   /** Two-digit preset or the revision of a workspace image. */
   avatar?: string | null;
   plannerEnabled: boolean;
+  /** Public links to task files are allowed (off by default). */
+  publicLinks: boolean;
   id: string;
   name: string;
   description: string;
@@ -334,9 +337,45 @@ export interface FileDto {
   url: string;
 }
 
+/** A workspace's file storage (MVP item 10): use, limit, and where new files go. */
+export interface WorkspaceStorageDto {
+  usedBytes: number;
+  files: number;
+  limitBytes: number;
+  /** The workspace has its own limit rather than the server's default. */
+  customLimit: boolean;
+  defaultLimitBytes: number;
+  place:
+    | { kind: "server"; store: "db" | "disk" | "s3"; name: string }
+    | { kind: "connection"; connectionId: string; name: string; moduleId: string };
+  /** Space on the connected account, when the service says. */
+  space: { used: number; total: number | null } | null;
+  /** Files kept somewhere else, from before the storage changed. They stay readable there. */
+  elsewhere: number;
+}
+
+/** A public link to a task file (MVP item 9): anyone with the address can open the file until it ends or is revoked. */
+export interface FileLinkDto {
+  id: string;
+  url: string;
+  fileId: string;
+  fileName: string;
+  mimeType: string;
+  bytes: number;
+  /** The task that made it through {{steps.<key>.links}}, else null. */
+  taskId: string | null;
+  createdBy: string;
+  expiresAt: string;
+  opens: number;
+  lastOpenedAt: string | null;
+  createdAt: string;
+}
+
 export interface StepDto {
   myRating?: OutputRating;
   review?: { judge: string; costUsd: number; scores: OutputQuality | null; reason?: string };
+  /** A code step: the seed its Math.random used (the same seed replays the same choices), what it logged, its time. */
+  code?: { seed: number; logs: string[]; ms: number };
   id: string;
   key: string;
   kind: Step["kind"];
@@ -620,7 +659,7 @@ export interface CatalogModelDto {
   perImageUsd: number | null;
   contextTokens: number | null;
   maxOutputTokens: number | null;
-  supports: { tools?: boolean; vision?: boolean; json?: boolean; reasoning?: boolean };
+  supports: { tools?: boolean; vision?: boolean; pdf?: boolean; json?: boolean; reasoning?: boolean };
 }
 
 export interface CatalogStatusDto {
@@ -1673,6 +1712,59 @@ export interface RunnerStatusDto {
   }[];
   detail: string;
 }
+
+/**
+ * A named value workflows read as {{vars.key}} (and code steps as vars.key). The organisation's apply to every
+ * workspace; a workspace's own value of the same key wins there. A secret is never shown again once saved, and
+ * never reaches a template, code or a prompt.
+ */
+export interface VariableDto {
+  key: string;
+  /** Empty for a secret. Always the text as written; type says how workflows read it. */
+  value: string;
+  type: VariableType;
+  secret: boolean;
+  description: string;
+  scope: "org" | "workspace";
+  /** On a workspace's list: an organisation value that this workspace replaces with its own. */
+  replaced?: boolean;
+  updatedAt: string;
+}
+
+export const VARIABLE_KEY = /^[a-z][a-z0-9_]{0,63}$/;
+/** How a workflow reads a variable: text as is, a number, true or false, a list (one item a line), or JSON. */
+export const VARIABLE_TYPES = ["text", "number", "boolean", "list", "json"] as const;
+export type VariableType = (typeof VARIABLE_TYPES)[number];
+export const variableInputSchema = z.object({
+  value: z.string().max(10_000),
+  type: z.enum(VARIABLE_TYPES).optional(),
+  secret: z.boolean().optional(),
+  description: z.string().max(300).optional(),
+});
+export type VariableInput = z.infer<typeof variableInputSchema>;
+
+/** Sample data for trying a code step: the brief and the step outputs (as text) of the task type's latest task. */
+export interface CodeSampleDto {
+  input: Record<string, string>;
+  steps: Record<string, string>;
+  from: { runId: string; title: string; at: string } | null;
+}
+export interface CodeTryBody {
+  code: string;
+  output: "json" | "text";
+  timeoutMs: number;
+  memoryMb: number;
+  seed?: number;
+  input: Record<string, string>;
+  steps: Record<string, string>;
+}
+/** What a tried code step gave back. Nothing is saved. */
+export type CodeTryDto = ({ ok: true; value: unknown } | { ok: false; message: string; line?: number }) & {
+  logs: string[];
+  ms: number;
+  seed: number;
+  output: string;
+};
 
 /** Something a person sent from "Send feedback", or an error the app or server caught (ACC-008). */
 export interface FeedbackDto {

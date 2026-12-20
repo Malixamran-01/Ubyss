@@ -32,6 +32,8 @@ export default defineModule({
         model: {
           listModels: () => client.listModels(),
           generate: (req, call) => client.generate(req, call),
+          // Images as data URIs work on OpenAI, OpenRouter, Ollama and LM Studio; PDFs only on hosted APIs.
+          reads: { image: true, pdf: !ctx.config.localPreset },
           generateMedia: (req, call) =>
             generateMedia({ baseUrl: client.base, headers: (json = true) => client.authHeaders(json), request: (url, init) => client.send(url, init) }, req, call),
         },
@@ -110,7 +112,21 @@ class OpenAICompatibleClient {
 
     const messages = [
       ...(req.system ? [{ role: "system", content: req.system }] : []),
-      ...req.messages.map((m) => ({ role: m.role, content: m.content })),
+      ...req.messages.map((m) =>
+        m.attachments?.length
+          ? {
+              role: m.role,
+              content: [
+                ...m.attachments.map((f) =>
+                  f.mimeType === "application/pdf"
+                    ? { type: "file", file: { filename: f.name ?? "file.pdf", file_data: `data:application/pdf;base64,${Buffer.from(f.data).toString("base64")}` } }
+                    : { type: "image_url", image_url: { url: `data:${f.mimeType};base64,${Buffer.from(f.data).toString("base64")}` } },
+                ),
+                { type: "text", text: m.content },
+              ],
+            }
+          : { role: m.role, content: m.content },
+      ),
     ];
     const body: Record<string, unknown> = {
       model: req.model,
@@ -165,7 +181,7 @@ class OpenAICompatibleClient {
       };
     }
     // Some servers send no usage. Count characters and say so (COST-006).
-    const promptChars = messages.reduce((n, m) => n + m.content.length, 0);
+    const promptChars = messages.reduce((n, m) => n + (typeof m.content === "string" ? m.content.length : JSON.stringify(m.content).length / 40), 0);
     return {
       text,
       model: req.model,

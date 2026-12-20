@@ -54,6 +54,8 @@ export default defineModule({
         model: {
           listModels: () => claude.listModels(),
           generate: (req, call) => claude.generate(req, call),
+          // Images and PDFs go to Claude as content blocks (MVP item 6).
+          reads: { image: true, pdf: true },
         },
       },
       async health(signal) {
@@ -135,7 +137,21 @@ class ClaudeModel {
           model: req.model,
           max_tokens: req.maxTokens,
           ...(system ? { system } : {}),
-          messages: req.messages.map((m) => ({ role: m.role, content: m.content })),
+          messages: req.messages.map((m) =>
+            m.attachments?.length
+              ? {
+                  role: m.role,
+                  content: [
+                    ...m.attachments.map((f) =>
+                      f.mimeType === "application/pdf"
+                        ? { type: "document" as const, source: { type: "base64" as const, media_type: "application/pdf" as const, data: Buffer.from(f.data).toString("base64") }, title: f.name }
+                        : { type: "image" as const, source: { type: "base64" as const, media_type: f.mimeType as "image/png" | "image/jpeg" | "image/webp" | "image/gif", data: Buffer.from(f.data).toString("base64") } },
+                    ),
+                    { type: "text" as const, text: m.content },
+                  ],
+                }
+              : { role: m.role, content: m.content },
+          ),
           ...(effort ? { output_config: { effort } } : {}),
           ...(useFallback ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const } : {}),
         },

@@ -608,7 +608,7 @@ function Spend({ days }: { days: number }) {
       </div>
 
       <section className="flex flex-col gap-3" aria-label="Reliability">
-        <SectionTitle>Reliability by connection</SectionTitle>
+        <SectionTitle info="Every attempt counts, so a connection that needed retries shows here even when its tasks ended well.">Reliability by connection</SectionTitle>
         {u.health.length ? (
           <div
             className="overflow-x-auto rounded-xl border border-line bg-surface"
@@ -716,10 +716,6 @@ function Spend({ days }: { days: number }) {
         ) : (
           <p className="m-0 text-[13px] text-muted">No calls yet.</p>
         )}
-        <p className="m-0 text-xs text-muted">
-          Every attempt counts, so a connection that needed retries shows here
-          even when its tasks ended well.
-        </p>
       </section>
     </div>
   );
@@ -915,7 +911,7 @@ export function InsightsPage() {
     <main className="flex-1 mx-auto flex w-full max-w-[1180px] flex-col gap-5 px-4 py-6 md:px-8 md:py-8">
       <PageHeader
         title="Insights"
-        subtitle="What every connected system did and cost, across all your workspaces."
+        info="What every connected system did and cost, across all your workspaces."
         actions={
           tab !== "audit" ? (
             <Segmented

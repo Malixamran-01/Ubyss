@@ -7,9 +7,9 @@ import { api } from "../../../lib/api";
 import { useWorkspaceCan } from "../../../lib/auth";
 import { ago, money } from "../../../lib/format";
 import { useKept } from "../../../lib/kept";
-import { Card, CloseButton, cx, ErrorNote, MenuButton, Modal, Pill, railOf, StepRail, useContextMenu, type MenuItem } from "../../../ui";
+import { Card, CloseButton, cx, ErrorNote, MenuButton, Modal, Pill, railOf, StepRail, useContextMenu, type MenuItem, Info } from "../../../ui";
 import { useWorkspace } from "../WorkspaceLayout";
-import { KIND_LOOK } from "./editor/graph";
+import { KIND_LOOK, MEDIA_LABEL } from "./editor/graph";
 
 const label = (s: Step) => (s.kind === "approval" ? s.title : s.key.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase()));
 
@@ -108,8 +108,20 @@ export function WorkflowsTab() {
     if (s.kind === "automation") return `Starts the workflow chosen for ${roleName(s.role)} with ${Object.keys(s.inputs).join(", ") || "no inputs"} and waits for its result.`;
     if (s.kind === "branch") return `Takes the ${s.mode === "all" ? "matching cases" : "first matching case"} of ${s.cases.map((c) => c.label).join(", ")}, else Else.`;
     if (s.kind === "classify") return `${roleName(s.role)} sorts it into ${s.categories.map((c) => c.label).join(", ")}${s.other ? " or Other" : ""}.`;
-    if (s.kind === "merge") return s.mode === "first" ? "Passes on whichever branch ran." : s.mode === "concat" ? "Joins every input." : "Collects every input as JSON.";
+    if (s.kind === "merge")
+      return s.mode === "first"
+        ? "Passes on whichever branch ran."
+        : s.mode === "concat"
+          ? "Joins every input."
+          : s.mode === "key"
+            ? `Joins the inputs' records on ${s.field || "a field"}.`
+            : s.mode === "position"
+              ? "Joins the inputs' records item by item."
+              : "Collects every input as JSON.";
     if (s.kind === "text") return "Writes text from a template. No model, no cost.";
+    if (s.kind === "code") return `Computes with JavaScript, up to ${s.timeoutMs / 1000} s. No model, no cost.`;
+    if (s.kind === "image") return `Edits images: ${s.ops.map((o) => o.op).join(", ") || "no edits yet"}. No model, no cost.`;
+    if (s.kind === "media") return `${MEDIA_LABEL[s.action.do]}. No model, no cost.`;
     if (s.kind === "stop") return s.outcome === "succeed" ? "Ends the task as done." : "Ends the task as failed.";
     return `Up to ${s.maxTokens.toLocaleString()} output tokens · retries on outages · times out after ${Math.round(s.timeoutMs / 60000)} min`;
   };
@@ -117,8 +129,12 @@ export function WorkflowsTab() {
   return (
     <main className="flex flex-col gap-4 px-4 py-5 md:px-8 md:py-6">
       <div className="flex flex-wrap items-center gap-3">
-        <p className="m-0 min-w-[240px] flex-1 text-sm text-muted">
-          Each task type runs one workflow. Steps call roles, so changing a model in Team never breaks a workflow. A step can also run another workspace, or this one again.
+        <p className="m-0 flex min-w-[240px] flex-1 items-center gap-1.5 text-sm text-ink-2">
+          Task types
+          <Info label="About task types">
+            Each task type runs one workflow. Steps call roles, so changing a model in Team never breaks a workflow. A step can also run
+            another workspace, or this one again.
+          </Info>
         </p>
         {editable ? (
           <Link to={`/workspaces/${w.id}/workflows/new`} className="inline-flex h-9 items-center rounded-[9px] bg-accent px-3.5 text-[13px] font-semibold text-on-accent no-underline hover:brightness-110">

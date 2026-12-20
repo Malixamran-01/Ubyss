@@ -85,6 +85,10 @@ const MODULE_SITES: Record<string, string> = {
   "ubyss/anthropic": "anthropic.com",
   "ubyss/ollama": "ollama.com",
   "ubyss/n8n": "n8n.io",
+  "ubyss/google-drive": "drive.google.com",
+  "ubyss/dropbox": "dropbox.com",
+  "ubyss/onedrive": "onedrive.live.com",
+  "ubyss/mega": "mega.io",
 };
 
 /** A connection's logo: from its catalogue entry when known, else from the address it calls. */

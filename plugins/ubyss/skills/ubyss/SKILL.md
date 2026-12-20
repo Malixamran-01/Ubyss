@@ -81,9 +81,35 @@ Worked workflows: [examples/](examples/).
   should sit after an approval step unless the user wants it automatic. Ubyss warns about this too.
 - **Never loop on Ubyss from Ubyss.** Do not build a trigger that starts the task whose output fires it;
   the loop guards stop it, but it wastes budget first.
-- **Don't spend a model call to reshape data.** Read a field with a path (`{{steps.plan.output.reel.voiceover}}`),
-  dates with filters (`{{now | tz:"Asia/Kolkata" | nextWeekday:"tue"}}`), and give a JSON step a `schema` so later
-  steps can rely on its fields. See reference/workflows.md, Templates and Answer shapes.
+- **Don't spend a model call to reshape data or to choose at random.** Read a field with a path
+  (`{{steps.plan.output.reel.voiceover}}`), do dates with filters (`{{now | tz:"Asia/Kolkata" | nextWeekday:"tue"}}`), and
+  use a `code` step for weighted picks (`pick({ reel: 40, carousel: 35 })`), filtering and reshaping: models are not
+  random and drift. Give a JSON step a `schema` so later steps can rely on its fields. See reference/workflows.md,
+  Templates, Code steps and Answer shapes; examples/content-plan.json shows all three. Join lists with a merge
+  step (`mode: "key"`) or the code helpers (`mergeByKey`, `compare`, `groupBy`), not a model.
+- **Put repeated values in variables, and never put keys in prompts.** A brand name, tone or time zone used by
+  several steps goes in a variable (`{{vars.brand_tone}}`); an API key is a secret variable, which templates and
+  code can never read.
+- **Hand files to a model with `attach`, never by pasting links into the prompt.** A role step's
+  `"attach": ["{{input.photo}}"]` or `["{{steps.picture.files}}"]` sends images and PDFs as files and puts text files
+  in the prompt. A brief's `"type": "file"` field takes an upload (`POST /v1/workspaces/:id/files`). Choose a role
+  whose model reads images (Claude, GPT, Gemini); the step stops before spending if it can't.
+- **Edit images with an image step, never a model.** Resizing, cropping, a logo in the corner, a title on a
+  card or a format change is `"kind": "image"` with `ops`: free, exact and repeatable. examples/social-post.json
+  shows a photo from the brief made into a captioned square post. Tools, agents and outside workflows take files
+  with `files` (tools, workflows) or `attach` (agents); Ubyss fills them, so never paste base64 into arguments.
+- **Video and sound go through a media step, never a model.** A thumbnail, a trim, joined clips, a video from
+  images and a voice-over, a burned-in caption or another format is `"kind": "media"` with one `action`; chain
+  steps for more. It needs files: a brief File field or an earlier step's `{{steps.<key>.files}}`.
+- **Services outside get `{{steps.<key>.links}}`, never `.files`.** File links need a sign-in; public links work
+  anywhere but only where the workspace allows them. Never turn public links on, or make a link, unless the person
+  asked to share that file: anyone with the address can open it.
+- **A full workspace is the person's call.** On 413 "Workspace storage is full", say what is used and stop; never
+  delete tasks or raise the limit to make room unless they ask. Never add a storage connection for them or type
+  its password: they add it in Ubyss.
+- **Try code before saving it:** `POST /v1/workspaces/:id/code/try` with the code and sample `input` and `steps`
+  (`GET /v1/workspaces/:id/task-types/:key/sample` gives the latest task's) runs it in the task sandbox; nothing is
+  saved.
 - **Resume a failed task; don't start it again.** Read why it failed, fix the cause (the workflow, a role, a
   rule, the budget) and resume it (`ubyss_resume_task`): finished steps are kept and not paid for twice. Start
   over only when the brief itself was wrong.

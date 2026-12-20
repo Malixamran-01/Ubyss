@@ -64,6 +64,19 @@ switch, and egress limited to the hosts the module declares.
   again), the step that stopped and everything after it run again, and failed sub-tasks carry on in place.
   Edits saved to the workflow since it ran are picked up, so the usual fix is: change the step, then resume.
   Agent and automation steps that run again may repeat what they did outside.
+- **Public links to files** are off until a workspace turns them on (`PUT /v1/workspaces/:id/public-links`, needs
+  `workspace:edit`). Then anyone who can run tasks there can make a link to a task file that ends after 1 hour, 1
+  day, 7 days or 30 days, and revoke it. Anyone with the address opens the file without signing in; the address
+  carries a signature, so it can't be guessed, and the token is never stored. A revoked, ended or unknown link
+  is the same 404. Turning links off revokes every link at once. Each link counts how often it was opened, and
+  making, revoking and switching are in the audit log.
+- **Workspace storage.** Each workspace has a size limit (the server's default, 5 GB unless the admin set
+  another; organisation admins set 1 MB to 1 TB per workspace). Saving a file past it fails with 413 "Workspace
+  storage is full". New files go to the server (Postgres, a folder or an S3 bucket, as the admin chose) or to a
+  storage connection: Google Drive (only files Ubyss made), Dropbox or OneDrive (the app's own folder), MEGA, a
+  WebDAV share or an S3-compatible bucket. Switching first writes, reads and deletes a test file. Files stay
+  where they were written, so older ones still open after a switch; deleting a task removes its bytes within the
+  hour. A connection that still holds files can't be deleted.
 - **Time limits count work, not waiting.** A step's `timeoutMs` pauses while it, or a sub-task under it, waits
   on a person. A timeout's message says how long it waited on people.
 

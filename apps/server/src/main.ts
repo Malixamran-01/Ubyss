@@ -1,5 +1,5 @@
 import "./legacy-env";
-import { createUbyss, remoteSigningKey, smtpMailer } from "@ubyss/core";
+import { createUbyss, remoteSigningKey, serverStoreFrom, smtpMailer } from "@ubyss/core";
 import { createDb } from "@ubyss/db";
 import a2a from "@ubyss/module-a2a";
 import anthropic from "@ubyss/module-anthropic";
@@ -12,6 +12,7 @@ import httpApi from "@ubyss/module-http-api";
 import mockModel from "@ubyss/module-mock-model";
 import n8n from "@ubyss/module-n8n";
 import { notesModule } from "@ubyss/module-notes";
+import { cloudStorage } from "@ubyss/module-cloud-storage";
 import searchEndpoint from "@ubyss/module-search-endpoint";
 import slack from "@ubyss/module-slack";
 import telegram from "@ubyss/module-telegram";
@@ -61,7 +62,12 @@ const remoteSigner = ed25519Signer(remoteSigningKey(config.masterKey));
 const local = new LocalModels({ modelsDir: config.modelsDir, enabled: config.localModels, quotaBytes: config.modelsQuotaBytes, concurrency: config.localConcurrency });
 const ubyss = await createUbyss({
   db,
-  modules: [anthropic, openaiCompatible, chatgptPlan, ollama, localModels(local), mcp, httpApi, mockModel, cliAgent({ allowed: config.cliAgents }), a2a, n8n, notesModule({ baseDir: config.knowledgeDir }), searchEndpoint, webhookWorkflow, slack, telegram, email, gmail, ...speechModules(process.env.UBYSS_SPEECH_URL, process.env.UBYSS_SPEECH_MODEL), github, feed, signedWebhook, remoteDock({ signer: remoteSigner }), sidecarDock({ allowed: config.sidecars }), bridgeDock(bridge)],
+  modules: [anthropic, openaiCompatible, chatgptPlan, ollama, localModels(local), mcp, httpApi, mockModel, cliAgent({ allowed: config.cliAgents }), a2a, n8n, notesModule({ baseDir: config.knowledgeDir }), searchEndpoint, webhookWorkflow, slack, telegram, email, gmail, ...speechModules(process.env.UBYSS_SPEECH_URL, process.env.UBYSS_SPEECH_MODEL), github, feed, signedWebhook, remoteDock({ signer: remoteSigner }), sidecarDock({ allowed: config.sidecars }), bridgeDock(bridge), ...cloudStorage],
+  // Where file bytes live (MVP item 10): UBYSS_FILES = db (default) | disk | s3; UBYSS_WORKSPACE_STORAGE_MB caps each workspace.
+  files: {
+    store: serverStoreFrom(process.env, config.dataDir),
+    ...(process.env.UBYSS_WORKSPACE_STORAGE_MB ? { workspaceLimitBytes: Number(process.env.UBYSS_WORKSPACE_STORAGE_MB) * 1024 * 1024 } : {}),
+  },
   orchestrator: { publicUrl: config.publicUrl },
   gmail: { clientId: process.env.UBYSS_GMAIL_CLIENT_ID ?? "", clientSecret: process.env.UBYSS_GMAIL_CLIENT_SECRET ?? "" },
   plugins: { registry: config.mcpRegistry, publicUrl: config.publicUrl, hostId: hostIdIn(config.dataDir) },

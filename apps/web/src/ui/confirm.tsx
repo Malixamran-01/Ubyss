@@ -60,7 +60,7 @@ export function ConfirmHost() {
   };
 
   return (
-    <Modal open={!!ask} onClose={() => answer(false)} label={ask?.title ?? "Confirm"} width={440}>
+    <Modal open={!!ask} onClose={() => answer(false)} label={ask?.title ?? "Confirm"} width={440} top>
       {ask ? (
         <div role="alertdialog" aria-describedby={ask.body ? "confirm-body" : undefined} className="flex flex-col gap-5 p-6">
           <div className="flex flex-col gap-2">

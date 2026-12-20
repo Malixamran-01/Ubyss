@@ -1,6 +1,7 @@
 import { workflowDefinitionSchema, type InputField, type WorkflowDefinition } from "@ubyss/contract";
 import { afterEach, describe, expect, it } from "vitest";
 import { harness, type Harness } from "./test-helpers";
+import { varsFor } from "./variables";
 
 /** Branches, connectors and logic nodes (WF-009), run end to end on the mock model. */
 
@@ -301,5 +302,174 @@ describe("JSON steps with a shape, and template paths", () => {
     h = await harness();
     await expect(workflow([role("a", "{{input.request | shout}}")])).rejects.toThrow(/There is no filter "shout"/);
     await expect(workflow([role("a", "{{input.request}}", { schema: { type: "object" } })])).rejects.toThrow(/only JSON steps use/);
+  });
+});
+
+describe("code steps in a workflow", () => {
+  it("picks a format with seeded weights, reads a JSON step, and feeds a template; the seed is kept", async () => {
+    h = await harness();
+    const run = await workflow([
+      role("plan", "{{input.request}}", { output: "json" }),
+      {
+        kind: "code",
+        key: "choose",
+        needs: ["plan"],
+        code: 'console.log("model was", steps.plan.output.model);\nreturn { format: pick({ reel: 40, carousel: 35, photo: 25 }), model: steps.plan.output.model, day: today };',
+      },
+      text("say", "Make a {{steps.choose.output.format}} with {{steps.choose.output.model}}", { needs: ["choose"] }),
+    ]);
+    const r = await run("Plan a post");
+    expect(r.status("choose")).toBe("succeeded");
+    const chosen = JSON.parse(r.output("choose")!);
+    expect(["reel", "carousel", "photo"]).toContain(chosen.format);
+    expect(chosen.model).toBe("mock-small");
+    expect(r.output("say")).toBe(`Make a ${chosen.format} with mock-small`);
+    const [row] = await h.ubyss.db.query<{ input: { seed: number; logs: string[] }; cost_usd: string | null }>(`select input, cost_usd from run_steps where step_key = 'choose'`);
+    expect(row!.input.seed).toBeTypeOf("number");
+    expect(row!.input.logs).toEqual(["model was mock-small"]);
+  });
+
+  it("fails the task with the error's line when the code throws, unless a failure connector catches it", async () => {
+    h = await harness();
+    const run = await workflow([
+      { kind: "code", key: "bad", code: "const list = [];\nreturn list[0].name;" },
+      text("rescue", "Caught: {{steps.bad.output}}", { needs: [{ step: "bad", type: "error" }] }),
+    ]);
+    const r = await run("go");
+    expect(r.status("bad")).toBe("failed");
+    expect(r.run.status).toBe("succeeded");
+    expect(r.output("rescue")).toMatch(/^Caught: Near line \d: TypeError/);
+  });
+
+  it("refuses to save code that does not parse or reads a step that does not run before it", async () => {
+    h = await harness();
+    await expect(workflow([{ kind: "code", key: "a", code: "return {" }])).rejects.toThrow(/does not parse/);
+    await expect(
+      workflow([
+        { kind: "code", key: "a", code: "return steps.later.output;" },
+        text("later", "x", { needs: ["a"] }),
+      ]),
+    ).rejects.toThrow(/reads steps.later, which does not run before it/);
+  });
+});
+
+describe("variables", () => {
+  it("reads organisation variables in templates and code; a workspace's own wins; secrets stay out", async () => {
+    h = await harness();
+    await h.ubyss.variables.set(h.actor, null, "brand", { value: "Nefol" });
+    await h.ubyss.variables.set(h.actor, null, "api_key", { value: "sk-test-123", secret: true });
+    const run = await workflow([
+      text("say", "Brand {{vars.brand | upper}}"),
+      { kind: "code", key: "calc", needs: ["say"], code: "return { brand: vars.brand, keys: Object.keys(vars) };" },
+    ]);
+    const r = await run("go");
+    expect(r.output("say")).toBe("Brand NEFOL");
+    expect(JSON.parse(r.output("calc")!)).toEqual({ brand: "Nefol", keys: ["brand"] });
+
+    await expect(workflow([text("leak", "{{vars.api_key}}")])).rejects.toThrow(/vars.api_key, which is a secret/);
+    await expect(workflow([{ kind: "code", key: "leak", code: 'return vars["api_key"];' }])).rejects.toThrow(/is a secret/);
+    await expect(workflow([text("typo", "{{vars.brnd}}")])).rejects.toThrow(/vars.brnd, which is not a variable here/);
+
+    const ws = await h.ubyss.workspaces.create(h.actor, { blank: true, name: "Own" });
+    await h.ubyss.variables.set(h.actor, ws.id, "brand", { value: "Own brand" });
+    const list = await h.ubyss.variables.listWorkspace(h.actor, ws.id);
+    expect(list.map((v) => [v.key, v.scope, v.value, !!v.replaced, v.secret])).toEqual([
+      ["brand", "workspace", "Own brand", false, false],
+      ["api_key", "org", "", false, true],
+      ["brand", "org", "Nefol", true, false],
+    ]);
+    expect(await varsFor(h.ubyss.db, h.actor.orgId, ws.id)).toEqual({ brand: "Own brand" });
+    const sealed = await h.ubyss.db.query<{ ciphertext: string }>(`select ciphertext from secrets`);
+    expect(sealed.some((s) => s.ciphertext.includes("sk-test"))).toBe(false);
+
+    // Saving a secret again with no value keeps it; turning it into a plain value drops the sealed copy.
+    await h.ubyss.variables.set(h.actor, null, "api_key", { value: "" });
+    expect((await h.ubyss.variables.listOrg(h.actor)).find((v) => v.key === "api_key")!.secret).toBe(true);
+    await h.ubyss.variables.remove(h.actor, null, "api_key");
+    expect((await h.ubyss.variables.listOrg(h.actor)).map((v) => v.key)).toEqual(["brand"]);
+    await expect(h.ubyss.variables.set(h.actor, null, "Bad-Name", { value: "x" })).rejects.toThrow(/starts with a letter/);
+  });
+
+  it("tries a code step on the latest task's data without starting a task", async () => {
+    h = await harness();
+    await h.ubyss.variables.set(h.actor, null, "brand", { value: "Nefol" });
+    const run = await workflow([text("say", "Hello {{input.request}}")]);
+    await run("Asha");
+    const [{ workspace_id }] = (await h.ubyss.db.query<{ workspace_id: string }>(`select workspace_id from runs`)) as [{ workspace_id: string }];
+    const sample = await h.ubyss.codeTry.sample(h.actor, workspace_id, "custom");
+    expect(sample.input).toEqual({ request: "Asha" });
+    expect(sample.steps).toEqual({ say: "Hello Asha" });
+    expect(sample.from?.title).toBeTruthy();
+    const tried = await h.ubyss.codeTry.run(h.actor, workspace_id, {
+      code: 'console.log("hi");\nreturn `${steps.say.output} from ${vars.brand}`;',
+      output: "text",
+      timeoutMs: 2000,
+      memoryMb: 64,
+      seed: 5,
+      ...sample,
+    });
+    expect(tried).toMatchObject({ ok: true, output: "Hello Asha from Nefol", logs: ["hi"], seed: 5 });
+    const runs = await h.ubyss.db.query(`select id from runs`);
+    expect(runs).toHaveLength(1);
+    expect(await h.ubyss.codeTry.sample(h.actor, workspace_id, "nothing")).toEqual({ input: {}, steps: {}, from: null });
+  });
+});
+
+describe("merge by key and by position", () => {
+  const listOf = (key: string, items: unknown) => ({ kind: "code", key, code: `return ${JSON.stringify(items)};` });
+  it("joins records from each input on a field, or item by item, with no model", async () => {
+    h = await harness();
+    const products = listOf("products", { products: [{ sku: "a", name: "Lotion" }, { sku: "b", name: "Serum" }] });
+    const prices = listOf("prices", [{ sku: "b", price: 900 }, { sku: "c", price: 5 }]);
+    const merge = (extra: Record<string, unknown>) => ({ kind: "merge", key: "joined", needs: ["products", "prices"], ...extra });
+    for (const [extra, expected] of [
+      [{ mode: "key", field: "sku" }, [{ sku: "a", name: "Lotion" }, { sku: "b", name: "Serum", price: 900 }]],
+      [{ mode: "key", field: "sku", keep: "inner" }, [{ sku: "b", name: "Serum", price: 900 }]],
+      [{ mode: "key", field: "sku", keep: "outer" }, [{ sku: "a", name: "Lotion" }, { sku: "b", name: "Serum", price: 900 }, { sku: "c", price: 5 }]],
+      [{ mode: "position" }, [{ sku: "b", name: "Lotion", price: 900 }, { sku: "c", name: "Serum", price: 5 }]],
+    ] as const) {
+      const run = await workflow([products, prices, merge(extra)]);
+      const r = await run("go");
+      expect(r.status("joined")).toBe("succeeded");
+      expect(JSON.parse(r.output("joined")!)).toEqual(expected);
+    }
+  });
+
+  it("fails, catchably, when an input is not a list of records", async () => {
+    h = await harness();
+    const run = await workflow([
+      text("words", "just words"),
+      { kind: "merge", key: "joined", needs: ["words"], mode: "key", field: "sku" },
+      text("rescue", "Caught: {{steps.joined.output}}", { needs: [{ step: "joined", type: "error" }] }),
+    ]);
+    const r = await run("go");
+    expect(r.status("joined")).toBe("failed");
+    expect(r.output("rescue")).toMatch(/^Caught: Words did not give a list of records/);
+  });
+});
+
+describe("typed variables", () => {
+  it("reads numbers, yes or no, lists and JSON as themselves, and refuses values that do not fit", async () => {
+    h = await harness();
+    await h.ubyss.variables.set(h.actor, null, "max_posts", { value: "3", type: "number" });
+    await h.ubyss.variables.set(h.actor, null, "live", { value: "yes", type: "boolean" });
+    await h.ubyss.variables.set(h.actor, null, "products", { value: "Lotion\n Serum \n\nTea", type: "list" });
+    await h.ubyss.variables.set(h.actor, null, "brand", { value: '{"name":"Nefol","tone":{"word":"warm"}}', type: "json" });
+    const run = await workflow([
+      text("say", "{{vars.products | join:\", \"}} · first {{vars.products[0]}} · {{vars.brand.name}} is {{vars.brand.tone.word}} · {{vars.max_posts}}"),
+      { kind: "code", key: "calc", needs: ["say"], code: "return { total: vars.max_posts * 2, live: vars.live === true, n: vars.products.length, tone: vars.brand.tone.word };" },
+    ]);
+    const r = await run("go");
+    expect(r.output("say")).toBe("Lotion, Serum, Tea · first Lotion · Nefol is warm · 3");
+    expect(JSON.parse(r.output("calc")!)).toEqual({ total: 6, live: true, n: 3, tone: "warm" });
+
+    await expect(h.ubyss.variables.set(h.actor, null, "bad_n", { value: "three", type: "number" })).rejects.toThrow(/needs a number/);
+    await expect(h.ubyss.variables.set(h.actor, null, "bad_b", { value: "maybe", type: "boolean" })).rejects.toThrow(/true or false/);
+    await expect(h.ubyss.variables.set(h.actor, null, "bad_j", { value: "{nope", type: "json" })).rejects.toThrow(/not valid JSON/);
+    // The type stays when a value is changed without one; listing shows the text as written.
+    await h.ubyss.variables.set(h.actor, null, "max_posts", { value: "5" });
+    const listed = await h.ubyss.variables.listOrg(h.actor);
+    expect(listed.find((v) => v.key === "max_posts")).toMatchObject({ value: "5", type: "number" });
+    expect(listed.find((v) => v.key === "products")).toMatchObject({ type: "list" });
   });
 });

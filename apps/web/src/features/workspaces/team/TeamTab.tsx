@@ -6,7 +6,7 @@ import { api } from "../../../lib/api";
 import { money } from "../../../lib/format";
 import { initials, moduleLook } from "../../../lib/palette";
 import { useCan } from "../../../lib/auth";
-import { Button, Card, ErrorNote, Logo, Pill, Progress, Select, Tile } from "../../../ui";
+import { Button, Card, ErrorNote, Logo, Pill, Progress, Select, Tile, Info } from "../../../ui";
 import { ChevronIcon } from "../../../ui/icons";
 import { NodePicker, type NodeValue } from "../../connections/NodePicker";
 import { useWorkspace } from "../WorkspaceLayout";
@@ -112,7 +112,10 @@ export function BudgetCard({ ws }: { ws: WorkspaceDetailDto }) {
 
   return (
     <Card as="section" className="flex flex-col gap-3 p-[18px]">
-      <h2 className="m-0 text-[15px] font-semibold">Budget</h2>
+      <h2 className="m-0 flex items-center gap-1.5 text-[15px] font-semibold">
+        Budget
+        <Info label="About budgets">New spend stops when a limit is reached. Every step reserves its cost before it runs.</Info>
+      </h2>
       <div className="flex justify-between text-[13px]">
         <span>This month</span>
         <span className="font-semibold">
@@ -141,7 +144,6 @@ export function BudgetCard({ ws }: { ws: WorkspaceDetailDto }) {
             <input id="budget-month" inputMode="decimal" placeholder={money(ws.budgetMonthUsd)} value={month} onChange={(e) => setMonth(e.target.value)} className="h-9 rounded-lg border border-line-strong bg-surface px-2.5 text-sm text-ink placeholder:text-ink" />
           </div>
         </div>
-        <p className="m-0 text-xs text-muted">New spend stops when a limit is reached. Every step reserves its cost before it runs.</p>
         <ErrorNote error={save.error} />
         {task || month ? (
           <Button type="submit" variant="primary" size="sm" disabled={save.isPending} className="self-start">
@@ -214,8 +216,9 @@ export function TeamTab() {
   return (
     <div className="flex flex-1 flex-wrap items-start gap-6 px-4 py-5 md:px-8 md:py-6">
       <main className="flex min-w-0 flex-[999_1_560px] flex-col gap-3.5">
-        <p className="m-0 min-w-[260px] text-sm leading-normal text-muted">
-          Workflows call <strong className="text-ink">roles</strong>, not models. Change a model here and every workflow keeps working.
+        <p className="m-0 flex items-center gap-1.5 text-sm text-ink-2">
+          Roles
+          <Info label="About roles">Workflows call roles, not models. Change a model here and every workflow keeps working.</Info>
         </p>
         <div className="relative overflow-x-auto rounded-[14px] border border-line bg-surface">
           <table className="w-full min-w-[660px] border-collapse text-[13px]">

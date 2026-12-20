@@ -101,6 +101,13 @@ export interface OAuthTarget {
   secrets: Record<string, string>;
 }
 
+/** Storage connections (MVP item 10): fixed sign-in addresses and the narrowest scope each service has. */
+const STORAGE_OAUTH: Record<string, { authorize: string; token: string; scope: string; google?: boolean }> = {
+  "ubyss/google-drive": { authorize: "https://accounts.google.com/o/oauth2/v2/auth", token: "https://oauth2.googleapis.com/token", scope: "https://www.googleapis.com/auth/drive.file", google: true },
+  "ubyss/dropbox": { authorize: "https://www.dropbox.com/oauth2/authorize", token: "https://api.dropboxapi.com/oauth2/token", scope: "files.content.write files.content.read account_info.read" },
+  "ubyss/onedrive": { authorize: "https://login.microsoftonline.com/common/oauth2/v2.0/authorize", token: "https://login.microsoftonline.com/common/oauth2/v2.0/token", scope: "Files.ReadWrite.AppFolder offline_access User.Read" },
+};
+
 const GMAIL_SCOPES = ["https://www.googleapis.com/auth/gmail.send", "https://www.googleapis.com/auth/gmail.readonly"];
 
 export class OAuthFlows {
@@ -238,6 +245,21 @@ export class OAuthFlows {
         resource: info.resourceMetadata?.resource ?? serverUrl,
         redirectUri: this.redirectUri,
       };
+    } else if (STORAGE_OAUTH[target.moduleId]) {
+      const s = STORAGE_OAUTH[target.moduleId]!;
+      // Google Drive may use this server's own Google app (the one Gmail uses) when the connection names none.
+      const own = s.google && !target.config.clientId && this.gmailEnabled ? this.gmail! : null;
+      const clientId = own?.clientId ?? String(target.config.clientId ?? "");
+      const clientSecret = own?.clientSecret ?? target.secrets.clientSecret ?? "";
+      if (!clientId) throw invalid([s.google ? "Add the OAuth client ID of your Google app, or ask the admin to set up Google sign-in." : "Add the OAuth client ID of the app you registered."]);
+      const issuer = new URL(s.authorize).origin;
+      state = {
+        authServer: issuer,
+        metadata: { issuer, authorization_endpoint: s.authorize, token_endpoint: s.token, response_types_supported: ["code"], token_endpoint_auth_methods_supported: [clientSecret ? "client_secret_post" : "none"] },
+        client: { client_id: clientId, ...(clientSecret ? { client_secret: clientSecret } : {}) },
+        redirectUri: this.redirectUri,
+      };
+      scope = s.scope;
     } else if (target.moduleId === "ubyss/http-api") {
       const authorize = String(target.config.authorizeUrl ?? "");
       const token = String(target.config.tokenUrl ?? "");
@@ -272,6 +294,8 @@ export class OAuthFlows {
       authorizationUrl.searchParams.set("access_type", "offline");
       authorizationUrl.searchParams.set("prompt", "consent");
     }
+    // Dropbox, likewise, only with token_access_type=offline.
+    if (authorizationUrl.hostname === "www.dropbox.com") authorizationUrl.searchParams.set("token_access_type", "offline");
     this.pending.set(nonce, { actor, connectionId, verifier: codeVerifier, state, at: Date.now() });
     return { authorizeUrl: authorizationUrl.href };
   }
