@@ -43,7 +43,7 @@ export const KIND_LOOK: Record<StepKind, { label: string; short: string; mark: M
   role: { label: "Model step", short: "M", mark: "model", palette: "blue", help: "A role writes, plans or checks with a model.", brief: "Writes with a model", group: "Work" },
   tool: { label: "Tool step", short: "T", mark: "tool", palette: "teal", help: "Calls one tool, such as a web search.", brief: "Calls one tool", group: "Work" },
   lookup: { label: "Look up", short: "Lk", mark: "lookup", palette: "amber", help: "Finds the passages that answer a question in a knowledge source, such as your notes or docs.", brief: "Searches a knowledge source", group: "Work" },
-  workspace: { label: "Run a workspace", short: "W", mark: "workspace", palette: "violet", help: "Runs a task type of a workspace as a sub-task, this one included, and waits for it.", brief: "Runs a workspace task", group: "Work" },
+  workspace: { label: "Run a workspace", short: "W", mark: "workspace", palette: "violet", help: "Runs a task type of a workspace as a sub-task, this one included, and optionally waits for it.", brief: "Runs a workspace task", group: "Work" },
   agent: { label: "Agent", short: "Ag", mark: "agent", palette: "green", help: "Hands the task to an outside agent and waits, however long it takes. Its questions come to your inbox.", brief: "Hands work to an agent", group: "Work" },
   automation: { label: "Automation", short: "Au", mark: "workflow", palette: "sky", help: "Starts a workflow in an outside engine and waits for its result.", brief: "Runs an outside workflow", group: "Work" },
   text: { label: "Text", short: "Tx", mark: "text", palette: "mint", help: "Writes text from a template, with no model and no cost.", brief: "Fills in a template", group: "Work" },
@@ -54,6 +54,9 @@ export const KIND_LOOK: Record<StepKind, { label: string; short: string; mark: M
   classify: { label: "AI router", short: "AI", mark: "router", palette: "sky", help: "A model reads the text and picks one of your categories; that way is taken.", brief: "A model picks the way", group: "Logic" },
   merge: { label: "Merge", short: "Mg", mark: "merge", palette: "green", help: "Brings branches back together: the one that ran, or all of them.", brief: "Joins branches", group: "Logic" },
   stop: { label: "Stop", short: "■", mark: "stop", palette: "grey", help: "Ends the task here, as done with a result or as failed with a reason.", brief: "Ends the task", group: "Logic" },
+  store: { label: "Workspace store", short: "S", mark: "lookup", palette: "teal", help: "Read and update records between runs.", brief: "Remembers values", group: "Logic" },
+  respond: { label: "Respond", short: "R", mark: "tool", palette: "teal", help: "Reply to a webhook caller.", brief: "Sends a webhook reply", group: "Logic" },
+  wait: { label: "Wait", short: "W", mark: "approval", palette: "amber", help: "Pause until a time or a webhook call.", brief: "Pauses the task", group: "Logic" },
   approval: { label: "Approval", short: "A", mark: "approval", palette: "amber", help: "Stops and asks a person to approve, reject or ask for changes.", brief: "Asks a person", group: "People" },
 };
 
@@ -166,6 +169,9 @@ export function makeStep(kind: StepKind, def: WorkflowDefinition, roles: RoleDto
     }
     case "approval":
       return { ...base, kind, key: uniqueKey(def, "review"), title: "Review", show: from, revises: after ? [after] : [], urgent: false };
+    case "store": return { ...base, kind, key: uniqueKey(def, "store"), table: "memory", operation: "get", record: "cursor", value: "" };
+    case "respond": return { ...base, kind, key: uniqueKey(def, "respond"), body: "", status: 200, headers: {}, file: false };
+    case "wait": return { ...base, kind, key: uniqueKey(def, "wait"), waitFor: { mode: "duration", seconds: 60 } };
     case "workspace":
       return { ...base, kind, key: uniqueKey(def, "subtask"), workspace: "self", taskType: "", inputs: {}, timeoutMs: 24 * 3_600_000 };
     case "agent": {
@@ -332,7 +338,7 @@ export function setNotes(draft: Draft, fn: (notes: CanvasNote[]) => CanvasNote[]
 
 /** The step whose output becomes the task's result: the chosen one, or the last step that writes. */
 export const resultKey = (def: WorkflowDefinition) =>
-  def.output ?? [...def.steps].reverse().find((s) => ["role", "workspace", "merge", "text", "agent", "automation"].includes(s.kind))?.key;
+  def.output ?? [...def.steps].reverse().find((s) => (s.kind === "tool" && s.http) || ["respond", "store", "role", "workspace", "merge", "text", "agent", "automation"].includes(s.kind))?.key;
 
 export const nodeHeight = (s: Step) => {
   const n = portsOf(s).length;

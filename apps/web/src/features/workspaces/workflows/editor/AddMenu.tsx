@@ -7,9 +7,11 @@ import { moduleLook } from "../../../../lib/palette";
 import { Button, cx, ErrorNote, Logo, Tile } from "../../../../ui";
 import { KIND_LOOK } from "./graph";
 
-const GROUPS: { name: string; kinds: StepKind[] }[] = [
-  { name: "Work", kinds: ["role", "tool", "lookup", "agent", "automation", "workspace", "image", "media", "text"] },
-  { name: "Logic", kinds: ["branch", "classify", "merge", "code", "stop"] },
+type AddKind = StepKind | "http";
+const looks = { ...KIND_LOOK, http: { ...KIND_LOOK.tool, label: "HTTP request", short: "API", brief: "Calls a REST API", help: "Send JSON or form data, page through results or download a file." } };
+const GROUPS: { name: string; kinds: AddKind[] }[] = [
+  { name: "Work", kinds: ["role", "tool", "http", "lookup", "agent", "automation", "workspace", "image", "media", "text"] },
+  { name: "Logic", kinds: ["branch", "classify", "merge", "code", "store", "wait", "respond", "stop"] },
   { name: "People", kinds: ["approval"] },
 ];
 
@@ -94,7 +96,7 @@ export function AddMenu({
   openApp,
   onOpenedApp,
 }: {
-  onAdd: (k: StepKind) => void;
+  onAdd: (k: AddKind) => void;
   onNote: () => void;
   after: string | null;
   /** Connected apps with tools: MCP servers and REST APIs. */
@@ -158,11 +160,11 @@ export function AddMenu({
   const q = query.trim().toLowerCase();
   const groups = GROUPS.map((g) => ({
     ...g,
-    kinds: g.kinds.filter((k) => !q || `${KIND_LOOK[k].label} ${KIND_LOOK[k].help} ${g.name}`.toLowerCase().includes(q)),
+    kinds: g.kinds.filter((k) => !q || `${looks[k].label} ${looks[k].help} ${g.name}`.toLowerCase().includes(q)),
   })).filter((g) => g.kinds.length);
   const shownApps = apps.filter((a) => !q || `${a.name} apps tools`.toLowerCase().includes(q));
   const first = groups[0]?.kinds[0];
-  const pick = (k: StepKind) => {
+  const pick = (k: AddKind) => {
     onAdd(k);
     close();
   };
@@ -301,11 +303,11 @@ export function AddMenu({
                       )}
                     >
                       <span className="grid w-6 shrink-0 place-items-center">
-                        <Tile text={KIND_LOOK[k].short} palette={KIND_LOOK[k].palette} mark={KIND_LOOK[k].mark} size={30} />
+                        <Tile text={looks[k].short} palette={looks[k].palette} mark={looks[k].mark} size={30} />
                       </span>
                       <span className="flex min-w-0 flex-col">
-                        <span className="text-[13px] font-medium">{KIND_LOOK[k].label}</span>
-                        <span className="truncate text-xs leading-snug text-muted">{KIND_LOOK[k].brief}</span>
+                        <span className="text-[13px] font-medium">{looks[k].label}</span>
+                        <span className="truncate text-xs leading-snug text-muted">{looks[k].brief}</span>
                       </span>
                     </button>
                   ))}

@@ -99,3 +99,14 @@ describe("REST API dock", () => {
     expect(operationsOf(null)).toEqual([]);
   });
 });
+
+it("encodes form fields, preserves idempotency and supports downloads", async () => {
+  const { fetchImpl, requests } = fakeApi();
+  const tool = make(fetchImpl).ports.tool!;
+  const ctx = testCallContext();
+  await tool.call("request", { path: "pets", method: "POST", encoding: "form", body: { title: "a & b" }, response: "json" }, ctx);
+  expect(requests[0]!.body).toBe("title=a+%26+b");
+  expect(requests[0]!.headers.get("idempotency-key")).toBe(ctx.call.idempotencyKey);
+  const out = await tool.call("request", { path: "pets", method: "GET", response: "file" }, ctx);
+  expect(out.files?.[0]?.name).toBe("pets");
+});

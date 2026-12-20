@@ -279,3 +279,12 @@ brief does not have. Fix the named step and save again.
   `text` or `stop` step that says what went wrong.
 - Name `output` when the last step is not the result people want.
 - Leave `layout` and `notes` alone when editing: they are the canvas.
+
+### Time and external work
+
+- A wait step takes waitFor with mode duration and seconds, time with a local at (YYYY-MM-DDTHH:mm) and timeZone, or webhook. A loop's delay is in seconds.
+- A workspace step with detached true returns an array of task IDs. Use once or repeat.mode each. Child tasks keep the caller's policies and a share of the budget.
+- A store step takes table, operation (get, set, list, delete), record (the key template) and value (JSON or text). A code step with storeTable can read store[key].
+- For HTTP use a tool step with a role bound to the REST API request tool. Set args.method and args.path and optionally args.query and args.body as JSON strings. Set http.method to the same method, http.encoding to json or form and http.response to json, text or file. GET pages start at 1 with pageKey (default page). A JSON array write can use batchSize. At most 50 requests, pauseMs between them. A file response uses a single request. Multi-request output is an array.
+- A respond step uses status, headers and a body template. Use file true with a single file URL from that task. Headers accept X- names, Cache-Control, Retry-After and Content-Language. Use the trigger's step reply mode.
+- See [NEFOL](../examples/nefol.json) for a weighted campaign pick, frame and publishing approvals, HTTP publishing and cost tracking.

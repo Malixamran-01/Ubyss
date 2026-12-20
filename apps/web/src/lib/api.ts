@@ -241,6 +241,9 @@ export const api = {
     request<FeedbackDto[]>("GET", `/v1/feedback?${new URLSearchParams({ limit: "50", ...(opts.kind ? { kind: opts.kind } : {}), ...(opts.all ? { all: "true" } : {}), ...(opts.before ? { before: opts.before } : {}) })}`),
   resolveFeedback: (id: string, resolved: boolean) => request<void>("PATCH", `/v1/feedback/${id}`, { resolved }),
   /** Variables (MVP item 5): the organisation's, or a workspace's with the organisation's it can read. */
+  store: (id: string, table: string) => request<{ result: { key: string; value: unknown }[] }>("GET", "/v1/workspaces/" + id + "/store/" + encodeURIComponent(table)),
+  changeRecord: (id: string, table: string, body: { operation: "set" | "delete"; key: string; value?: unknown }) =>
+    request("POST", "/v1/workspaces/" + id + "/store/" + encodeURIComponent(table), body),
   variables: (workspaceId?: string) => request<VariableDto[]>("GET", workspaceId ? `/v1/workspaces/${workspaceId}/variables` : "/v1/variables"),
   setVariable: (workspaceId: string | undefined, key: string, body: VariableInput) =>
     request<VariableDto>("PUT", `${workspaceId ? `/v1/workspaces/${workspaceId}` : "/v1"}/variables/${encodeURIComponent(key)}`, body),
@@ -437,6 +440,7 @@ export const api = {
     body: {
       name?: string;
       values?: Record<string, unknown>;
+      callsPerMinute?: number | null;
       spendLimitUsd?: number | null;
     },
   ) => request<ConnectionDto>("PATCH", `/v1/connections/${id}`, body),
@@ -688,6 +692,7 @@ export const api = {
   // Schedules and webhooks that start tasks.
   triggers: (workspaceId: string) =>
     request<TriggerDto[]>("GET", `/v1/workspaces/${workspaceId}/triggers`),
+  hookAddress: (ws: string, id: string) => request<{ path: string; secret: string | null }>("GET", "/v1/workspaces/" + ws + "/triggers/" + id + "/address"),
   createTrigger: (workspaceId: string, body: TriggerInput) =>
     request<{ trigger: TriggerDto; hookPath: string | null }>(
       "POST",

@@ -112,6 +112,28 @@ function UsedByCard({ c }: { c: ConnectionDto }) {
   );
 }
 
+function RateDialog({ c, close }: { c: ConnectionDto; close: () => void }) {
+  const [value, setValue] = useState(String(c.callsPerMinute ?? ""));
+  const qc = useQueryClient();
+  const save = useMutation({
+    mutationFn: () => api.updateConnection(c.id, { callsPerMinute: value ? Number(value) : null }),
+    onSuccess: async () => { await qc.invalidateQueries({ queryKey: ["connections"] }); close(); },
+  });
+  return <Modal open onClose={close} label="Workflow rate limit" width={420}>
+    <form className="flex flex-col gap-4 p-5" onSubmit={e => { e.preventDefault(); save.mutate(); }}>
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="m-0 truncate text-base font-medium">{c.name}</h2>
+        <CloseButton onClick={close} />
+      </div>
+      <Field label="Workflow calls per minute" htmlFor="rate-limit" help="Workflow steps queue when this connection is busy. Leave blank for no limit.">
+        <Input id="rate-limit" type="number" min={1} max={60000} placeholder="Unlimited" value={value} onChange={e => setValue(e.target.value)} />
+      </Field>
+      <ErrorNote error={save.error} />
+      <Button variant="primary" type="submit" disabled={save.isPending}>Save limit</Button>
+    </form>
+  </Modal>;
+}
+
 function SpendCard({ c }: { c: ConnectionDto }) {
   return (
     <div className="flex flex-col gap-3">
@@ -178,6 +200,7 @@ function ConnectionRow({
   const [deleting, setDeleting] = useState(false);
   const isLocal = c.moduleId === "ubyss/local-models";
   const isOllama = c.moduleId === "ubyss/ollama";
+  const [rateOpen, setRateOpen] = useState(false);
   const [modelsOpen, setModelsOpen] = useState(false);
   const [ollamaOpen, setOllamaOpen] = useState(false);
   const [permsOpen, setPermsOpen] = useState(false);
@@ -264,6 +287,7 @@ function ConnectionRow({
   const items: MenuItem[] = canManage
     ? [
         ...own,
+        { label: "Workflow rate limit", onSelect: () => setRateOpen(true) },
         ...(c.oauth
           ? [
               {
@@ -449,6 +473,7 @@ function ConnectionRow({
       </span>
       <MoreButton items={items} title={c.name} label={`More for ${c.name}`} />
       {ctx.menu}
+      {rateOpen && <RateDialog c={c} close={() => setRateOpen(false)} />}
       {isLocal ? (
         <Modal
           open={modelsOpen}

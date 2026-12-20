@@ -139,7 +139,18 @@ role in that workspace. Errors are RFC 9457 problem JSON: `{ title, detail, stat
 | POST | `/v1/hooks/channels/:connectionId/:token` | anyone |  |
 | POST | `/v1/hooks/events/:connectionId/:token` | anyone | What another system sends to start event triggers (GitHub, a signed webhook). Same rules: raw body, the module checks the sender's signature, and the events are kept before anything starts. |
 | POST | `/v1/hooks/runs/:token` | anyone |  |
-| POST | `/v1/hooks/triggers/:token` | anyone | A webhook trigger (SRS 4.11): the token in the path is the credential. The body becomes {{payload}} in the brief. The call is kept and answered at once; the task starts after. A delivery id header makes the sender's retries harmless. |
+| OPTIONS | `/v1/hooks/triggers/:token` | anyone |  |
+| GET | `/v1/hooks/triggers/:token` | anyone |  |
+| POST | `/v1/hooks/triggers/:token` | anyone |  |
+| PUT | `/v1/hooks/triggers/:token` | anyone |  |
+| PATCH | `/v1/hooks/triggers/:token` | anyone |  |
+| DELETE | `/v1/hooks/triggers/:token` | anyone |  |
+| OPTIONS | `/v1/hooks/triggers/:token/*` | anyone |  |
+| GET | `/v1/hooks/triggers/:token/*` | anyone |  |
+| POST | `/v1/hooks/triggers/:token/*` | anyone |  |
+| PUT | `/v1/hooks/triggers/:token/*` | anyone |  |
+| PATCH | `/v1/hooks/triggers/:token/*` | anyone |  |
+| DELETE | `/v1/hooks/triggers/:token/*` | anyone |  |
 
 ## /v1/inbox
 
@@ -286,6 +297,7 @@ role in that workspace. Errors are RFC 9457 problem JSON: `{ title, detail, stat
 | POST | `/v1/tasks/:id/resume` | signed in, `task:run`, in that workspace | Resume a failed or cancelled task where it stopped: finished steps keep their results, the rest runs again. |
 | PUT | `/v1/tasks/:id/steps/:stepId/rating` | signed in, `task:run`, in that workspace | Save or replace your quality rating for a completed text step. |
 | GET | `/v1/tasks/:id/trace` | signed in, `workspace:read`, in that workspace | One trace for the whole tree the task belongs to: sub-tasks and every outside system (MESH-009). |
+| POST | `/v1/tasks/:id/waits/:stepId` | signed in, `task:run`, in that workspace | Release a webhook wait once using the task and step attempt IDs. |
 
 ## /v1/templates
 
@@ -352,6 +364,8 @@ role in that workspace. Errors are RFC 9457 problem JSON: `{ title, detail, stat
 | GET | `/v1/workspaces/:id/storage` | signed in, `workspace:read`, in that workspace | A workspace's file storage: bytes used and its limit, where new files go (the server or a storage connection), and space left on that account. |
 | PUT | `/v1/workspaces/:id/storage` | signed in, `workspace:edit`, in that workspace | Send a workspace's new files to a storage connection (connectionId), or back to the server (null). Ubyss writes, reads and deletes a test file first. Files already kept stay where they are. |
 | PUT | `/v1/workspaces/:id/storage/limit` | signed in, `org:manage` | Set a workspace's storage limit in bytes (1 MB to 1 TB), or null for the server's default. Organisation admins only. |
+| GET | `/v1/workspaces/:id/store/:table` | signed in, `workspace:edit`, in that workspace | Read the records in one workspace table. |
+| POST | `/v1/workspaces/:id/store/:table` | signed in, `workspace:edit`, in that workspace | Write or delete a workspace record. |
 | POST | `/v1/workspaces/:id/task-types` | signed in, `workspace:edit`, in that workspace |  |
 | PUT | `/v1/workspaces/:id/task-types/:key` | signed in, `workspace:edit`, in that workspace |  |
 | DELETE | `/v1/workspaces/:id/task-types/:key` | signed in, `workspace:edit`, in that workspace |  |
@@ -363,6 +377,7 @@ role in that workspace. Errors are RFC 9457 problem JSON: `{ title, detail, stat
 | POST | `/v1/workspaces/:id/triggers` | signed in, `workspace:edit`, in that workspace |  |
 | PATCH | `/v1/workspaces/:id/triggers/:triggerId` | signed in, `workspace:edit`, in that workspace |  |
 | DELETE | `/v1/workspaces/:id/triggers/:triggerId` | signed in, `workspace:edit`, in that workspace |  |
+| GET | `/v1/workspaces/:id/triggers/:triggerId/address` | signed in, `workspace:edit`, in that workspace | Reveal a webhook address and its signing credential to a workspace editor. |
 | GET | `/v1/workspaces/:id/triggers/:triggerId/events` | signed in, `workspace:read`, in that workspace | What each kept event did for a trigger (newest first; `limit` and `before`, a cursor, page back), a dry run with the latest event or the sample, and starting one again. |
 | POST | `/v1/workspaces/:id/triggers/:triggerId/events/:eventId/replay` | signed in, `task:run`, in that workspace |  |
 | POST | `/v1/workspaces/:id/triggers/:triggerId/fire` | signed in, `task:run`, in that workspace |  |

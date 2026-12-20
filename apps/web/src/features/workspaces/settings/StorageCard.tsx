@@ -121,15 +121,16 @@ export function StorageCard({ ws }: { ws: WorkspaceDetailDto }) {
   );
 }
 
-/** The workspace's limit in GB; organisation admins change it, everyone sees it. */
+/** The workspace's limit in MB; organisation admins change it, everyone sees it. */
 function LimitField({ s, canSet, pending, onSave }: { s: WorkspaceStorageDto; canSet: boolean; pending: boolean; onSave: (bytes: number | null) => void }) {
   const id = useId();
-  const shown = String(+(s.limitBytes / GB).toFixed(3));
+  const MB = 1024 ** 2;
+  const shown = String(Math.round(s.limitBytes / MB));
   const [text, setText] = useState(shown);
   useEffect(() => setText(shown), [shown]);
-  const gb = Number(text);
-  const valid = text.trim() !== "" && Number.isFinite(gb) && gb >= 0.001 && gb <= 1024;
-  const changed = valid && Math.round(gb * GB) !== s.limitBytes;
+  const mb = Number(text.replace(/[\s,]/g, ""));
+  const valid = text.trim() !== "" && Number.isInteger(mb) && mb >= 1 && mb <= 1024 * 1024;
+  const changed = valid && mb * MB !== s.limitBytes;
   return (
     <div className="flex flex-col gap-1.5">
       <span className="flex items-center gap-1.5">
@@ -137,7 +138,7 @@ function LimitField({ s, canSet, pending, onSave }: { s: WorkspaceStorageDto; ca
           Limit
         </label>
         <Info label="About the limit">
-          In GB, from 0.001 to 1024. Saving a file past the limit fails until old tasks are deleted or the limit is raised. Only organisation
+          In MB, from 1 to 1,048,576 (1 TB). Saving a file past the limit fails until old tasks are deleted or the limit is raised. Only organisation
           admins change it.
         </Info>
       </span>
@@ -146,12 +147,12 @@ function LimitField({ s, canSet, pending, onSave }: { s: WorkspaceStorageDto; ca
           className="flex gap-2"
           onSubmit={(e) => {
             e.preventDefault();
-            if (changed) onSave(Math.round(gb * GB));
+            if (changed) onSave(mb * MB);
           }}
         >
           <div className="relative flex-1">
-            <Input id={id} inputMode="decimal" className="pr-10 font-mono tabular-nums" value={text} aria-invalid={!valid} onChange={(e) => setText(e.target.value)} />
-            <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[13px] text-muted">GB</span>
+            <Input id={id} inputMode="numeric" className="pr-10 font-mono tabular-nums" value={text} aria-invalid={!valid} onChange={(e) => setText(e.target.value)} />
+            <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[13px] text-muted">MB</span>
           </div>
           <Button type="submit" size="sm" className="h-9" disabled={!changed || pending}>
             Save

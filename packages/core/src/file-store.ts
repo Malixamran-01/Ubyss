@@ -81,8 +81,8 @@ export class BucketStore implements BlobStore {
   }
 }
 
-/** The default size limit per workspace, when the admin sets none: 5 GB. */
-export const DEFAULT_WORKSPACE_LIMIT = 5 * 1024 ** 3;
+/** The default size limit per workspace, when the admin sets none: 200 MB, the MVP's base. Paid plans come later. */
+export const DEFAULT_WORKSPACE_LIMIT = 200 * 1024 ** 2;
 
 interface Config {
   server: BlobStore | null;

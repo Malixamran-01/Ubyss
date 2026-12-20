@@ -70,7 +70,7 @@ switch, and egress limited to the hosts the module declares.
   carries a signature, so it can't be guessed, and the token is never stored. A revoked, ended or unknown link
   is the same 404. Turning links off revokes every link at once. Each link counts how often it was opened, and
   making, revoking and switching are in the audit log.
-- **Workspace storage.** Each workspace has a size limit (the server's default, 5 GB unless the admin set
+- **Workspace storage.** Each workspace has a size limit (the server's default, 200 MB unless the admin set
   another; organisation admins set 1 MB to 1 TB per workspace). Saving a file past it fails with 413 "Workspace
   storage is full". New files go to the server (Postgres, a folder or an S3 bucket, as the admin chose) or to a
   storage connection: Google Drive (only files Ubyss made), Dropbox or OneDrive (the app's own folder), MEGA, a
@@ -139,3 +139,9 @@ A forgotten password is reset from an emailed link (single use, 30 minutes) or, 
 creates (single use, a day). Using one signs the person out everywhere; a second factor still applies at sign-in.
 Feedback people send and errors the app and server catch are kept in Ubyss for owners (Settings, Feedback); repeats of
 one error within a day count on one entry.
+
+### Workflow timing and memory
+
+A time wait uses the database job queue. A webhook wait needs a caller with permission to run tasks in that workspace. Releasing the same step attempt twice is harmless. A schedule skips a slot while its previous task is active. Cron uses five fields and an IANA time zone, with a minimum spacing of five minutes.
+The workspace store holds up to 500 keyed JSON records, 8 KB each. Workflow steps can read them. Store credentials in Connections. Code can opt into a read-only snapshot of one table. A list step returns up to 64,000 characters.
+A configured callsPerMinute spaces workflow role, tool, lookup, agent and automation step starts across workers. Excess work waits in the job queue. A provider can make additional internal calls.

@@ -343,7 +343,7 @@ export function TaskTypePanel({ draft, onChange }: { draft: Draft; onChange: (d:
             onChange({ ...draft, workflow: e.target.value ? { ...rest, output: e.target.value } : rest });
           }}
         >
-          <option value="">The last model or workspace step ({resultKey({ ...draft.workflow, output: undefined }) ?? "none"})</option>
+          <option value="">Automatic ({resultKey({ ...draft.workflow, output: undefined }) ?? "none"})</option>
           {draft.workflow.steps.map((s) => (
             <option key={s.key} value={s.key}>
               {titleOf(s)}
@@ -428,6 +428,62 @@ export function StepPanel({
       {step.kind === "text" ? <TextFields draft={draft} step={step} onChange={onChange} /> : null}
       {step.kind === "code" ? <CodeFields draft={draft} step={step} ws={ws} onChange={onChange} /> : null}
       {step.kind === "image" ? <ImageFields draft={draft} step={step} onChange={onChange} /> : null}
+      {step.kind === "code" && <Field label="Store table" htmlFor={keyId + "-read"} help="Read a snapshot by key with store[key] in JavaScript.">
+        <Input id={keyId + "-read"} value={step.storeTable ?? ""} onChange={e => onChange({ ...step, storeTable: e.target.value || undefined })} />
+      </Field>}
+      {step.kind === "respond" && <>
+        <NumberField label="Status code" value={step.status} min={200} max={599} onChange={status => onChange({ ...step, status })} />
+        <Field label="Response body" htmlFor={keyId + "-body"}>
+          <Input id={keyId + "-body"} value={step.body} onChange={e => onChange({ ...step, body: e.target.value })} />
+        </Field>
+        <label className="flex items-center gap-2 text-[13px]"><input type="checkbox" checked={step.file} onChange={e => onChange({ ...step, file: e.target.checked })} />Send the file in the response body</label>
+        {Object.entries(step.headers).map(([name,value], i) => (
+          <div key={i} className="flex items-center gap-2">
+            <Input aria-label="Header name" value={name} onChange={e => onChange({ ...step, headers: Object.fromEntries(Object.entries(step.headers).map(([k,v]) => [k === name ? e.target.value : k, v])) })} />
+            <Input aria-label="Header value" value={value} onChange={e => onChange({ ...step, headers: { ...step.headers, [name]: e.target.value } })} />
+            <Button size="sm" onClick={() => onChange({ ...step, headers: Object.fromEntries(Object.entries(step.headers).filter(([k]) => k !== name)) })}>Remove</Button>
+          </div>
+        ))}
+        <Button size="sm" onClick={() => onChange({ ...step, headers: { ...step.headers, ["X-Result-" + (Object.keys(step.headers).length + 1)]: "" } })}>Add header</Button>
+      </>}
+      {step.kind === "store" && <>
+        <Field label="Operation" htmlFor={keyId + "-op"}>
+          <Select id={keyId + "-op"} value={step.operation} onChange={e => onChange({ ...step, operation: e.target.value as typeof step.operation })}>
+            <option value="get">Read</option><option value="list">List records</option><option value="set">Write</option><option value="delete">Delete</option>
+          </Select>
+        </Field>
+        <Field label="Table" htmlFor={keyId + "-table"}>
+          <Input id={keyId + "-table"} value={step.table} onChange={e => onChange({ ...step, table: e.target.value })} />
+        </Field>
+        {step.operation !== "list" && <Field label="Record key" htmlFor={keyId + "-record"}>
+          <Input id={keyId + "-record"} value={step.record} onChange={e => onChange({ ...step, record: e.target.value })} />
+        </Field>}
+        {step.operation === "set" && <Field label="Value" htmlFor={keyId + "-value"}>
+          <Input id={keyId + "-value"} value={step.value} onChange={e => onChange({ ...step, value: e.target.value })} />
+        </Field>}
+      </>}
+      {step.kind === "wait" ? (
+        <>
+          <Field label="Wait for" htmlFor={keyId + "-wait"} help="A webhook resumes this attempt with an authenticated POST to /v1/tasks/{taskId}/waits/{stepId}.">
+            <Select id={keyId + "-wait"} value={step.waitFor.mode} onChange={e => onChange({ ...step, waitFor:
+              e.target.value === "time" ? { mode: "time", at: "", timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone } :
+              e.target.value === "duration" ? { mode: "duration", seconds: 60 } : { mode: "webhook" } })}>
+              <option value="duration">Duration</option>
+              <option value="time">Date and time</option>
+              <option value="webhook">Webhook</option>
+            </Select>
+          </Field>
+          {step.waitFor.mode === "duration" && <NumberField label="Seconds" value={step.waitFor.seconds} min={1} max={31536000} onChange={seconds => onChange({ ...step, waitFor: { mode: "duration", seconds } })} />}
+          {step.waitFor.mode === "time" && <>
+            <Field label="Resume at" htmlFor={keyId + "-date"}>
+              <Input id={keyId + "-date"} type="datetime-local" value={step.waitFor.at} onChange={e => { if (step.waitFor.mode === "time") onChange({ ...step, waitFor: { ...step.waitFor, at: e.target.value } }); }} />
+            </Field>
+            <Field label="Time zone" htmlFor={keyId + "-zone"}>
+              <Input id={keyId + "-zone"} value={step.waitFor.timeZone} onChange={e => { if (step.waitFor.mode === "time") onChange({ ...step, waitFor: { ...step.waitFor, timeZone: e.target.value } }); }} />
+            </Field>
+          </>}
+        </>
+      ) : null}
       {step.kind === "media" ? <MediaFields draft={draft} step={step} onChange={onChange} /> : null}
       {step.kind === "stop" ? <StopFields draft={draft} step={step} onChange={onChange} /> : null}
 
@@ -905,6 +961,7 @@ function WriteToolNote({ draft, stepKey, connectionId, ws }: { draft: Draft; ste
 
 function ToolFields({ draft, step, ws, onChange }: { draft: Draft; step: Extract<Step, { kind: "tool" }>; ws: WorkspaceDetailDto; onChange: (s: Step) => void }) {
   const role = ws.roles.find((r) => r.key === step.role);
+  const http = step.http;
   const args = Object.entries(step.args);
   const setArgs = (list: [string, string][]) => onChange({ ...step, args: Object.fromEntries(list) });
   // What the chosen tool takes, so the step can be checked against it before it runs.
@@ -919,7 +976,46 @@ function ToolFields({ draft, step, ws, onChange }: { draft: Draft; step: Extract
       <RolePicker ws={ws} port="tool@1" value={step.role} onChange={(role) => onChange({ ...step, role })} />
       {role ? <RoleSetup key={`${role.key}:${role.connectionId}:${role.model}`} ws={ws} role={role} /> : null}
       <WriteToolNote draft={draft} stepKey={step.key} connectionId={role?.connectionId ?? null} ws={ws} />
-      <section className="flex flex-col gap-2" aria-label="Tool arguments">
+      {(role?.model === "request" || http) && (
+        <label className="flex items-center gap-2 text-[13px]">
+          <input type="checkbox" checked={!!http} onChange={e => onChange({ ...step,
+            http: e.target.checked ? { method: "GET", encoding: "json", response: "json", pages: 1, pageKey: "page", batchSize: 0, pauseMs: 0 } : undefined,
+            args: e.target.checked ? { ...step.args, method: "GET", path: step.args.path ?? "" } : step.args,
+          })} />
+          HTTP request
+        </label>
+      )}
+      {http ? <>
+        <Field label="Method">
+          <Select aria-label="Method" value={http.method} onChange={e => onChange({ ...step, args: { ...step.args, method: e.target.value }, http: { ...http, method: e.target.value as typeof http.method } })}>
+            {["GET","POST","PUT","PATCH","DELETE"].map(m => <option key={m}>{m}</option>)}
+          </Select>
+        </Field>
+        <Field label="Path" help="Relative to the base URL in Connections.">
+          <Input aria-label="Path" value={step.args.path ?? ""} onChange={e => onChange({ ...step, args: { ...step.args, path: e.target.value } })} />
+        </Field>
+        <Field label="Query parameters" help="Use a JSON object. Values are URL encoded.">
+          <Input aria-label="Query parameters" value={step.args.query ?? ""} onChange={e => onChange({ ...step, args: { ...step.args, query: e.target.value } })} />
+        </Field>
+        <Field label="Response">
+          <Select aria-label="Response" value={http.response} onChange={e => onChange({ ...step, http: { ...http, response: e.target.value as typeof http.response, pages: 1, batchSize: 0 } })}>
+            <option value="json">JSON</option><option value="text">Text</option><option value="file">File</option>
+          </Select>
+        </Field>
+        {http.method === "GET" ? http.response !== "file" && <>
+          <NumberField label="Pages" value={http.pages} min={1} max={50} onChange={pages => onChange({ ...step, http: { ...http, pages } })} />
+          {http.pages > 1 && <Field label="Page parameter"><Input aria-label="Page parameter" value={http.pageKey} onChange={e => onChange({ ...step, http: { ...http, pageKey: e.target.value } })} /></Field>}
+        </> : <>
+          <Field label="Send as"><Select aria-label="Send as" value={http.encoding} onChange={e => onChange({ ...step, http: { ...http, encoding: e.target.value as typeof http.encoding, batchSize: 0 } })}>
+            <option value="json">JSON</option><option value="form">Form</option>
+          </Select></Field>
+          <Field label="Body" help="Use JSON, including a JSON object for form fields.">
+            <Input aria-label="Body" value={step.args.body ?? ""} onChange={e => onChange({ ...step, args: { ...step.args, body: e.target.value } })} />
+          </Field>
+          {http.encoding === "json" && http.response !== "file" && <NumberField label="Items per batch" value={http.batchSize} min={0} max={1000} onChange={batchSize => onChange({ ...step, http: { ...http, batchSize } })} help="Zero sends one request. Batching needs a JSON array." />}
+        </>}
+        {(http.method === "GET" ? http.pages > 1 : !!http.batchSize) && <NumberField label="Pause between requests (ms)" min={0} max={3600000} value={http.pauseMs} onChange={pauseMs => onChange({ ...step, http: { ...http, pauseMs } })} />}
+      </> : <section className="flex flex-col gap-2" aria-label="Tool arguments">
         <span className="text-[13px] font-medium">Arguments</span>
         {fit && fit.missing.length ? (
           <div role="alert" className="flex flex-col gap-2 rounded-[10px] border border-line bg-raised p-3 text-[13px]">
@@ -979,7 +1075,7 @@ function ToolFields({ draft, step, ws, onChange }: { draft: Draft; step: Extract
         <Button size="sm" className="self-start" onClick={() => setArgs([...args, [`arg${args.length + 1}`, ""]])}>
           Add an argument
         </Button>
-      </section>
+      </section>}
       <FileValues
         draft={draft}
         stepKey={step.key}
@@ -1246,7 +1342,7 @@ function WorkspaceFields({
   const mode = step.repeat?.mode ?? "none";
   const setRepeat = (r: Repeat | undefined) => {
     const { repeat: _r, ...rest } = step;
-    onChange(r ? { ...rest, repeat: r } : rest);
+    onChange(r ? { ...rest, repeat: r, detached: r.mode === "each" && !!rest.detached } : rest);
   };
 
   return (
@@ -1346,6 +1442,12 @@ function WorkspaceFields({
             )
           }
         />
+        {(!step.repeat || mode === "each") && (
+          <label className="flex items-center gap-2 text-[13px]">
+            <input type="checkbox" checked={!!step.detached} onChange={e => onChange({ ...step, detached: e.target.checked })} />
+            Continue without waiting
+          </label>
+        )}
         {step.repeat?.mode === "times" ? (
           <div className="grid grid-cols-2 gap-2.5">
             <NumberField
@@ -1383,13 +1485,13 @@ function WorkspaceFields({
                 max={100}
                 onChange={(max) => setRepeat({ ...(step.repeat as Extract<Repeat, { mode: "each" }>), max })}
               />
-              <NumberField
+              {!step.detached && <NumberField
                 label="At once"
                 value={step.repeat.parallel}
                 min={1}
                 max={10}
                 onChange={(parallel) => setRepeat({ ...(step.repeat as Extract<Repeat, { mode: "each" }>), parallel })}
-              />
+              />}
             </div>
           </>
         ) : null}

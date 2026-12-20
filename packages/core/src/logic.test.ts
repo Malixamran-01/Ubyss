@@ -197,6 +197,22 @@ describe("joins, routing, stopping and turning steps off", () => {
 describe("loops (WF-010)", () => {
   const until = (value: string) => ({ match: "all" as const, rules: [{ op: "contains", value, field: "", ignoreCase: true }] });
 
+  it("delays the next round without rerunning its predecessor", async () => {
+    h = await harness();
+    const start = await workflow([
+      text("once", "{{input.request}}"),
+      role("draft", "Draft round {{loop.index}}", { loop: { to: "draft", delay: 1, max: 2 } }),
+    ]);
+    const { run } = await start("plan");
+    expect(run.steps.some(s => s.key === "draft" && s.status === "pending")).toBe(true);
+    await new Promise(resolve => setTimeout(resolve, 1100));
+    await h.settle();
+    const done = await h.ubyss.orchestrator.get(h.actor, run.id);
+    expect(done.status).toBe("succeeded");
+    expect(done.steps.filter(s => s.key === "once")).toHaveLength(1);
+    expect(done.output).toContain("round 2");
+  });
+
   it("repeats a step until its output meets the rules, then carries on with the last round", async () => {
     h = await harness();
     const run = await workflow([

@@ -1,9 +1,11 @@
+import { cronDates } from "@ubyss/contract/cron";
 import { confirmAction } from "../../../ui/confirm";
 import type {
   TriggerCondition,
   TriggerDto,
   TriggerEventDto,
   TriggerOutcome,
+  TriggerOptions,
   TriggerSchedule,
   TriggerSourceDto,
   TriggerTestDto,
@@ -11,7 +13,7 @@ import type {
 } from "@ubyss/contract";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useId, useState, type ReactElement } from "react";
+import { useMemo, useId, useState, type ReactElement } from "react";
 import { api, EVENT_PAGE } from "../../../lib/api";
 import { useWorkspaceCan } from "../../../lib/auth";
 import { ago, clock } from "../../../lib/format";
@@ -50,6 +52,14 @@ type Kind = TriggerDto["kind"];
 const GUARDED = /^(Held|Skipped a run|Sent by a task|Repeats what a task|Stopped a chain)/;
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+function useCronPreview(active: boolean, expression: string, timeZone: string) {
+  return useMemo(() => {
+    if (!active) return null;
+    try { return cronDates(expression, timeZone, new Date()); }
+    catch { return null; }
+  }, [active, expression, timeZone]);
+}
+
 const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 
 const KIND_ICON: Record<Kind, () => ReactElement> = {
@@ -115,6 +125,7 @@ function describe(t: TriggerDto): string {
   }
   const s = t.schedule;
   if (!s) return "";
+  if (s.mode === "cron") return s.expression + " (" + s.timeZone + ")";
   if (s.mode === "interval")
     return s.everyMinutes % 60 === 0
       ? `Every ${s.everyMinutes / 60 === 1 ? "hour" : `${s.everyMinutes / 60} hours`}`
@@ -222,7 +233,10 @@ function TriggerForm({
   const [name, setName] = useKept(`${k}name`, editing?.name ?? "");
   const [taskTypeId, setTaskTypeId] = useKept(`${k}workflow`, editing?.taskTypeId ?? fixedTaskTypeId ?? ws.taskTypes[0]?.id ?? "");
   const s = editing?.schedule;
-  const [mode, setMode] = useKept<"daily" | "interval">(`${k}mode`, s?.mode ?? "daily");
+  const [mode, setMode] = useKept<"daily" | "interval" | "cron">(`${k}mode`, s?.mode ?? "daily");
+  const [expression, setExpression] = useKept(k + "cron", s?.mode === "cron" ? s.expression : "0 9 * * 1-5");
+  const [timeZone, setTimeZone] = useKept(k + "zone", s && s.mode !== "interval" ? s.timeZone : zone);
+  const preview = useCronPreview(mode === "cron" && kind === "schedule", expression, timeZone);
   const [at, setAt] = useKept(`${k}at`, s?.mode === "daily" ? s.at : "08:00");
   const [days, setDays] = useKept<number[]>(`${k}days`, s?.mode === "daily" ? (s.days ?? [0, 1, 2, 3, 4, 5, 6]) : [1, 2, 3, 4, 5]);
   const [every, setEvery] = useKept(`${k}every`, s?.mode === "interval" ? String(s.everyMinutes) : "60");
@@ -235,6 +249,8 @@ function TriggerForm({
   const [onePerSubject, setOnePerSubject] = useKept(`${k}one`, editing?.options.onePerSubject ?? false);
   const [allowBots, setAllowBots] = useKept(`${k}bots`, editing?.options.allowBots ?? false);
   const [maxPerHour, setMaxPerHour] = useKept(`${k}max`, String(editing?.options.maxPerHour ?? 60));
+  const [hook, setHook] = useState<NonNullable<TriggerOptions["webhook"]>>(editing?.options.webhook ??
+    { method: "POST", auth: "url", respond: "accepted", origin: "", path: "" });
   const [holdRepeats, setHoldRepeats] = useKept(`${k}repeats`, editing?.options.holdRepeats !== false);
 
   const taskType = ws.taskTypes.find((t) => t.id === taskTypeId);
@@ -248,9 +264,9 @@ function TriggerForm({
 
   const save = useMutation<{ hookPath: string | null }>({
     mutationFn: () => {
-      const schedule: TriggerSchedule = mode === "daily" ? { mode, at, timeZone: zone, days } : { mode, everyMinutes: Number(every) };
+      const schedule: TriggerSchedule = mode === "cron" ? { mode, expression, timeZone } : mode === "daily" ? { mode, at, timeZone: s?.mode === "daily" ? s.timeZone : zone, days } : { mode, everyMinutes: Number(every) };
       const filter = kind === "schedule" ? undefined : conditions.length ? { match, conditions } : null;
-      const options = { onePerSubject, allowBots, maxPerHour: Number(maxPerHour) || 60, holdRepeats };
+      const options = { ...(kind === "webhook" ? { webhook: hook } : {}), onePerSubject, allowBots, maxPerHour: Number(maxPerHour) || 60, holdRepeats };
       if (editing) {
         return api
           .updateTrigger(ws.id, editing.id, {
@@ -403,6 +419,29 @@ function TriggerForm({
         )
       ) : null}
 
+      {kind === "webhook" && <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Method" htmlFor={ids + "-method"}>
+          <Select id={ids + "-method"} value={hook.method} onChange={e => setHook({ ...hook, method: e.target.value as typeof hook.method })}>
+            {["POST","GET","PUT","PATCH","DELETE","HEAD","OPTIONS","*"].map(method => <option key={method} value={method}>{method === "*" ? "Any" : method}</option>)}
+          </Select>
+        </Field>
+        <Field label="Path" htmlFor={ids + "-path"} help="For example, orders/:id makes the id available as payload.params.id.">
+          <Input id={ids + "-path"} value={hook.path} placeholder="orders/:id" onChange={e => setHook({ ...hook, path: e.target.value })} />
+        </Field>
+        <Field label="Authentication" htmlFor={ids + "-auth"} help="Show address reveals the credential. Basic uses the username ubyss. JWT uses HS256 and requires an expiry.">
+          <Select id={ids + "-auth"} value={hook.auth} onChange={e => setHook({ ...hook, auth: e.target.value as typeof hook.auth })}>
+            <option value="url">Secret address</option><option value="basic">Basic</option><option value="header">X-Ubyss-Key</option><option value="jwt">JWT</option>
+          </Select>
+        </Field>
+        <Field label="Allowed origin" htmlFor={ids + "-origin"} help="Enter the exact browser origin, including https://.">
+          <Input id={ids + "-origin"} type="url" value={hook.origin} onChange={e => setHook({ ...hook, origin: e.target.value })} />
+        </Field>
+        <Field label="Reply" htmlFor={ids + "-response"} help="After 15 seconds the caller gets an acceptance receipt. The task continues.">
+          <Select id={ids + "-response"} value={hook.respond} onChange={e => setHook({ ...hook, respond: e.target.value as typeof hook.respond })}>
+            <option value="accepted">Immediately</option><option value="step">At a Respond step</option><option value="done">When finished</option>
+          </Select>
+        </Field>
+      </div>}
       {kind === "schedule" ? (
         <div className="flex flex-col gap-3">
           <Segmented
@@ -412,11 +451,25 @@ function TriggerForm({
             options={[
               { value: "daily", label: "At a time of day" },
               { value: "interval", label: "Every so often" },
+              { value: "cron", label: "Cron" },
             ]}
           />
-          {mode === "daily" ? (
+          {mode === "cron" ? (
+            <>
+              <Field label="Expression" htmlFor={ids + "-cron"} help="Minute, hour, day of month, month and weekday. Leave at least five minutes between runs.">
+                <Input id={ids + "-cron"} value={expression} maxLength={128} onChange={e => setExpression(e.target.value)} required />
+              </Field>
+              <Field label="Time zone" htmlFor={ids + "-zone"} help="Use a time zone such as Europe/London or UTC.">
+                <Input id={ids + "-zone"} value={timeZone} maxLength={80} onChange={e => setTimeZone(e.target.value)} required />
+              </Field>
+              {preview ? <div className="flex flex-col gap-1 text-[13px] text-ink-2">
+                <span className="font-medium text-ink">Next five runs</span>
+                {preview.map(date => <time key={date.toISOString()} dateTime={date.toISOString()}>{date.toLocaleString(undefined, { timeZone, dateStyle: "medium", timeStyle: "short" })}</time>)}
+              </div> : <span role="alert" className="text-sm text-bad">Check the expression and time zone</span>}
+            </>
+          ) : mode === "daily" ? (
             <div className="flex flex-wrap items-end gap-3">
-              <Field label={`Time (${zone})`} htmlFor={`${ids}-at`}>
+              <Field label={`Time (${s?.mode === "daily" ? s.timeZone : zone})`} htmlFor={`${ids}-at`}>
                 <Input id={`${ids}-at`} type="time" value={at} onChange={(e) => setAt(e.target.value)} required className="!w-32" />
               </Field>
               <div role="group" aria-label="Days" className="flex flex-wrap gap-2 pb-0.5">
@@ -639,7 +692,7 @@ function TriggerForm({
       ) : null}
       <ErrorNote error={save.error} />
       <div className="flex gap-2">
-        <Button type="submit" variant="primary" disabled={save.isPending || !taskTypeId || (kind === "event" && !editing && (!connectionId || !chosen.length))}>
+        <Button type="submit" variant="primary" disabled={(kind === "schedule" && mode === "cron" && !preview) || save.isPending || !taskTypeId || (kind === "event" && !editing && (!connectionId || !chosen.length))}>
           {save.isPending ? "Saving…" : editing ? "Save changes" : "Add trigger"}
         </Button>
         <Button
@@ -758,9 +811,9 @@ function EventsDrawer({ ws, trigger, onClose }: { ws: WorkspaceDetailDto; trigge
                         sent <span className="font-mono tabular-nums">{e.duplicates}</span> more time{e.duplicates === 1 ? "" : "s"}, ignored
                       </span>
                     ) : null}
-                    {e.runId ? <Link to={`/workspaces/${ws.id}/tasks/${e.runId}`}>open the task</Link> : null}
+                    {e.runId ? <Link className="underline underline-offset-2" to={`/workspaces/${ws.id}/tasks/${e.runId}`}>open the task</Link> : null}
                     {e.cause ? (
-                      <Link to={`/workspaces/${e.cause.workspaceId}/tasks/${e.cause.runId}`} title={e.cause.echoOf ? `It repeats what that task wrote to ${e.cause.echoOf}` : "That task called this trigger's address"}>
+                      <Link className="underline underline-offset-2" to={`/workspaces/${e.cause.workspaceId}/tasks/${e.cause.runId}`} title={e.cause.echoOf ? `It repeats what that task wrote to ${e.cause.echoOf}` : "That task called this trigger's address"}>
                         {e.cause.echoOf ? "from a task's own post" : "sent by a task"}
                       </Link>
                     ) : null}
@@ -813,15 +866,14 @@ function EventsDrawer({ ws, trigger, onClose }: { ws: WorkspaceDetailDto; trigge
 
 // ---------------------------------------------------------------- list
 
-/** The one-time address of a new webhook trigger. */
+/** Only shown after creation or an explicit reveal. */
 function HookNote({ url }: { url: string }) {
   return (
     <div className="flex flex-col gap-1.5 rounded-xl border border-warn-line bg-warn-row p-3 text-[13px]">
-      <span className="text-warn-ink">Copy this address now. It is shown once</span>
+      <span className="text-warn-ink">Webhook address</span>
       <code className="break-all font-mono text-xs">{url}</code>
       <span className="text-ink-2">
-        Have the other system POST JSON to it. Send a webhook-id or Idempotency-Key header, and its retries never start a second task. Anyone with the
-        address can start this workflow, so treat it like a password.
+        Keep this address private.
       </span>
       <button type="button" className="self-start text-xs text-accent-ink transition-colors hover:underline" onClick={() => void navigator.clipboard.writeText(url)}>
         Copy
@@ -839,6 +891,7 @@ function TriggerList({ ws, list, onEdit, showWorkflow = true }: { ws: WorkspaceD
   const qc = useQueryClient();
   const canRun = useWorkspaceCan(ws, "task:run");
   const canEdit = useWorkspaceCan(ws, "workspace:edit") && canRun;
+  const address = useMutation({ mutationFn: (id: string) => api.hookAddress(ws.id, id), gcTime: 0 });
   const [viewing, setViewing] = useState<TriggerDto | null>(null);
   const [tried, setTried] = useState<Record<string, TriggerTestDto>>({});
   const refresh = () => void qc.invalidateQueries({ queryKey: ["triggers", ws.id] });
@@ -869,6 +922,7 @@ function TriggerList({ ws, list, onEdit, showWorkflow = true }: { ws: WorkspaceD
     ...(canRun ? [{ label: t.kind === "event" ? "Run now with the latest event" : "Run now", onSelect: () => fire.mutate(t.id) }] : []),
     ...(canEdit
       ? [
+          ...(t.kind === "webhook" ? [{ label: "Show address", onSelect: () => address.mutate(t.id) }] : []),
           { label: "Edit", onSelect: () => onEdit(t) },
           { label: t.enabled ? "Turn off" : "Turn on", onSelect: () => toggle.mutate(t) },
           {
@@ -891,7 +945,12 @@ function TriggerList({ ws, list, onEdit, showWorkflow = true }: { ws: WorkspaceD
 
   return (
     <>
-      <ErrorNote error={toggle.error ?? remove.error ?? fire.error ?? test.error} />
+      {address.data && <div className="flex flex-col gap-2">
+        <HookNote url={location.origin + address.data.path} />
+        {address.data.secret && <code className="break-all text-xs">Credential {address.data.secret}</code>}
+        <Button size="sm" onClick={() => address.reset()}>Hide address</Button>
+      </div>}
+      <ErrorNote error={address.error ?? toggle.error ?? remove.error ?? fire.error ?? test.error} />
       <ul className="m-0 flex list-none flex-col p-0">
         {list.map((t) => {
           const r = tried[t.id];
@@ -955,7 +1014,7 @@ function TriggerList({ ws, list, onEdit, showWorkflow = true }: { ws: WorkspaceD
                         {t.lastRunId ? (
                           <>
                             {" · "}
-                            <Link to={`/workspaces/${ws.id}/tasks/${t.lastRunId}`}>open the task</Link>
+                            <Link className="underline underline-offset-2" to={`/workspaces/${ws.id}/tasks/${t.lastRunId}`}>open the task</Link>
                           </>
                         ) : null}
                       </>

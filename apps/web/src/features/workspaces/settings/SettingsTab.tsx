@@ -11,6 +11,7 @@ import { TriggersCard } from "./TriggersCard";
 import { ChannelsCard } from "./ChannelsCard";
 import { VariablesPanel } from "../../settings/VariablesPanel";
 import { PublicLinksCard } from "../files/PublicLinks";
+import { StoreCard } from "./StoreCard";
 import { StorageCard } from "./StorageCard";
 
 export function SettingsTab() {
@@ -75,6 +76,7 @@ export function SettingsTab() {
         <h2 className="m-0 text-[15px] font-medium">Variables</h2>
         <VariablesPanel workspaceId={workspaceId} canEdit={canEdit} />
       </Card>}
+      {canEdit && <StoreCard key={workspaceId} id={workspaceId} />}
       <TriggersCard ws={ws.data} />
       <ChannelsCard ws={ws.data} />
       <PoliciesCard ws={ws.data} />

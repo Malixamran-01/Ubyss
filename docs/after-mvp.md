@@ -85,7 +85,7 @@ Each item ships with:
    - JWTs: a library, and still no revocation.
    - Object-storage presigned links: files were in Postgres.
    - **Winner: a row per link, addressed by its id plus an HMAC.** Revocable and listed, token never stored, forgeries refused before the database.
-10. **File storage on disk or S3**, with size limits per workspace, and cloud drives as workspace storage. Built: `file-store.ts`, `storage.ts`, `modules/cloud-storage`.
+10. **File storage on disk or S3**, with size limits per workspace (200 MB by default), and cloud drives as workspace storage. Built: `file-store.ts`, `storage.ts`, `modules/cloud-storage`.
    - OpenDAL: its Node package lacks Drive, Dropbox and OneDrive, and is 25 MB native.
    - rclone: a 60 MB daemon with its own token store.
    - AWS SDK: heavy, and S3 only.
@@ -93,8 +93,15 @@ Each item ships with:
    - **Winner: db, disk or S3 (own SigV4) on the server, and drives as `storage@1` connections (Drive, Dropbox, OneDrive, WebDAV, S3-compatible, MEGA).** Small, no native code, one port for every provider, least access each offers, limits per workspace.
 
 ### Phase 3: time, state and the outside world
+
+Items 11–17 built. The NEFOL proof uses a local mock publisher and two inbox approvals.
+Scores are engineering judgments out of five for security, performance and scalability, footprint, fit and upkeep, in that order.
+
 11. **A wait step**: for a duration, until a time in a time zone, or until a webhook call. The task parks and a
     sweeper wakes it. Loops get `delay` between rounds.
+    - Process timers lose pending work on restart. (3/2/5/2/3)
+    - BullMQ delays require Redis and a second queue. (4/5/2/2/3)
+    - **Winner: Durable wake times in the existing database. Workers can claim due work transactionally. (4/4/5/5/5)**
 12. **A typed HTTP step**:
     - credentials from a connection;
     - JSON or form bodies;
@@ -102,18 +109,36 @@ Each item ships with:
     - the response as JSON, text or a file;
     - batching with a pause between batches.
     Writes go through the outbox, and hosts are checked against rules.
+    - Got adds its own retry policy and dependency tree. (4/4/3/3/4)
+    - Raw sockets duplicate redirect, streaming and TLS handling. (2/4/5/2/1)
+    - **Winner: The existing guarded HTTP transport. One destination policy and one outbox for writes. (4/4/5/5/4)**
 13. **A workspace store**: a key-value store and simple tables per workspace (`store_records`). It has a step, is
     readable from code, can be edited under settings, and has limits. Workflow memory between runs (last ID seen,
     cursors) uses it.
+    - Redis adds another service and a separate consistency boundary. (4/5/2/2/3)
+    - Workflow JSON cannot share updates across runs safely. (3/2/5/2/2)
+    - **Winner: Workspace-scoped PostgreSQL JSONB rows. Indexed keys and transactional updates fit both deployments. (4/4/5/5/4)**
 14. **Webhooks with options**:
     - any method, and paths with parameters;
     - basic, header or JWT auth, and allowed origins;
     - files in and out;
     - `respond` at once, when done, or at a step, plus a `respond` step for status, headers and body;
     - the address can be shown again later.
+    - A Hono gateway duplicates routing and authentication. (4/4/3/2/3)
+    - An open database transaction per reply would tie up the connection pool. (3/1/4/2/2)
+    - **Winner: Fastify with run events and bounded database rechecks. One ingress policy and no held transaction. (4/4/5/5/4)**
 15. **Cron schedules** with a time zone and a "next five runs" preview.
+    - System cron cannot follow workspace changes across Windows and Docker. (3/4/4/1/2)
+    - cron-parser 5.11 adds Luxon to both bundles. (4/4/3/4/4)
+    - **Winner: Croner 11.2 in calculation-only mode. Dependency-free zoned previews share the scheduler’s calculation. (4/4/5/5/4)**
 16. **Sub-tasks that do not wait**: start and carry on, once or per item.
+    - BullMQ flows add Redis and normally wait on dependencies. (4/5/2/2/3)
+    - Temporal child workflows need another orchestration service. (4/5/1/2/3)
+    - **Winner: The existing child-run transaction. Preserve ancestry, budget and policy checks at launch. (4/4/5/5/4)**
 17. **Rate limits per connection**: calls per minute, queued rather than failed.
+    - In-memory counters diverge across workers. (3/2/5/2/3)
+    - Redis counters add infrastructure and a second commit boundary. (4/5/2/2/3)
+    - **Winner: PostgreSQL connection slots. Serialize only competing callers and defer excess work durably. (4/4/5/5/4)**
 
 ### Phase 4: building and debugging
 18. **A data view in the editor**: each step's last input and output as a table, JSON or fields. Drag a field into
@@ -178,54 +203,6 @@ Each item ships with:
 52. **Embedding and white-label**: run Ubyss inside another product under its own brand. A licence statement in
     the README.
 
-### Phase 9: local and cloud editions, storage plans
-Planned December 2026. Item 10's flat 5 GB per workspace is replaced. Local installs keep everything; the hosted
-cloud gives a small free pool and sells more.
-
-53. **Two editions from one build**: `UBYSS_EDITION=local` (default: desktop app and self-hosting) or `cloud`
-    (our hosted service).
-    - Separate builds: two things to ship and test.
-    - A plan flag per organisation only: can't tell a self-hosted server from ours.
-    - **Winner: one server setting.** Local: files on disk, no limit, no billing code. Cloud: plans, limits, billing.
-54. **Limits per organisation**, with optional caps per workspace under them.
-    - Per workspace: free workspaces would multiply the free space.
-    - Per person: teams share files, and the organisation is who pays.
-    - **Winner: one pool per organisation.** It can't be gamed, and it matches who subscribes.
-55. **Plans as our own entitlements**: tables `plans` and `org_entitlements` (storage bytes, largest file, public
-    links, seats), read locally on every check. Local edition: unlimited.
-    - Tier checks written in code: every price change ships code.
-    - The billing provider's entitlements at check time: a network call per check, tied to one provider.
-    - **Winner: our own tables, written by billing webhooks.** Fast, any provider, and plans change without a release.
-56. **Cloud file bytes in Cloudflare R2** (`UBYSS_FILES=s3`, the client from item 10).
-    - Postgres: several times the cost per GB, and backups swell.
-    - AWS S3: dearer storage, and paid downloads.
-    - Backblaze B2: cheapest storage, but downloads are free only up to 3x what is stored.
-    - **Winner: R2.** $0.015 per GB-month, free downloads, S3 API already built. B2 works with the same code.
-57. **Billing through a merchant of record**, behind a small adapter.
-    - Stripe Billing and Stripe Tax: lowest fees, but we register for and file sales tax in each country.
-    - Lemon Squeezy: Stripe-owned and folding into Stripe's own service; future unclear.
-    - Polar: cheap and open source, but young.
-    - **Winner: Paddle, behind an adapter.** It takes on VAT, sales tax and chargebacks worldwide. Stripe Managed Payments can replace it.
-58. **When an organisation is full**: new files go to its connected drive if it has one. If not, the step fails
-    with "Storage full". Files already kept stay readable. After a downgrade, 30 days' grace, then read-only.
-    Never delete automatically.
-    - Delete the oldest files (n8n's way): quiet data loss.
-    - Stop every task: one full pool halts all work.
-    - Expire free files after 90 days: surprising, and saves little on R2.
-    - **Winner: spill to the drive, otherwise fail that step.** Nothing is lost, and tasks keep running.
-59. **Ubyss Cloud storage as a connection** for local installs: sign in with a Ubyss account and store files in
-    our R2 under that account's plan. One product sells storage to both editions.
-
-Tiers (prices are placeholders, to be set):
-| Plan | Storage per organisation | Largest file | Public links |
-|---|---|---|---|
-| Local | the disk | no limit | yes |
-| Cloud Free | 200 MB | 25 MB | 20 open |
-| Cloud Plus, about $5 a month | 10 GB | 250 MB | yes |
-| Cloud Team, per seat | 25 GB + 5 GB per seat | 1 GB | yes |
-| Storage add-on | +50 GB for about $5 a month | | |
-Connected drives are free on every plan and don't count against the pool.
-
 Not buildable as features: the community (forum, tutorials, consultants). Plan it as launch work: docs site,
 example gallery, videos.
 
@@ -241,20 +218,23 @@ NEFOL runs end to end in Ubyss after phase 3, with no model step used only to re
 - publish with HTTP and wait-and-poll;
 - log cost.
 
-Keep it as `examples/nefol` in the plugin and as an end-to-end test against mock providers.
+Built in [the NEFOL example](../plugins/ubyss/skills/ubyss/examples/nefol.json), [the integration test](../packages/core/src/nefol.test.ts) and [the browser test](../e2e/phase3.spec.ts).
 
 ## Contents
 
 1. [The list](#the-list): every later item, in rough order
 2. [MVP: still to build](#mvp-still-to-build-the-gap-with-n8n): at the top of this file, before the later plans
-3. [Files from agents on the Local Bridge](#files-from-agents-on-the-local-bridge): full design and build plan
-4. [More channels](#more-channels): Discord, Teams, WhatsApp and others
-5. [The rest of event triggers](#the-rest-of-event-triggers)
-6. [The rest of the loop guards](#the-rest-of-the-loop-guards)
-7. [Appendix: research on agent file handling](#appendix-research-on-agent-file-handling)
+3. [Subscriptions and editions](#subscriptions-and-editions): plans, local and cloud editions, storage tiers
+4. [Files from agents on the Local Bridge](#files-from-agents-on-the-local-bridge): full design and build plan
+5. [More channels](#more-channels): Discord, Teams, WhatsApp and others
+6. [The rest of event triggers](#the-rest-of-event-triggers)
+7. [The rest of the loop guards](#the-rest-of-the-loop-guards)
+8. [Appendix: research on agent file handling](#appendix-research-on-agent-file-handling)
 
 ## The list
 
+- **Subscriptions and editions**: decide the platform-wide plans first, then local vs cloud, storage tiers and
+  billing. See [its section](#subscriptions-and-editions).
 - Before general release: a manual WCAG 2.2 AA audit; the bridge on npm (`npx ubyss-bridge pair <server>`).
 - **The desktop app as an installer.** The tray app is built (`apps/desktop`, December 2026): it starts at sign-in,
   opens Ubyss in its own window, runs the Local Bridge in-process with one-click pairing, and uses or starts Ubyss on
@@ -277,6 +257,57 @@ Keep it as `examples/nefol` in the plugin and as an end-to-end test against mock
 - **More channels**, each one module on the channel port. Listed below.
 - A marketplace for modules and workspace packages.
 - The Standard and Scale deployment profiles.
+
+## Subscriptions and editions
+
+After the MVP. The MVP keeps one base limit: 200 MB per workspace (item 10), which an admin can change. Before
+any of this is built, research and decide the whole subscription model across the platform (what each plan
+includes beyond storage: seats, runs, models, connections, support), not storage alone. Paid plans then raise
+storage, with about 5 GB as the first paid step. The storage draft below, from December 2026, feeds that work.
+
+1. **Two editions from one build**: `UBYSS_EDITION=local` (default: desktop app and self-hosting) or `cloud`
+    (our hosted service).
+    - Separate builds: two things to ship and test.
+    - A plan flag per organisation only: can't tell a self-hosted server from ours.
+    - **Winner: one server setting.** Local: files on disk, no limit, no billing code. Cloud: plans, limits, billing.
+2. **Limits per organisation**, with optional caps per workspace under them.
+    - Per workspace: free workspaces would multiply the free space.
+    - Per person: teams share files, and the organisation is who pays.
+    - **Winner: one pool per organisation.** It can't be gamed, and it matches who subscribes.
+3. **Plans as our own entitlements**: tables `plans` and `org_entitlements` (storage bytes, largest file, public
+    links, seats), read locally on every check. Local edition: unlimited.
+    - Tier checks written in code: every price change ships code.
+    - The billing provider's entitlements at check time: a network call per check, tied to one provider.
+    - **Winner: our own tables, written by billing webhooks.** Fast, any provider, and plans change without a release.
+4. **Cloud file bytes in Cloudflare R2** (`UBYSS_FILES=s3`, the client from item 10).
+    - Postgres: several times the cost per GB, and backups swell.
+    - AWS S3: dearer storage, and paid downloads.
+    - Backblaze B2: cheapest storage, but downloads are free only up to 3x what is stored.
+    - **Winner: R2.** $0.015 per GB-month, free downloads, S3 API already built. B2 works with the same code.
+5. **Billing through a merchant of record**, behind a small adapter.
+    - Stripe Billing and Stripe Tax: lowest fees, but we register for and file sales tax in each country.
+    - Lemon Squeezy: Stripe-owned and folding into Stripe's own service; future unclear.
+    - Polar: cheap and open source, but young.
+    - **Winner: Paddle, behind an adapter.** It takes on VAT, sales tax and chargebacks worldwide. Stripe Managed Payments can replace it.
+6. **When an organisation is full**: new files go to its connected drive if it has one. If not, the step fails
+    with "Storage full". Files already kept stay readable. After a downgrade, 30 days' grace, then read-only.
+    Never delete automatically.
+    - Delete the oldest files (n8n's way): quiet data loss.
+    - Stop every task: one full pool halts all work.
+    - Expire free files after 90 days: surprising, and saves little on R2.
+    - **Winner: spill to the drive, otherwise fail that step.** Nothing is lost, and tasks keep running.
+7. **Ubyss Cloud storage as a connection** for local installs: sign in with a Ubyss account and store files in
+    our R2 under that account's plan. One product sells storage to both editions.
+
+Tiers (prices are placeholders, to be set):
+| Plan | Storage per organisation | Largest file | Public links |
+|---|---|---|---|
+| Local | the disk | no limit | yes |
+| Cloud Free | 200 MB (the MVP base) | 25 MB | 20 open |
+| Cloud Plus, about $5 a month | 5–10 GB | 250 MB | yes |
+| Cloud Team, per seat | 25 GB + 5 GB per seat | 1 GB | yes |
+| Storage add-on | +50 GB for about $5 a month | | |
+Connected drives are free on every plan and don't count against the pool.
 
 ## Files from agents on the Local Bridge
 

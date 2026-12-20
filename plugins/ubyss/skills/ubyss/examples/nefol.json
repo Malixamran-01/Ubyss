@@ -1,0 +1,200 @@
+{
+  "$comment": "Use an assistant role that reads images and a publisher role bound to REST API request. The test uses a mock destination. Supply a campaign photo and a short voice-over, plus products as a JSON list with id and weight. The provider response includes the publication cost. Task costs are tracked in the ledger.",
+  "key": "nefol",
+  "name": "NEFOL campaign",
+  "inputFields": [
+    {
+      "key": "products",
+      "label": "products",
+      "type": "text",
+      "required": true
+    },
+    {
+      "key": "photo",
+      "label": "photo",
+      "type": "file",
+      "required": true
+    },
+    {
+      "key": "voice",
+      "label": "voice",
+      "type": "file",
+      "required": true
+    }
+  ],
+  "workflow": {
+    "version": 1,
+    "steps": [
+      {
+        "kind": "code",
+        "key": "pick",
+        "storeTable": "recent",
+        "seed": 123,
+        "output": "text",
+        "code": "const pool = JSON.parse(input.products).filter(p => p.weight > 0 && !Object.hasOwn(store,p.id));\nif (!pool.length) throw Error(\"No unused products\");\nlet n = Math.random()*pool.reduce((s,p)=>s+p.weight,0);\nreturn pool.find(p=>(n-=p.weight)<0).id;"
+      },
+      {
+        "kind": "image",
+        "key": "post",
+        "from": "{{input.photo}}",
+        "ops": [
+          {
+            "op": "resize",
+            "width": 720,
+            "height": 900,
+            "fit": "cover"
+          },
+          {
+            "op": "text",
+            "text": "Meet {{steps.pick.output}}",
+            "gravity": "north",
+            "size": 40,
+            "bold": true,
+            "background": "#000000a0",
+            "padding": 24
+          },
+          {
+            "op": "format",
+            "type": "png"
+          }
+        ]
+      },
+      {
+        "kind": "image",
+        "key": "story",
+        "from": "{{input.photo}}",
+        "ops": [
+          {
+            "op": "resize",
+            "width": 720,
+            "height": 1280,
+            "fit": "cover"
+          },
+          {
+            "op": "text",
+            "text": "Meet {{steps.pick.output}}",
+            "gravity": "north",
+            "size": 40,
+            "bold": true,
+            "background": "#000000a0",
+            "padding": 24
+          },
+          {
+            "op": "format",
+            "type": "png"
+          }
+        ]
+      },
+      {
+        "kind": "approval",
+        "key": "frameapproval",
+        "title": "Approve the frame",
+        "show": "{{steps.story.files}}\n{{steps.post.files}}",
+        "revises": [
+          "story"
+        ]
+      },
+      {
+        "kind": "media",
+        "key": "reel",
+        "from": "{{steps.story.files}}\n{{input.voice}}",
+        "action": {
+          "do": "slideshow",
+          "seconds": 2,
+          "width": 720,
+          "height": 1280,
+          "format": "mp4"
+        }
+      },
+      {
+        "kind": "media",
+        "key": "frames",
+        "from": "{{steps.reel.files}}",
+        "action": {
+          "do": "frame",
+          "count": 2,
+          "width": 360
+        }
+      },
+      {
+        "kind": "role",
+        "role": "assistant",
+        "key": "qa",
+        "prompt": "Review legibility and framing for {{steps.pick.output}}",
+        "attach": [
+          "{{steps.frames.files}}"
+        ],
+        "maxTokens": 256
+      },
+      {
+        "kind": "approval",
+        "key": "publishapproval",
+        "title": "Approve publication",
+        "show": "{{steps.qa.output}}\n{{steps.reel.files}}"
+      },
+      {
+        "kind": "tool",
+        "key": "publish",
+        "role": "publisher",
+        "args": {
+          "method": "POST",
+          "path": "publish"
+        },
+        "http": {
+          "method": "POST",
+          "encoding": "json",
+          "response": "json"
+        },
+        "files": {
+          "body": "{{steps.reel.files}}"
+        }
+      },
+      {
+        "kind": "wait",
+        "key": "pause",
+        "waitFor": {
+          "mode": "duration",
+          "seconds": 1
+        }
+      },
+      {
+        "kind": "tool",
+        "key": "poll",
+        "role": "publisher",
+        "args": {
+          "method": "GET",
+          "path": "status/{{steps.publish.output.id}}"
+        },
+        "http": {
+          "method": "GET",
+          "encoding": "json",
+          "response": "json"
+        },
+        "loop": {
+          "to": "pause",
+          "max": 3,
+          "onMax": "fail",
+          "carry": false,
+          "until": {
+            "match": "all",
+            "rules": [
+              {
+                "field": "published",
+                "op": "true"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "kind": "store",
+        "key": "log",
+        "table": "recent",
+        "record": "{{steps.pick.output}}",
+        "operation": "set",
+        "value": "{{steps.poll.output}}"
+      }
+    ],
+    "output": "poll"
+  }
+}

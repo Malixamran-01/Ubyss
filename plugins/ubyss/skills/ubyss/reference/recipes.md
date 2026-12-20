@@ -250,8 +250,8 @@ POST /v1/workspaces/$WS/triggers
 }
 ```
 
-- `schedule`: `{ "mode": "interval", "everyMinutes": 60 }` or `daily` as above (days 0 = Sunday).
-- `kind: "webhook"`: the answer holds the trigger's address, shown once. Briefs fill from
+- `schedule`: `{ "mode": "interval", "everyMinutes": 60 }` or `daily` as above (days 0 = Sunday), or `cron` as shown below.
+- `kind: "webhook"`: the answer holds the trigger's address. Workspace editors can reveal it again. Briefs fill from
   `{{payload.field}}`.
 - `kind: "event"`: give `connectionId` (a GitHub, feed or signed-webhook connection; list with
   `GET /v1/trigger-sources`), `eventTypes` (`["issues.opened"]`, `issues.*` works), optional
@@ -324,3 +324,11 @@ For any client that cannot use the MCP server's `ubyss_connect`: `POST /v1/auth/
 link and code; they approve on `/connect`. Every `interval` seconds, `POST /v1/auth/device/token` with
 `{"deviceCode": "…"}` until `status` is `approved` (the answer holds `token`, once), `denied` or `expired`; on
 `slow_down`, wait longer. Never call `POST /v1/device/<code>` yourself: approving is the user's act.
+
+### Scheduling and callbacks
+
+- POST /v1/workspaces/:id/triggers with `{"kind":"schedule","name":"Weekdays","taskTypeId":"<uuid>","brief":{"topic":"News"},"schedule":{"mode":"cron","expression":"0 9 * * 1-5","timeZone":"Europe/London"}}`.
+- For a webhook use `{"kind":"webhook","name":"Orders","taskTypeId":"<uuid>","brief":{"topic":"{{payload.params.id}}"},"options":{"webhook":{"path":"orders/:id","method":"PUT","auth":"header","origin":"","respond":"step"}}}`. Editors can use GET /v1/workspaces/:id/triggers/:triggerId/address to reveal a new trigger's path and secret. Old hash-only links cannot be recovered. Auth choices are url, header (X-Ubyss-Key), basic (user ubyss), jwt (HS256 with exp, UTF-8 secret). The optional origin is an exact browser origin. Send a raw supported media file or PDF up to 256 KB for payload.file. Reply modes are accepted, done and step. After 15 seconds a pending task returns a 202 receipt.
+- POST /v1/tasks/:id/waits/:stepId with the authenticated JSON callback body. Use the attempt ID in task detail.
+- POST /v1/workspaces/:id/store/memory with `{"operation":"set","key":"cursor","value":42}`. Read the table with GET /v1/workspaces/:id/store/memory or send operation delete with the same key.
+- PATCH /v1/connections/:id with `{"callsPerMinute":60}` or null for unlimited.

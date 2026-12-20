@@ -179,6 +179,11 @@ class Realtime {
           return next?.filter((r) => ["queued", "running", "waiting"].includes(r.status));
         });
         this.invalidateSoon(["workspaces"]);
+        // A task can start waiting during the initial detail fetch, before the
+        // run topic is subscribed, or when a model hands a decision to a person.
+        if (run.status === "waiting" && qc.getQueryState(["task", run.id])) {
+          this.invalidateSoon(["task", run.id]);
+        }
         if (["succeeded", "failed", "cancelled"].includes(run.status)) {
           // Older pages of finished tasks only change when a task settles (or is resumed from one).
           this.invalidateSoon(["tasks", run.workspaceId, "older"]);

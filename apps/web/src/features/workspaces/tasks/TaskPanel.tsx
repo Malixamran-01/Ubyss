@@ -14,6 +14,7 @@ import { useWorkspace } from "../WorkspaceLayout";
 import {
   Loader,
   Button,
+  Info,
   CloseButton,
   cx,
   ErrorNote,
@@ -119,6 +120,7 @@ export function ResumeBar({
 
 function StepRow({ run, step, canRun }: { canRun: boolean; run: RunDetailDto; step: StepDto }) {
   const live = useDelta(run.id, step.key);
+  const [copied, setCopied] = useState(false);
   const [open, setOpen] = useState(step.status === "running");
   const text = step.status === "running" ? live : step.output;
   // Agents and outside workflows report progress while they wait (SRS 4.11).
@@ -184,6 +186,15 @@ function StepRow({ run, step, canRun }: { canRun: boolean; run: RunDetailDto; st
           <span className="w-3.5" />
         )}
       </button>
+      {step.kind === "wait" && step.status === "waiting" && canRun && (
+        <div className="ml-7 flex flex-wrap items-center gap-2 pb-2">
+          <Button size="sm" variant="secondary" onClick={async () => {
+            await navigator.clipboard.writeText(location.origin + "/v1/tasks/" + run.id + "/waits/" + step.id);
+            setCopied(true);
+          }}>{copied ? "Copied" : "Copy callback URL"}</Button>
+          <Info label="About this callback">Send an authenticated POST with the result as JSON. The access token needs permission to run tasks in this workspace.</Info>
+        </div>
+      )}
       {step.children?.length ? (
         // Sub-tasks a workspace step started (WF-008); each opens in its own workspace.
         <ul

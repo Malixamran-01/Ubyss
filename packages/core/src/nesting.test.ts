@@ -410,3 +410,86 @@ describe("editing workflows", () => {
     expect((await h.ubyss.orchestrator.get(h.actor, child.id)).taskTypeName).toBe("One");
   });
 });
+
+describe("durable waits and background work", () => {
+  it("resumes only the named webhook attempt and ignores duplicate delivery", async () => {
+    h = await harness();
+    const ws = await blank(h, "Callbacks");
+    await h.ubyss.workspaces.saveTaskType(h.actor, ws.id, "custom", tt("custom", [
+      { kind: "wait", key: "callback", waitFor: { mode: "webhook" }, optional: false },
+      { ...echo("Read {{steps.callback.output}}"), needs: ["callback"] },
+    ]));
+    const run = await runToEnd(h, ws.id, "custom", { request: "Test" });
+    expect(run.status).toBe("running");
+    expect(run.steps[0]?.status).toBe("waiting");
+    const release = () => h.ubyss.orchestrator.releaseWait(h.actor, run.id, run.steps[0]!.id, "ready");
+    expect(await release()).toEqual({ released: true });
+    expect(await release()).toEqual({ released: false });
+    await h.settle();
+    expect((await h.ubyss.orchestrator.get(h.actor, run.id)).status).toBe("succeeded");
+  });
+
+  it("continues while each child is still awaiting approval", async () => {
+    h = await harness();
+    const ws = await blank(h, "Dispatcher");
+    await h.ubyss.workspaces.saveTaskType(h.actor, ws.id, "custom", tt("custom", [
+      { kind: "workspace", key: "dispatch", detached: true, workspace: h.workspaceId, taskType: "research-brief",
+        inputs: { topic: "{{loop.item}}" }, repeat: { mode: "each", items: "{{input.request}}", parallel: 2, max: 4 }, optional: false, timeoutMs: 3600000 },
+      { ...echo(), needs: ["dispatch"] },
+    ]));
+    const run = await runToEnd(h, ws.id, "custom", { request: '["a","b"]' });
+    expect(run.status).toBe("succeeded");
+    const ids = JSON.parse(run.steps.find(s => s.key === "dispatch")!.output!);
+    expect(ids).toHaveLength(2);
+    for (const id of ids) expect((await h.ubyss.orchestrator.get(h.actor, id)).status).toBe("waiting");
+  });
+});
+
+describe("Phase 3 integration", () => {
+  it("scopes JSON records to a workspace and exposes only the selected table to code", async () => {
+    h = await harness();
+    const ws = await blank(h, "Memory");
+    await h.ubyss.workspaces.saveTaskType(h.actor, ws.id, "custom", tt("custom", [
+      { kind: "store", key: "save", table: "memory", record: "cursor", operation: "set", value: "{{input.request}}", optional: false },
+      { kind: "code", key: "read", storeTable: "memory", code: "return store.cursor.id;", output: "json", timeoutMs: 3000, memoryMb: 64, optional: false, needs: ["save"] },
+    ]));
+    const run = await runToEnd(h, ws.id, "custom", { request: '{"id":42}' });
+    expect(run.steps.find(s => s.key === "read")?.output).toBe("42");
+    const store = h.ubyss.workspaces;
+    expect((await store.store(h.actor, h.workspaceId, "memory", "list")).result).toEqual([]);
+    expect((await store.store(h.actor, ws.id, "memory", "list")).result).toEqual([{ key: "cursor", value: { id: 42 } }]);
+    await expect(store.store(h.actor, ws.id, "memory", "set", "big", "x".repeat(8193))).rejects.toThrow();
+    await store.store(h.actor, ws.id, "memory", "delete", "cursor");
+    expect((await store.store(h.actor, ws.id, "memory", "list")).result).toEqual([]);
+  });
+  it("parks and wakes a timed wait and a dated wait", async () => {
+    h = await harness();
+    const ws = await blank(h, "Delay");
+    await h.ubyss.workspaces.saveTaskType(h.actor, ws.id, "custom", tt("custom", [
+      { kind: "wait", key: "pause", waitFor: { mode: "duration", seconds: 1 }, optional: false },
+      { kind: "wait", key: "date", waitFor: { mode: "time", timeZone: "Asia/Kolkata", at: "2025-01-02T09:00" }, needs: ["pause"], optional: false },
+    ]));
+    const run = await runToEnd(h, ws.id, "custom", { request: "Test" });
+    expect(run.steps[0]?.status).toBe("pending");
+    await new Promise(resolve => setTimeout(resolve, 1100));
+    await h.settle();
+    const done = await h.ubyss.orchestrator.get(h.actor, run.id);
+    expect(done.steps.find(s => s.key === "date")?.output).toBe("2025-01-02T03:30:00.000Z");
+    expect(done.status).toBe("succeeded");
+  });
+  it("defers a second call without consuming a retry", async () => {
+    h = await harness();
+    const ws = await blank(h, "Paced");
+    await h.ubyss.connections.update(h.actor, h.connectionId, { callsPerMinute: 60 });
+    await h.ubyss.workspaces.saveTaskType(h.actor, ws.id, "custom", tt("custom", [
+      { ...echo(), key: "first" }, { ...echo(), needs: ["first"] },
+    ]));
+    const run = await runToEnd(h, ws.id, "custom", { request: "Test" });
+    expect(run.steps.find(s => s.key === "respond")?.status).toBe("pending");
+    await new Promise(resolve => setTimeout(resolve, 1100));
+    await h.settle();
+    const done = await h.ubyss.orchestrator.get(h.actor, run.id);
+    expect(done.steps).toHaveLength(2);
+    expect(done.status).toBe("succeeded");
+  });
+});

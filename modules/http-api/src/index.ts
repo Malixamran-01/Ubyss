@@ -1,4 +1,4 @@
-import { NodeCallError, type CallContext, type ToolInfo } from "@ubyss/contract";
+import { NodeCallError, type MediaFile, type CallContext, type ToolInfo } from "@ubyss/contract";
 import { defineModule, httpError, requireString, statusForError, type ModuleContext } from "@ubyss/module-sdk";
 
 /**
@@ -156,13 +156,23 @@ class RestApi {
     return this.operations;
   }
 
-  async call(name: string, args: Record<string, unknown>, ctx: CallContext): Promise<{ data: unknown }> {
+  async call(name: string, args: Record<string, unknown>, ctx: CallContext): Promise<{ data: unknown; files?: MediaFile[] }> {
     if (ctx.signal.aborted) throw new NodeCallError("cancelled", "The call was cancelled.", false);
     if (name === "get") return this.send("GET", String(args.path ?? ""), record(args.query), undefined, {}, ctx.signal);
     if (name === "request") {
       const method = String(args.method ?? "GET").toUpperCase() as Method;
       if (!METHODS.includes(method)) throw new NodeCallError("invalid_request", `Method must be one of ${METHODS.join(", ")}.`, false);
-      return this.send(method, String(args.path ?? ""), record(args.query), args.body, {}, ctx.signal);
+      const headers: Record<string, string> = {};
+      let body = args.body;
+      if (args.encoding === "form") {
+        headers["content-type"] = "application/x-www-form-urlencoded";
+        body = new URLSearchParams(Object.entries(record(body)).map(([k, v]): [string, string] => [k, String(v)])).toString();
+      } else if (args.encoding === "json" && body !== undefined) {
+        headers["content-type"] = "application/json";
+        body = JSON.stringify(body);
+      }
+      if (method !== "GET" && args.response) headers["idempotency-key"] = ctx.call.idempotencyKey;
+      return this.send(method, String(args.path ?? ""), record(args.query), body, headers, ctx.signal, args.response);
     }
     const op = (await this.loadOperations(ctx.signal)).find((o) => o.name === name);
     if (!op) throw new NodeCallError("invalid_request", `This API has no operation called "${name}".`, false);
@@ -182,7 +192,7 @@ class RestApi {
     return this.send(op.method, path, query, op.body ? args.body : undefined, headers, ctx.signal);
   }
 
-  private async send(method: Method, path: string, query: Record<string, unknown>, body: unknown, extra: Record<string, string>, signal: AbortSignal): Promise<{ data: unknown }> {
+  private async send(method: Method, path: string, query: Record<string, unknown>, body: unknown, extra: Record<string, string>, signal: AbortSignal, response?: unknown): Promise<{ data: unknown; files?: MediaFile[] }> {
     const base = this.base;
     const relative = path.replace(/^\/+/, "");
     const url = new URL(relative, base);
@@ -200,11 +210,40 @@ class RestApi {
       payload = typeof body === "string" ? body : JSON.stringify(body);
       headers["content-type"] ??= typeof body === "string" ? "text/plain" : "application/json";
     }
-    const res = await this.ctx.fetch(url, { method, headers, ...(payload !== undefined ? { body: payload } : {}), signal }).catch((err: unknown) => {
+    const res = await this.ctx.fetch(url, { method, headers, redirect: "error", ...(payload !== undefined ? { body: payload } : {}), signal }).catch((err: unknown) => {
       if ((err as { name?: string }).name === "AbortError") throw new NodeCallError("cancelled", "The call was cancelled.", false);
       if (err instanceof NodeCallError) throw err;
       throw new NodeCallError("unavailable", `Could not reach ${url.host}: ${err instanceof Error ? err.message : String(err)}`, true);
     });
+    if (response && res.ok) {
+      const max = response === "file" ? 16 * 1024 * 1024 : 1024 * 1024;
+      const chunks: Uint8Array[] = [];
+      const reader = res.body?.getReader();
+      let size = 0;
+      while (reader) {
+        const part = await reader.read();
+        if (part.done) break;
+        size += part.value.length;
+        if (size > max) {
+          await reader.cancel();
+          throw new NodeCallError("invalid_request", "Response exceeds the size limit.", false);
+        }
+        chunks.push(part.value);
+      }
+      const bytes = Buffer.concat(chunks);
+      if (response === "file") {
+        const mimeType = res.headers.get("content-type")?.split(";")[0] || "application/octet-stream";
+        return { data: { status: res.status, bytes: size }, files: [{ data: bytes, mimeType, name: url.pathname.split("/").pop() || "download" }] };
+      }
+      const text = bytes.toString("utf8");
+      if (response === "text") return { data: text };
+      try { return { data: text ? JSON.parse(text) : null }; }
+      catch { throw new NodeCallError("invalid_request", "Expected a JSON response.", false); }
+    }
+    if (response && !res.ok) {
+      await res.body?.cancel();
+      throw httpError(res.status, "Request returned HTTP " + res.status);
+    }
     const text = await res.text();
     let data: unknown = text;
     if ((res.headers.get("content-type") ?? "").includes("json") && text) {

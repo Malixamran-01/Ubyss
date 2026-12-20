@@ -1,4 +1,7 @@
-import { createHash, createHmac, hkdfSync, randomBytes, timingSafeEqual } from "node:crypto";
+import { cronDates } from "@ubyss/contract/cron";
+import { jwtVerify } from "jose";
+import { readFile, saveUpload, fileUrl } from "./files";
+import { createHash, createHmac, hkdfSync, timingSafeEqual } from "node:crypto";
 import { KEY_SALT, LEGACY_CAUSE_HEADER } from "./legacy";
 import {
   NodeCallError,
@@ -48,6 +51,7 @@ import type { Orchestrator } from "./orchestrator";
  * rules, and it shows where it came from.
  */
 interface TriggerRow {
+  token_hash?: string;
   id: string;
   org_id: string;
   workspace_id: string;
@@ -130,6 +134,7 @@ const hash = (token: string) => createHash("sha256").update(token).digest("hex")
 
 /** When a schedule next fires after `from`. Daily times are in the schedule's own time zone. */
 export function nextFire(schedule: TriggerSchedule, from: Date): Date {
+  if (schedule.mode === "cron") return cronDates(schedule.expression, schedule.timeZone, from, 1)[0]!;
   if (schedule.mode === "interval") return new Date(from.getTime() + Math.max(MIN_INTERVAL, schedule.everyMinutes) * 60_000);
   const [h, m] = schedule.at.split(":").map(Number) as [number, number];
   const target = h * 60 + m;
@@ -238,6 +243,11 @@ export function filterMiss(filter: TriggerFilter | null | undefined, view: Recor
 
 function checkSchedule(s: TriggerSchedule | null | undefined): TriggerSchedule {
   if (!s) throw invalid(["Say when it should run."]);
+  if (s.mode === "cron") {
+    try { cronDates(s.expression, s.timeZone, new Date()); }
+    catch { throw invalid(["Check the five cron fields and time zone. Leave at least five minutes between runs."]); }
+    return { mode: "cron", expression: s.expression.trim(), timeZone: s.timeZone };
+  }
   if (s.mode === "interval") {
     const every = Math.round(Number(s.everyMinutes));
     if (!(every >= MIN_INTERVAL && every <= 7 * 24 * 60)) throw invalid([`Choose between ${MIN_INTERVAL} minutes and a week.`]);
@@ -272,6 +282,7 @@ function checkFilter(f: TriggerFilter | null | undefined): TriggerFilter | null 
 function checkOptions(o: TriggerOptions | undefined): TriggerOptions {
   const max = Math.round(Number(o?.maxPerHour ?? MAX_PER_HOUR));
   return {
+    ...(o?.webhook ? { webhook: o.webhook } : {}),
     onePerSubject: !!o?.onePerSubject,
     allowBots: !!o?.allowBots,
     maxPerHour: Math.min(600, Math.max(1, Number.isFinite(max) ? max : MAX_PER_HOUR)),
@@ -473,7 +484,7 @@ export class Triggers {
     const options = checkOptions(input.options);
     const brief = await this.briefFor(workspaceId, input.taskTypeId, input.brief);
     const id = newId();
-    const token = input.kind === "webhook" ? randomBytes(32).toString("base64url") : null;
+    const token = input.kind === "webhook" ? this.hookSecret(id, "url") : null;
     await this.db.tx(async (q) => {
       await q.query(
         `insert into triggers (id, org_id, workspace_id, task_type_id, kind, name, schedule, brief, token_hash, created_by, next_fire_at, connection_id, event_types, filter, options)
@@ -482,7 +493,7 @@ export class Triggers {
       );
       await audit(q, actor, "trigger.created", workspaceId, { name, kind: input.kind });
     });
-    return { trigger: this.dto(await this.row(actor, workspaceId, id)), hookPath: token ? `/v1/hooks/triggers/${token}` : null };
+    return { trigger: this.dto(await this.row(actor, workspaceId, id)), hookPath: token ? `/v1/hooks/triggers/${token}` + (options.webhook?.path ? "/" + options.webhook.path : "") : null };
   }
 
   async update(
@@ -496,7 +507,9 @@ export class Triggers {
     const brief = patch.brief ? await this.briefFor(workspaceId, row.task_type_id, patch.brief) : row.brief;
     const enabled = patch.enabled ?? row.enabled;
     const filter = row.kind !== "schedule" && patch.filter !== undefined ? checkFilter(patch.filter) : row.filter;
-    const options = patch.options ? checkOptions(patch.options) : (row.options ?? {});
+    const options = patch.options ? checkOptions({ ...row.options, ...patch.options }) : (row.options ?? {});
+    if (row.kind === "webhook" && options.webhook && options.webhook.auth !== "url" && row.token_hash !== hash(this.hookSecret(id, "url")))
+      throw invalid(["Create a new webhook before enabling extra credentials on this older address."]);
     let eventTypes = row.event_types ?? [];
     if (row.kind === "event" && patch.eventTypes) {
       eventTypes = [...new Set(patch.eventTypes.map((t) => String(t).trim()).filter((t) => /^[A-Za-z0-9_.:*\/-]{1,120}$/.test(t)))].slice(0, 20);
@@ -542,10 +555,112 @@ export class Triggers {
    * workflow. A sender's delivery id (webhook-id, Idempotency-Key,
    * X-GitHub-Delivery) makes its retries harmless.
    */
+  private hookSecret(id: string, purpose: string) {
+    return createHmac("sha256", this.hookKey).update("webhook/" + purpose + "/" + id).digest("base64url");
+  }
+
+  async hookAddress(actor: Actor, workspaceId: string, id: string) {
+    const row = await this.row(actor, workspaceId, id);
+    const token = this.hookSecret(id, "url");
+    if (row.kind !== "webhook" || row.token_hash !== hash(token))
+      throw invalid(["This older address was saved only as a hash. Create a new trigger to get a reusable address."]);
+    const hook = row.options?.webhook;
+    return { path: "/v1/hooks/triggers/" + token + (hook?.path ? "/" + hook.path : ""),
+      secret: hook && hook.auth !== "url" ? this.hookSecret(row.id, hook.auth) : null };
+  }
+
+  async acceptHook(token: string, req: { method: string; path: string; origin?: string; authorization?: string; key?: string; payload: unknown; headers: Record<string, string> }) {
+    const [row] = await this.db.query<TriggerRow>(SELECT + " where t.token_hash=$1 and t.kind='webhook' and t.enabled", [hash(token)]);
+    if (!row) throw notFound("Trigger");
+    const hook = row.options?.webhook;
+    const method = hook?.method ?? "POST";
+    if (hook?.origin && req.origin && req.origin !== hook.origin) throw new UbyssError(403, "Origin refused");
+    const expected = (hook?.path || "").split("/");
+    const actual = req.path.split("/");
+    const params: Record<string, string> = Object.create(null);
+    if (expected.length !== actual.length) throw notFound("Trigger");
+    for (const [i, segment] of expected.entries()) {
+      if (segment.startsWith(":") && actual[i]) params[segment.slice(1)] = actual[i]!;
+      else if (segment !== actual[i]) throw notFound("Trigger");
+    }
+    if (req.method === "OPTIONS" && hook?.origin && req.headers["access-control-request-method"])
+      return { preflight: true as const, origin: hook.origin, method };
+    if (method !== "*" && method !== req.method) throw new UbyssError(405, "Method refused");
+    if (hook && hook.auth !== "url") {
+      const secret = this.hookSecret(row.id, hook.auth);
+      try {
+        if (hook.auth === "jwt") {
+          if (!req.authorization?.startsWith("Bearer ")) throw Error();
+          await jwtVerify(req.authorization.slice(7), Buffer.from(secret), { algorithms: ["HS256"], requiredClaims: ["exp"] });
+        } else {
+          const value = hook.auth === "basic" ? req.authorization : req.key;
+          const wanted = hook.auth === "basic" ? "Basic " + Buffer.from("ubyss:" + secret).toString("base64") : secret;
+          if (!value || !timingSafeEqual(Buffer.from(hash(value)), Buffer.from(hash(wanted)))) throw Error();
+        }
+      } catch { throw new UbyssError(401, "Webhook credential refused"); }
+    }
+    const kept = await this.db.tx(async q => {
+      const source = "webhook:" + row.id;
+      const id = deliveryId(req.headers) ?? newId();
+      // Recheck the authorization snapshot under a shared lock. Serialize file uploads
+      // for this trigger so two deliveries of the same ID never store two copies.
+      const binary = Buffer.isBuffer(req.payload);
+      const [live] = await q.query("select 1 from triggers where id=$1 and enabled and options is not distinct from $2::jsonb " +
+        (binary ? "for update" : "for share"), [row.id, row.options ? json(row.options) : null]);
+      if (!live) throw new UbyssError(409, "Trigger changed during delivery");
+      let payload = req.payload;
+      if (Buffer.isBuffer(payload)) {
+        const [existing] = await q.query<{ id: string }>(
+          "update trigger_events set duplicates=duplicates+1 where source=$1 and external_id=$2 returning id", [source, id]);
+        if (existing) return { eventId: existing.id, duplicate: true };
+        const file = await saveUpload(q, { orgId: row.org_id, workspaceId: row.workspace_id }, {
+          name: "upload", mimeType: req.headers["content-type"]?.split(";")[0] ?? "", data: payload,
+        });
+        payload = { file: fileUrl(file.id) };
+      }
+      if (hook?.path) payload = { ...(typeof payload === "object" && !Array.isArray(payload) ? payload : { body: payload }), params };
+      const [event] = await this.store(q, row.org_id, source, [{ id, type: "webhook", data: payload ?? null }],
+        readCause(req.headers[CAUSE_HEADER] ?? req.headers[LEGACY_CAUSE_HEADER]));
+      return event!;
+    });
+    this.processSoon();
+    return { preflight: false as const, ...kept, origin: hook?.origin, respond: hook?.respond ?? "accepted", triggerId: row.id };
+  }
+
+  async hookRun(triggerId: string, eventId: string) {
+    const [match] = await this.db.query<{ run_id: string | null; outcome: string }>(
+      "select run_id, outcome from trigger_matches where trigger_id=$1 and event_id=$2", [triggerId, eventId]);
+    return match?.run_id ?? (match && match.outcome !== "pending" ? false : null);
+  }
+
+  async hookResult(triggerId: string, eventId: string, mode: "done" | "step") {
+    const [result] = await this.db.query<{ id: string; org_id: string; status: string; output: string; answer: string | null; settings: { status: number; headers: Record<string,string>; file: boolean } | null }>(`
+      select r.id,r.org_id,r.status,r.output,s.output as answer,
+        (select a from jsonb_array_elements(r.workflow->'steps') a where a->>'key'=s.step_key) as settings
+      from trigger_matches m join runs r on r.id=m.run_id
+      left join lateral (select output,step_key from run_steps where run_id=r.id and kind='respond' and status='succeeded' order by finished_at limit 1) s on true
+      where m.trigger_id=$1 and m.event_id=$2`, [triggerId, eventId]);
+    if (!result) return null;
+    if (mode === "step" && result.settings) {
+      const { status, headers, file } = result.settings;
+      if (file) {
+        const id = result.answer?.trim().match(/\/v1\/files\/([a-f0-9-]{36})$/)?.[1];
+        if (!id || !(await this.db.query("select 1 from files where run_id=$1 and id=$2", [result.id, id])).length) throw notFound("Response file");
+        const bytes = await readFile(this.db, result.org_id, id);
+        return { status, headers, body: bytes.data };
+      }
+      return { status, headers, body: result.answer ?? "" };
+    }
+    if (result.status === "succeeded" && mode === "done") return { status: 200, headers: {}, body: result.output ?? "" };
+    if (["failed","cancelled","succeeded"].includes(result.status)) return { status: 502, headers: {}, body: "Workflow did not return a response" };
+    return null;
+  }
+
   async receiveWebhook(token: string, payload: unknown, headers: Record<string, string> = {}): Promise<{ eventId: string; duplicate: boolean }> {
     const [row] = await this.db.query<TriggerRow>(`${SELECT} where t.token_hash = $1 and t.kind = 'webhook'`, [hash(token)]);
     if (!row) throw new UbyssError(404, "Unknown trigger", "This address does not start anything. It may have been deleted.");
     if (!row.enabled) throw new UbyssError(409, "This trigger is turned off");
+    if (row.options?.webhook) throw new UbyssError(401, "Use the configured webhook method and credentials");
     const external = deliveryId(headers) ?? newId();
     const [stored] = await this.store(this.db, row.org_id, `webhook:${row.id}`, [{ id: external, type: "webhook", data: payload ?? null }], readCause(headers[CAUSE_HEADER] ?? headers[LEGACY_CAUSE_HEADER]));
     this.processSoon();
@@ -802,7 +917,7 @@ export class Triggers {
   }
 
   private briefOf(row: TriggerRow, ctx: { payload?: unknown; event?: unknown }, at: Date): Record<string, string> {
-    const zone = row.schedule?.mode === "daily" ? row.schedule.timeZone : "UTC";
+    const zone = (row.schedule?.mode === "daily" || row.schedule?.mode === "cron") ? row.schedule.timeZone : "UTC";
     const clock = localClock(at, zone);
     const time = `${String(Math.floor(clock.minutes / 60)).padStart(2, "0")}:${String(clock.minutes % 60).padStart(2, "0")}`;
     return fillBrief(row.brief ?? {}, { ...ctx, date: clock.date, time });

@@ -119,3 +119,8 @@ Worked workflows: [examples/](examples/).
 - **Feedback is the user's voice.** Send `POST /v1/feedback` only with words the user gave you for it.
 - **Report plainly.** Give task ids as links `<base>/workspaces/<wsId>/tasks/<taskId>`, costs with their period,
   and who a task is waiting on.
+
+### Scheduled and external work
+
+Use a wait step to park a task, and a workspace store for non-secret state between runs. Set a workflow rate limit on a connection if its service requires pacing. A background workspace call returns child IDs before their results exist. Check each child separately.
+Treat webhook addresses and signing keys as credentials. Never print them in a task, store or trace. Ask before publishing outside Ubyss. If a write was interrupted, check the provider before resuming it. See the NEFOL example and the recipes.

@@ -19,6 +19,7 @@ export interface CodeData {
   steps: Record<string, { output: unknown; text: string; files: string[]; links: string[] }>;
   loop: { index: number; item?: unknown; previous?: string } | null;
   vars: Record<string, unknown>;
+  store?: Record<string, unknown>;
   /** ISO time the step started; new Date() inside the code gives this. */
   now: string;
   today: string;

@@ -87,7 +87,9 @@ export async function reserve(q: Queryable, req: ReservationRequest): Promise<st
   const [run] = await q.query<{ budget_usd: string; cost_usd: string }>(`select budget_usd, cost_usd from runs where id = $1 for update`, [req.runId]);
   if (!run) throw new NodeCallError("internal", "Run not found while reserving budget.", false);
   const [runHeld] = await q.query<{ held: string }>(
-    `select coalesce(sum(reserved_usd), 0) as held from budget_reservations where run_id = $1 and status = 'held'`,
+    `select coalesce(sum(reserved_usd), 0) +
+            (select coalesce(sum(budget_usd),0) from runs where parent_run_id=$1 and status not in ('succeeded','failed','cancelled')) as held
+       from budget_reservations where run_id = $1 and status = 'held'`,
     [req.runId],
   );
   const runLeft = num(run.budget_usd) - num(run.cost_usd) - num(runHeld?.held);

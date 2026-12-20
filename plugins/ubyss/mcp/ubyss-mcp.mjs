@@ -15,7 +15,7 @@ import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 
-const VERSION = "0.3.10";
+const VERSION = "0.3.12";
 // A setting left empty, or a placeholder the client did not fill, falls back to the environment.
 const setting = (v) => (v && !v.includes("${") ? v.trim() : "");
 const clean = (u) => u.trim().replace(/\/+$/, "");

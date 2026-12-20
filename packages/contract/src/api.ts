@@ -49,6 +49,7 @@ export type ConnectionStatus =
   "working" | "rate_limited" | "signed_out" | "unreachable" | "unknown";
 
 export interface ConnectionDto {
+  callsPerMinute?: number | null;
   /** The ports this connection provides. For a dock, what its module said in the last test. */
   ports: PortRef[];
   /** Remote, sidecar and bridge docks: the module behind the dock, from the last test. */
@@ -1042,6 +1043,7 @@ export interface AuditPageDto {
 
 /** When a schedule fires. Daily times are in the schedule's own time zone. */
 export type TriggerSchedule =
+  | { mode: "cron"; expression: string; timeZone: string }
   | { mode: "interval"; everyMinutes: number }
   | {
       mode: "daily";
@@ -1065,6 +1067,13 @@ export interface TriggerFilter {
 
 /** How an event trigger behaves when events come fast. */
 export interface TriggerOptions {
+  webhook?: {
+    method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD" | "OPTIONS" | "*";
+    path: string;
+    auth: "url" | "basic" | "header" | "jwt";
+    origin: string;
+    respond: "accepted" | "done" | "step";
+  };
   /** Start nothing while a task this trigger started for the same subject (the same issue, say) is still running. */
   onePerSubject?: boolean;
   /** Let events caused by bots start tasks. Off by default: bots answering bots is how loops start. */

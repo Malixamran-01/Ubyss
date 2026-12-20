@@ -101,6 +101,7 @@ export function WorkflowsTab() {
 
   const detail = (s: Step, ttKey: string): string => {
     if (s.kind === "approval") return s.revises.length ? `Approve, or ask for changes and only ${s.revises.join(", ")} re-runs.` : "Approve or reject.";
+    if (s.kind === "tool" && s.http) return s.http.method + " " + (s.args.path ?? "") + " · " + s.http.response;
     if (s.kind === "tool") return `Calls the tool chosen for ${roleName(s.role)} with ${Object.keys(s.args).join(", ") || "no arguments"}${s.optional ? " · skipped when no tool is connected" : ""}`;
     if (s.kind === "lookup") return `Looks up to ${s.limit} passages in the source chosen for ${roleName(s.role)}${s.optional ? " · skipped when no source is connected" : ""}`;
     if (s.kind === "workspace") return describeCall(w, s, ttKey, targets.data);
@@ -121,6 +122,9 @@ export function WorkflowsTab() {
     if (s.kind === "text") return "Writes text from a template. No model, no cost.";
     if (s.kind === "code") return `Computes with JavaScript, up to ${s.timeoutMs / 1000} s. No model, no cost.`;
     if (s.kind === "image") return `Edits images: ${s.ops.map((o) => o.op).join(", ") || "no edits yet"}. No model, no cost.`;
+    if (s.kind === "respond") return "Webhook response " + s.status;
+    if (s.kind === "store") return s.operation + " · " + s.table;
+    if (s.kind === "wait") return s.waitFor.mode === "duration" ? "Wait " + s.waitFor.seconds + " seconds" : s.waitFor.mode === "time" ? s.waitFor.at + " " + s.waitFor.timeZone : "Wait for a webhook";
     if (s.kind === "media") return `${MEDIA_LABEL[s.action.do]}. No model, no cost.`;
     if (s.kind === "stop") return s.outcome === "succeed" ? "Ends the task as done." : "Ends the task as failed.";
     return `Up to ${s.maxTokens.toLocaleString()} output tokens · retries on outages · times out after ${Math.round(s.timeoutMs / 60000)} min`;

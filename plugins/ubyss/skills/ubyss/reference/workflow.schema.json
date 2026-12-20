@@ -151,6 +151,11 @@
                       "type": "string",
                       "pattern": "^[a-z][a-z0-9_]{0,47}$"
                     },
+                    "delay": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 604800
+                    },
                     "until": {
                       "type": "object",
                       "properties": {
@@ -504,6 +509,11 @@
                       "type": "string",
                       "pattern": "^[a-z][a-z0-9_]{0,47}$"
                     },
+                    "delay": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 604800
+                    },
                     "until": {
                       "type": "object",
                       "properties": {
@@ -788,6 +798,11 @@
                       "type": "string",
                       "pattern": "^[a-z][a-z0-9_]{0,47}$"
                     },
+                    "delay": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 604800
+                    },
                     "until": {
                       "type": "object",
                       "properties": {
@@ -881,6 +896,64 @@
                 "kind": {
                   "type": "string",
                   "const": "tool"
+                },
+                "http": {
+                  "type": "object",
+                  "properties": {
+                    "method": {
+                      "type": "string",
+                      "enum": [
+                        "GET",
+                        "POST",
+                        "PUT",
+                        "PATCH",
+                        "DELETE"
+                      ]
+                    },
+                    "encoding": {
+                      "type": "string",
+                      "enum": [
+                        "json",
+                        "form"
+                      ]
+                    },
+                    "response": {
+                      "type": "string",
+                      "enum": [
+                        "json",
+                        "text",
+                        "file"
+                      ]
+                    },
+                    "pages": {
+                      "default": 1,
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 50
+                    },
+                    "pageKey": {
+                      "default": "page",
+                      "type": "string",
+                      "pattern": "^[a-zA-Z][a-zA-Z0-9_-]{0,48}$"
+                    },
+                    "batchSize": {
+                      "default": 0,
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 1000
+                    },
+                    "pauseMs": {
+                      "default": 0,
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 3600000
+                    }
+                  },
+                  "required": [
+                    "method",
+                    "encoding",
+                    "response"
+                  ]
                 },
                 "role": {
                   "type": "string",
@@ -1083,6 +1156,11 @@
                     "to": {
                       "type": "string",
                       "pattern": "^[a-z][a-z0-9_]{0,47}$"
+                    },
+                    "delay": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 604800
                     },
                     "until": {
                       "type": "object",
@@ -1371,6 +1449,11 @@
                       "type": "string",
                       "pattern": "^[a-z][a-z0-9_]{0,47}$"
                     },
+                    "delay": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 604800
+                    },
                     "until": {
                       "type": "object",
                       "properties": {
@@ -1578,6 +1661,9 @@
                     }
                   ]
                 },
+                "detached": {
+                  "type": "boolean"
+                },
                 "timeoutMs": {
                   "default": 86400000,
                   "type": "integer",
@@ -1727,6 +1813,11 @@
                     "to": {
                       "type": "string",
                       "pattern": "^[a-z][a-z0-9_]{0,47}$"
+                    },
+                    "delay": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 604800
                     },
                     "until": {
                       "type": "object",
@@ -2037,6 +2128,11 @@
                       "type": "string",
                       "pattern": "^[a-z][a-z0-9_]{0,47}$"
                     },
+                    "delay": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 604800
+                    },
                     "until": {
                       "type": "object",
                       "properties": {
@@ -2333,6 +2429,11 @@
                     "to": {
                       "type": "string",
                       "pattern": "^[a-z][a-z0-9_]{0,47}$"
+                    },
+                    "delay": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 604800
                     },
                     "until": {
                       "type": "object",
@@ -2672,6 +2773,11 @@
                       "type": "string",
                       "pattern": "^[a-z][a-z0-9_]{0,47}$"
                     },
+                    "delay": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 604800
+                    },
                     "until": {
                       "type": "object",
                       "properties": {
@@ -2991,6 +3097,11 @@
                       "type": "string",
                       "pattern": "^[a-z][a-z0-9_]{0,47}$"
                     },
+                    "delay": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 604800
+                    },
                     "until": {
                       "type": "object",
                       "properties": {
@@ -3257,6 +3368,11 @@
                       "type": "string",
                       "pattern": "^[a-z][a-z0-9_]{0,47}$"
                     },
+                    "delay": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 604800
+                    },
                     "until": {
                       "type": "object",
                       "properties": {
@@ -3350,6 +3466,10 @@
                 "kind": {
                   "type": "string",
                   "const": "code"
+                },
+                "storeTable": {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z][a-zA-Z0-9_-]{0,47}$"
                 },
                 "code": {
                   "type": "string",
@@ -3524,6 +3644,11 @@
                     "to": {
                       "type": "string",
                       "pattern": "^[a-z][a-z0-9_]{0,47}$"
+                    },
+                    "delay": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 604800
                     },
                     "until": {
                       "type": "object",
@@ -4129,6 +4254,11 @@
                       "type": "string",
                       "pattern": "^[a-z][a-z0-9_]{0,47}$"
                     },
+                    "delay": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 604800
+                    },
                     "until": {
                       "type": "object",
                       "properties": {
@@ -4622,6 +4752,848 @@
                       "type": "string",
                       "pattern": "^[a-z][a-z0-9_]{0,47}$"
                     },
+                    "delay": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 604800
+                    },
+                    "until": {
+                      "type": "object",
+                      "properties": {
+                        "match": {
+                          "default": "all",
+                          "type": "string",
+                          "enum": [
+                            "all",
+                            "any"
+                          ]
+                        },
+                        "rules": {
+                          "minItems": 1,
+                          "maxItems": 10,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "field": {
+                                "default": "",
+                                "type": "string",
+                                "maxLength": 200,
+                                "pattern": "^[A-Za-z0-9_.[\\]-]*$"
+                              },
+                              "op": {
+                                "type": "string",
+                                "enum": [
+                                  "contains",
+                                  "not_contains",
+                                  "equals",
+                                  "not_equals",
+                                  "starts_with",
+                                  "ends_with",
+                                  "empty",
+                                  "not_empty",
+                                  "gt",
+                                  "gte",
+                                  "lt",
+                                  "lte",
+                                  "true",
+                                  "false"
+                                ]
+                              },
+                              "value": {
+                                "default": "",
+                                "type": "string",
+                                "maxLength": 1000
+                              },
+                              "ignoreCase": {
+                                "default": true,
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "op"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "rules"
+                      ]
+                    },
+                    "max": {
+                      "default": 3,
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 20
+                    },
+                    "onMax": {
+                      "default": "continue",
+                      "type": "string",
+                      "enum": [
+                        "continue",
+                        "fail"
+                      ]
+                    },
+                    "carry": {
+                      "default": true,
+                      "type": "boolean"
+                    },
+                    "label": {
+                      "type": "string",
+                      "maxLength": 60
+                    }
+                  },
+                  "required": [
+                    "to"
+                  ]
+                },
+                "kind": {
+                  "type": "string",
+                  "const": "wait"
+                },
+                "waitFor": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "mode": {
+                          "type": "string",
+                          "const": "duration"
+                        },
+                        "seconds": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 31536000
+                        }
+                      },
+                      "required": [
+                        "mode",
+                        "seconds"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "mode": {
+                          "type": "string",
+                          "const": "time"
+                        },
+                        "at": {
+                          "type": "string",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?:Z)|(?:[01]\\d|2[0-3]):[0-5]\\d)$"
+                        },
+                        "timeZone": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 80
+                        }
+                      },
+                      "required": [
+                        "mode",
+                        "at",
+                        "timeZone"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "mode": {
+                          "type": "string",
+                          "const": "webhook"
+                        }
+                      },
+                      "required": [
+                        "mode"
+                      ]
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "key",
+                "kind",
+                "waitFor"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_]{0,47}$"
+                },
+                "needs": {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9_]{0,47}$"
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "step": {
+                            "type": "string",
+                            "pattern": "^[a-z][a-z0-9_]{0,47}$"
+                          },
+                          "type": {
+                            "default": "always",
+                            "type": "string",
+                            "enum": [
+                              "always",
+                              "if",
+                              "else",
+                              "error"
+                            ]
+                          },
+                          "when": {
+                            "type": "object",
+                            "properties": {
+                              "match": {
+                                "default": "all",
+                                "type": "string",
+                                "enum": [
+                                  "all",
+                                  "any"
+                                ]
+                              },
+                              "rules": {
+                                "minItems": 1,
+                                "maxItems": 10,
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "field": {
+                                      "default": "",
+                                      "type": "string",
+                                      "maxLength": 200,
+                                      "pattern": "^[A-Za-z0-9_.[\\]-]*$"
+                                    },
+                                    "op": {
+                                      "type": "string",
+                                      "enum": [
+                                        "contains",
+                                        "not_contains",
+                                        "equals",
+                                        "not_equals",
+                                        "starts_with",
+                                        "ends_with",
+                                        "empty",
+                                        "not_empty",
+                                        "gt",
+                                        "gte",
+                                        "lt",
+                                        "lte",
+                                        "true",
+                                        "false"
+                                      ]
+                                    },
+                                    "value": {
+                                      "default": "",
+                                      "type": "string",
+                                      "maxLength": 1000
+                                    },
+                                    "ignoreCase": {
+                                      "default": true,
+                                      "type": "boolean"
+                                    }
+                                  },
+                                  "required": [
+                                    "op"
+                                  ]
+                                }
+                              }
+                            },
+                            "required": [
+                              "rules"
+                            ]
+                          },
+                          "port": {
+                            "type": "string",
+                            "maxLength": 32
+                          },
+                          "note": {
+                            "type": "string",
+                            "maxLength": 2000
+                          },
+                          "label": {
+                            "type": "string",
+                            "maxLength": 60
+                          }
+                        },
+                        "required": [
+                          "step"
+                        ]
+                      }
+                    ]
+                  }
+                },
+                "optional": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "join": {
+                  "type": "string",
+                  "enum": [
+                    "any",
+                    "all",
+                    "first"
+                  ]
+                },
+                "disabled": {
+                  "type": "boolean"
+                },
+                "loop": {
+                  "type": "object",
+                  "properties": {
+                    "to": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9_]{0,47}$"
+                    },
+                    "delay": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 604800
+                    },
+                    "until": {
+                      "type": "object",
+                      "properties": {
+                        "match": {
+                          "default": "all",
+                          "type": "string",
+                          "enum": [
+                            "all",
+                            "any"
+                          ]
+                        },
+                        "rules": {
+                          "minItems": 1,
+                          "maxItems": 10,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "field": {
+                                "default": "",
+                                "type": "string",
+                                "maxLength": 200,
+                                "pattern": "^[A-Za-z0-9_.[\\]-]*$"
+                              },
+                              "op": {
+                                "type": "string",
+                                "enum": [
+                                  "contains",
+                                  "not_contains",
+                                  "equals",
+                                  "not_equals",
+                                  "starts_with",
+                                  "ends_with",
+                                  "empty",
+                                  "not_empty",
+                                  "gt",
+                                  "gte",
+                                  "lt",
+                                  "lte",
+                                  "true",
+                                  "false"
+                                ]
+                              },
+                              "value": {
+                                "default": "",
+                                "type": "string",
+                                "maxLength": 1000
+                              },
+                              "ignoreCase": {
+                                "default": true,
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "op"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "rules"
+                      ]
+                    },
+                    "max": {
+                      "default": 3,
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 20
+                    },
+                    "onMax": {
+                      "default": "continue",
+                      "type": "string",
+                      "enum": [
+                        "continue",
+                        "fail"
+                      ]
+                    },
+                    "carry": {
+                      "default": true,
+                      "type": "boolean"
+                    },
+                    "label": {
+                      "type": "string",
+                      "maxLength": 60
+                    }
+                  },
+                  "required": [
+                    "to"
+                  ]
+                },
+                "kind": {
+                  "type": "string",
+                  "const": "respond"
+                },
+                "status": {
+                  "default": 200,
+                  "type": "integer",
+                  "minimum": 200,
+                  "maximum": 599
+                },
+                "headers": {
+                  "default": {},
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string",
+                    "pattern": "^(x-(?!accel|sendfile)[a-z0-9-]+|cache-control|retry-after|content-language)$"
+                  },
+                  "additionalProperties": {
+                    "type": "string",
+                    "maxLength": 512,
+                    "pattern": "^[\\x20-\\x7e]*$"
+                  }
+                },
+                "body": {
+                  "default": "",
+                  "type": "string",
+                  "maxLength": 64000
+                },
+                "file": {
+                  "default": false,
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "key",
+                "kind"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_]{0,47}$"
+                },
+                "needs": {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9_]{0,47}$"
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "step": {
+                            "type": "string",
+                            "pattern": "^[a-z][a-z0-9_]{0,47}$"
+                          },
+                          "type": {
+                            "default": "always",
+                            "type": "string",
+                            "enum": [
+                              "always",
+                              "if",
+                              "else",
+                              "error"
+                            ]
+                          },
+                          "when": {
+                            "type": "object",
+                            "properties": {
+                              "match": {
+                                "default": "all",
+                                "type": "string",
+                                "enum": [
+                                  "all",
+                                  "any"
+                                ]
+                              },
+                              "rules": {
+                                "minItems": 1,
+                                "maxItems": 10,
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "field": {
+                                      "default": "",
+                                      "type": "string",
+                                      "maxLength": 200,
+                                      "pattern": "^[A-Za-z0-9_.[\\]-]*$"
+                                    },
+                                    "op": {
+                                      "type": "string",
+                                      "enum": [
+                                        "contains",
+                                        "not_contains",
+                                        "equals",
+                                        "not_equals",
+                                        "starts_with",
+                                        "ends_with",
+                                        "empty",
+                                        "not_empty",
+                                        "gt",
+                                        "gte",
+                                        "lt",
+                                        "lte",
+                                        "true",
+                                        "false"
+                                      ]
+                                    },
+                                    "value": {
+                                      "default": "",
+                                      "type": "string",
+                                      "maxLength": 1000
+                                    },
+                                    "ignoreCase": {
+                                      "default": true,
+                                      "type": "boolean"
+                                    }
+                                  },
+                                  "required": [
+                                    "op"
+                                  ]
+                                }
+                              }
+                            },
+                            "required": [
+                              "rules"
+                            ]
+                          },
+                          "port": {
+                            "type": "string",
+                            "maxLength": 32
+                          },
+                          "note": {
+                            "type": "string",
+                            "maxLength": 2000
+                          },
+                          "label": {
+                            "type": "string",
+                            "maxLength": 60
+                          }
+                        },
+                        "required": [
+                          "step"
+                        ]
+                      }
+                    ]
+                  }
+                },
+                "optional": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "join": {
+                  "type": "string",
+                  "enum": [
+                    "any",
+                    "all",
+                    "first"
+                  ]
+                },
+                "disabled": {
+                  "type": "boolean"
+                },
+                "loop": {
+                  "type": "object",
+                  "properties": {
+                    "to": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9_]{0,47}$"
+                    },
+                    "delay": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 604800
+                    },
+                    "until": {
+                      "type": "object",
+                      "properties": {
+                        "match": {
+                          "default": "all",
+                          "type": "string",
+                          "enum": [
+                            "all",
+                            "any"
+                          ]
+                        },
+                        "rules": {
+                          "minItems": 1,
+                          "maxItems": 10,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "field": {
+                                "default": "",
+                                "type": "string",
+                                "maxLength": 200,
+                                "pattern": "^[A-Za-z0-9_.[\\]-]*$"
+                              },
+                              "op": {
+                                "type": "string",
+                                "enum": [
+                                  "contains",
+                                  "not_contains",
+                                  "equals",
+                                  "not_equals",
+                                  "starts_with",
+                                  "ends_with",
+                                  "empty",
+                                  "not_empty",
+                                  "gt",
+                                  "gte",
+                                  "lt",
+                                  "lte",
+                                  "true",
+                                  "false"
+                                ]
+                              },
+                              "value": {
+                                "default": "",
+                                "type": "string",
+                                "maxLength": 1000
+                              },
+                              "ignoreCase": {
+                                "default": true,
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "op"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "rules"
+                      ]
+                    },
+                    "max": {
+                      "default": 3,
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 20
+                    },
+                    "onMax": {
+                      "default": "continue",
+                      "type": "string",
+                      "enum": [
+                        "continue",
+                        "fail"
+                      ]
+                    },
+                    "carry": {
+                      "default": true,
+                      "type": "boolean"
+                    },
+                    "label": {
+                      "type": "string",
+                      "maxLength": 60
+                    }
+                  },
+                  "required": [
+                    "to"
+                  ]
+                },
+                "kind": {
+                  "type": "string",
+                  "const": "store"
+                },
+                "table": {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z][a-zA-Z0-9_-]{0,47}$"
+                },
+                "operation": {
+                  "type": "string",
+                  "enum": [
+                    "get",
+                    "set",
+                    "delete",
+                    "list"
+                  ]
+                },
+                "record": {
+                  "default": "",
+                  "type": "string",
+                  "maxLength": 500
+                },
+                "value": {
+                  "default": "",
+                  "type": "string",
+                  "maxLength": 8192
+                }
+              },
+              "required": [
+                "key",
+                "kind",
+                "table",
+                "operation"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_]{0,47}$"
+                },
+                "needs": {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9_]{0,47}$"
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "step": {
+                            "type": "string",
+                            "pattern": "^[a-z][a-z0-9_]{0,47}$"
+                          },
+                          "type": {
+                            "default": "always",
+                            "type": "string",
+                            "enum": [
+                              "always",
+                              "if",
+                              "else",
+                              "error"
+                            ]
+                          },
+                          "when": {
+                            "type": "object",
+                            "properties": {
+                              "match": {
+                                "default": "all",
+                                "type": "string",
+                                "enum": [
+                                  "all",
+                                  "any"
+                                ]
+                              },
+                              "rules": {
+                                "minItems": 1,
+                                "maxItems": 10,
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "field": {
+                                      "default": "",
+                                      "type": "string",
+                                      "maxLength": 200,
+                                      "pattern": "^[A-Za-z0-9_.[\\]-]*$"
+                                    },
+                                    "op": {
+                                      "type": "string",
+                                      "enum": [
+                                        "contains",
+                                        "not_contains",
+                                        "equals",
+                                        "not_equals",
+                                        "starts_with",
+                                        "ends_with",
+                                        "empty",
+                                        "not_empty",
+                                        "gt",
+                                        "gte",
+                                        "lt",
+                                        "lte",
+                                        "true",
+                                        "false"
+                                      ]
+                                    },
+                                    "value": {
+                                      "default": "",
+                                      "type": "string",
+                                      "maxLength": 1000
+                                    },
+                                    "ignoreCase": {
+                                      "default": true,
+                                      "type": "boolean"
+                                    }
+                                  },
+                                  "required": [
+                                    "op"
+                                  ]
+                                }
+                              }
+                            },
+                            "required": [
+                              "rules"
+                            ]
+                          },
+                          "port": {
+                            "type": "string",
+                            "maxLength": 32
+                          },
+                          "note": {
+                            "type": "string",
+                            "maxLength": 2000
+                          },
+                          "label": {
+                            "type": "string",
+                            "maxLength": 60
+                          }
+                        },
+                        "required": [
+                          "step"
+                        ]
+                      }
+                    ]
+                  }
+                },
+                "optional": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "join": {
+                  "type": "string",
+                  "enum": [
+                    "any",
+                    "all",
+                    "first"
+                  ]
+                },
+                "disabled": {
+                  "type": "boolean"
+                },
+                "loop": {
+                  "type": "object",
+                  "properties": {
+                    "to": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9_]{0,47}$"
+                    },
+                    "delay": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 604800
+                    },
                     "until": {
                       "type": "object",
                       "properties": {
@@ -4864,6 +5836,11 @@
                     "to": {
                       "type": "string",
                       "pattern": "^[a-z][a-z0-9_]{0,47}$"
+                    },
+                    "delay": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 604800
                     },
                     "until": {
                       "type": "object",

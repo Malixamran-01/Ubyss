@@ -208,7 +208,7 @@ export interface ToolInfo {
 
 export interface ToolPortV1 {
   listTools(): Promise<ToolInfo[]>;
-  call(name: string, args: Record<string, unknown>, ctx: CallContext): Promise<{ data: unknown }>;
+  call(name: string, args: Record<string, unknown>, ctx: CallContext): Promise<{ data: unknown; files?: MediaFile[] }>;
 }
 
 // ---------------------------------------------------------------- Agent port

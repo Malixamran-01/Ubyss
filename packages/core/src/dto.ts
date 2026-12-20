@@ -180,7 +180,7 @@ export function toInboxDto(row: InboxRow): InboxItemDto {
 const RUN_SELECT = `select r.*, t.name as task_type_name, w.name as workspace_name, cu.name as created_by_name,
   (select count(distinct s.step_key) from run_steps s where s.run_id = r.id and s.status in ('succeeded', 'skipped', 'not_taken') and position('~' in s.step_key) = 0
      and not exists (select 1 from run_steps n where n.run_id = r.id and n.step_key = s.step_key and n.attempt > s.attempt and n.status <> 'superseded')) as steps_done,
-  (select s.step_key from run_steps s where s.run_id = r.id and s.status in ('running', 'waiting') order by s.created_at desc limit 1) as current_step
+  (select s.step_key from run_steps s where s.run_id = r.id and (s.status in ('running', 'waiting') or (s.status='pending' and s.retry_at is not null)) order by (s.status='waiting' and s.kind <> 'wait') desc, s.created_at desc limit 1) as current_step
   from runs r join task_types t on t.id = r.task_type_id join workspaces w on w.id = r.workspace_id left join users cu on cu.id = r.created_by`;
 
 export async function loadRunSummary(q: Queryable, runId: string): Promise<RunSummaryDto | null> {

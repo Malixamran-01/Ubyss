@@ -21,6 +21,7 @@ import {
   workspaceTemplateSchema,
 } from "@ubyss/contract";
 import { iso, json, num, type Db, type Queryable } from "@ubyss/db";
+import { accessStore } from "./store";
 import { audit } from "./connections";
 import { conflict, invalid, notFound, type Actor } from "./errors";
 import { referencedSteps, templateProblems } from "./render";
@@ -127,6 +128,15 @@ export class Workspaces {
       [actor.orgId, monthStart(), actor.userId],
     );
     return rows.map((r) => toWorkspaceDto(r, num(r.month_spend)));
+  }
+
+  async store(actor: Actor, id: string, table: string, op: "list" | "set" | "delete", key = "", value?: unknown) {
+    return this.db.tx(async q => {
+      await this.row(q, actor, id);
+      const result = await accessStore(q, id, table, op, key, value);
+      if (op !== "list") await audit(q, actor, "store." + op, id, { table, key });
+      return { result };
+    });
   }
 
   async get(actor: Actor, id: string): Promise<WorkspaceDetailDto> {
@@ -853,6 +863,9 @@ export function templatesOf(s: Step): string[] {
       return [s.template];
     case "image":
       return [...(s.from ? [s.from] : []), ...(s.name ? [s.name] : []), ...s.ops.flatMap((o) => (o.op === "overlay" ? [o.file] : o.op === "text" ? [o.text] : []))];
+    case "store": return [s.record, s.value];
+    case "respond": return [s.body];
+    case "wait": return [];
     case "media":
       return [s.from, ...(s.name ? [s.name] : []), ...(s.action.do === "caption" ? [s.action.text] : [])];
     case "stop":

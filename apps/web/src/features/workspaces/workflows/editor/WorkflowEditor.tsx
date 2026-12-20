@@ -353,6 +353,9 @@ export function WorkflowEditor() {
     if (s.kind === "text") return "Writes text, no model";
     if (s.kind === "code") return "JavaScript, no model";
     if (s.kind === "image") return `${s.ops.length} edit${s.ops.length === 1 ? "" : "s"}${s.from ? (s.each ? ", every image" : "") : " on a blank card"}, no model`;
+    if (s.kind === "respond") return "Webhook response " + s.status;
+    if (s.kind === "store") return s.operation + " · " + s.table;
+    if (s.kind === "wait") return s.waitFor.mode === "duration" ? "Wait " + s.waitFor.seconds + " seconds" : s.waitFor.mode === "time" ? s.waitFor.at + " " + s.waitFor.timeZone : "Wait for a webhook";
     if (s.kind === "media") return `${MEDIA_LABEL[s.action.do]}, no model`;
     if (s.kind === "stop")
       return s.outcome === "succeed"
@@ -422,9 +425,15 @@ export function WorkflowEditor() {
     }
   }
 
-  const add = (kind: StepKind) => {
+  const add = (kind: StepKind | "http") => {
     const after = selected?.type === "step" ? selected.key : null;
-    const step = makeStep(kind, draft.workflow, w.roles, after);
+    const step = makeStep(kind === "http" ? "tool" : kind, draft.workflow, w.roles, after);
+    if (kind === "http" && step.kind === "tool") {
+      step.key = uniqueKey(draft.workflow, "request");
+      step.role = w.roles.find(r => r.port === "tool@1" && r.model === "request" && apps.some(c => c.id === r.connectionId && c.moduleId === "ubyss/http-api"))?.key ?? "";
+      step.args = { method: "GET", path: "" };
+      step.http = { method: "GET", encoding: "json", response: "json", pages: 1, pageKey: "page", batchSize: 0, pauseMs: 0 };
+    }
     const anchor = after ? draft.workflow.layout[after] : null;
     // Right of the step it follows, or under everything; moved down until it overlaps nothing.
     const start = anchor

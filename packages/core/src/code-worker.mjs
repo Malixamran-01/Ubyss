@@ -63,7 +63,7 @@ globalThis.compare = (before, after, key) => {
 
 const PRELUDE = [
   "const __d = JSON.parse(globalThis.__json); delete globalThis.__json;",
-  "globalThis.input = __d.input; globalThis.steps = __d.steps; globalThis.loop = __d.loop; globalThis.vars = __d.vars;",
+  "globalThis.input = __d.input; globalThis.steps = __d.steps; globalThis.loop = __d.loop; globalThis.vars = __d.vars; globalThis.store = __d.store || {};",
   "globalThis.now = __d.now; globalThis.today = __d.today;",
   // sfc32, seeded from the step: the same seed gives the same numbers, so a run can be replayed and checked.
   "{ let a = __d.seed >>> 0, b = 0x9e3779b9, c = 0x243f6a88, e = 0xb7e15162;",

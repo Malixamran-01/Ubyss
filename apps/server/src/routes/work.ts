@@ -56,6 +56,7 @@ const schemas = {
     website: z.string().url().max(2000).optional(),
   }),
   connectionUpdate: z.object({
+    callsPerMinute: z.number().int().min(1).max(60000).nullable().optional(),
     name: z.string().min(1).max(120).optional(),
     values: z.record(z.string(), z.unknown()).optional(),
     spendLimitUsd: z.number().positive().nullable().optional(),
@@ -282,6 +283,15 @@ export function workRoutes(app: FastifyInstance, ubyss: Ubyss) {
   type TaskTypeBody = Parameters<Ubyss["workspaces"]["saveTaskType"]>[3];
   const keyParam = (name: string) => (req: FastifyRequest) => z.string().min(1).max(80).parse(param(name)(req));
   app.get("/v1/call-targets", { config: { guard: { auth: "user", perm: "workspace:read" } } }, async (req) => ubyss.workspaces.callTargets(principal(req)));
+  // Read the records in one workspace table.
+  app.get("/v1/workspaces/:id/store/:table", inWs("workspace:edit"), async req =>
+    ubyss.workspaces.store(principal(req), wsParam(req), param("table")(req)!, "list"));
+  // Write or delete a workspace record.
+  app.post("/v1/workspaces/:id/store/:table", inWs("workspace:edit"), async req => {
+    const body = z.object({ operation: z.enum(["set", "delete"]), key: z.string(), value: z.unknown().optional() }).parse(req.body);
+    return ubyss.workspaces.store(principal(req), wsParam(req), param("table")(req)!, body.operation, body.key, body.value);
+  });
+
   // A workspace's variables, then the organisation's ones it can read; secrets come back without their value.
   app.get("/v1/workspaces/:id/variables", inWs("workspace:edit"), async (req) => ubyss.variables.listWorkspace(principal(req), wsParam(req)));
   // Add or change a workspace variable; it wins over an organisation variable of the same name in this workspace.
@@ -331,6 +341,7 @@ export function workRoutes(app: FastifyInstance, ubyss: Ubyss) {
   // ---------------------------------------------------------------- triggers
   // Schedules and webhooks that start tasks. A trigger runs as the person who made it, so making one needs the right to run tasks too.
   const schedule = z.union([
+    z.object({ mode: z.literal("cron"), expression: z.string().max(128), timeZone: z.string().max(80) }),
     z.object({ mode: z.literal("interval"), everyMinutes: z.number() }),
     z.object({ mode: z.literal("daily"), at: z.string().max(5), timeZone: z.string().max(64), days: z.array(z.number().int().min(0).max(6)).max(7).optional() }),
   ]);
@@ -340,7 +351,18 @@ export function workRoutes(app: FastifyInstance, ubyss: Ubyss) {
     value: z.string().max(500).optional(),
   });
   const filter = z.object({ match: z.enum(["all", "any"]), conditions: z.array(condition).max(20) }).nullable();
-  const triggerOptions = z.object({ onePerSubject: z.boolean().optional(), allowBots: z.boolean().optional(), maxPerHour: z.number().int().min(1).max(600).optional(), holdRepeats: z.boolean().optional() });
+  const triggerOptions = z.object({
+    webhook: z.object({
+      method: z.enum(["GET","POST","PUT","PATCH","DELETE","HEAD","OPTIONS","*"]),
+      path: z.string().max(200).regex(/^(?:[a-zA-Z0-9_:-]+(?:\/[a-zA-Z0-9_:-]+)*)?$/),
+      auth: z.enum(["url","basic","header","jwt"]),
+      origin: z.string().max(256).refine(s => {
+        if (!s) return true;
+        try { return /^https?:/.test(s) && new URL(s).origin === s; } catch { return false; }
+      }),
+      respond: z.enum(["accepted","done","step"]),
+    }).optional(),
+    onePerSubject: z.boolean().optional(), allowBots: z.boolean().optional(), maxPerHour: z.number().int().min(1).max(600).optional(), holdRepeats: z.boolean().optional() });
   const eventTypes = z.array(z.string().max(120)).max(20);
   const triggerCreate = z.object({
     name: z.string().min(1).max(120),
@@ -369,6 +391,11 @@ export function workRoutes(app: FastifyInstance, ubyss: Ubyss) {
   app.post("/v1/workspaces/:id/triggers", inWs("workspace:edit"), async (req, reply) => {
     await ubyss.access.ensure(ubyss.db, principal(req), "task:run", wsParam(req));
     return reply.code(201).send(await ubyss.triggers.create(principal(req), wsParam(req), triggerCreate.parse(req.body) as TriggerBody));
+  });
+  // Reveal a webhook address and its signing credential to a workspace editor.
+  app.get("/v1/workspaces/:id/triggers/:triggerId/address", inWs("workspace:edit"), async (req, reply) => {
+    reply.header("Cache-Control", "no-store");
+    return ubyss.triggers.hookAddress(principal(req), wsParam(req), triggerId(req));
   });
   app.patch("/v1/workspaces/:id/triggers/:triggerId", inWs("workspace:edit"), async (req) =>
     ubyss.triggers.update(principal(req), wsParam(req), triggerId(req), triggerPatch.parse(req.body) as TriggerPatch),
@@ -539,6 +566,10 @@ export function workRoutes(app: FastifyInstance, ubyss: Ubyss) {
   // Resume a failed or cancelled task where it stopped: finished steps keep their results, the rest runs again.
   app.post("/v1/tasks/:id/resume", { config: { guard: { auth: "user", perm: "task:run", workspace: taskWs } } }, async (req) =>
     ubyss.orchestrator.resume(principal(req), uuid.parse(param("id")(req)), z.object({ workflow: z.enum(["saved", "original"]).optional() }).parse(req.body ?? {})),
+  );
+  // Release a webhook wait once using the task and step attempt IDs.
+  app.post("/v1/tasks/:id/waits/:stepId", { config: { guard: { auth: "user", perm: "task:run", workspace: taskWs } } }, async req =>
+    ubyss.orchestrator.releaseWait(principal(req), uuid.parse(param("id")(req)), uuid.parse(param("stepId")(req)), z.string().max(64000).parse(JSON.stringify(req.body ?? null))),
   );
   app.post("/v1/tasks/:id/cancel", { config: { guard: { auth: "user", perm: "task:run", workspace: taskWs } } }, async (req) =>
     ubyss.orchestrator.cancel(principal(req), uuid.parse(param("id")(req))),

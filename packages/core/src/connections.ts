@@ -18,6 +18,7 @@ interface ConnectionRow {
   module_version: string;
   dock: string;
   config: Record<string, string | number>;
+  calls_per_minute: number | null;
   config_revision: number;
   secret_id: string | null;
   secret_keys: string[];
@@ -46,6 +47,7 @@ const CONNECTION_SELECT = `select c.*,
   from connections c`;
 
 export interface ConnectionInput {
+  callsPerMinute?: number | null;
   moduleId: string;
   name: string;
   /** Config values; fields typed "secret" are split off and encrypted. */
@@ -83,6 +85,7 @@ function toDto(row: ConnectionRow, registry?: ModuleRegistry): ConnectionDto {
     ...(row.disabled_at ? { disabled: true } : {}),
     status: row.disabled_at ? "unreachable" : row.status,
     statusDetail: row.disabled_at ? "Disabled by the kill switch." : row.status_detail,
+    callsPerMinute: row.calls_per_minute,
     spendLimitUsd: row.spend_limit_usd === null ? null : num(row.spend_limit_usd),
     lastCheckedAt: iso(row.last_checked_at),
     createdAt: iso(row.created_at)!,
@@ -249,6 +252,7 @@ export class Connections {
         ]);
       }
       if (patch.name !== undefined) await q.query(`update connections set name = $2 where id = $1`, [id, patch.name.trim()]);
+      if (patch.callsPerMinute !== undefined) await q.query("update connections set calls_per_minute=$2, next_call_at=null where id=$1 and calls_per_minute is distinct from $2", [id, patch.callsPerMinute]);
       if (patch.spendLimitUsd !== undefined) await q.query(`update connections set spend_limit_usd = $2 where id = $1`, [id, patch.spendLimitUsd]);
       await audit(q, actor, "connection.updated", id, {});
     });

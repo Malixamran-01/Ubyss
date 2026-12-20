@@ -162,6 +162,14 @@ describe("policies on a running task (SRS 4.12)", () => {
     // The waiting tool step names the approval, so the task can show Allow on the step itself.
     const searchStep = (await h.ubyss.orchestrator.get(h.actor, asking.id)).steps.find((s) => s.permission);
     expect(searchStep?.permission).toEqual({ approvalId: rule!.id });
+    // An already-open panel renders the event, without another GET for the task.
+    const events = await h.ubyss.db.query<{ step: unknown }>(
+      `select payload->'step' as step from outbox where payload->>'type' = 'step.updated'
+       and payload->>'runId' = $1 and payload->'step'->>'id' = $2
+       and payload->'step'->>'status' = 'waiting' order by id`,
+      [asking.id, searchStep!.id],
+    );
+    expect(events[0]?.step).toMatchObject({ permission: { approvalId: rule!.id } });
     const [item] = await h.ubyss.db.query<{ action: string }>(`select action from inbox_items where approval_id = $1`, [rule!.id]);
     expect(item!.action).toBe("approve");
     // Rejecting it fails the step with the person's reason, and still posts nothing.

@@ -180,7 +180,7 @@ npm run dev:web
 | `UBYSS_FILES` | `db` | Where file bytes live: `db` (Postgres), `disk` or `s3`. Workspaces can also use a storage connection |
 | `UBYSS_FILES_DIR` | `<data dir>/files` | The folder for `disk` |
 | `UBYSS_S3_BUCKET`, `…_REGION`, `…_ACCESS_KEY_ID`, `…_SECRET_ACCESS_KEY`, `…_ENDPOINT`, `…_PATH_STYLE`, `…_PREFIX` | none | The bucket for `s3`; any S3-compatible service (R2, B2, MinIO) via `_ENDPOINT` |
-| `UBYSS_WORKSPACE_STORAGE_MB` | `5120` | Each workspace's default size limit; admins change it per workspace |
+| `UBYSS_WORKSPACE_STORAGE_MB` | `200` | Each workspace's default size limit; admins change it per workspace |
 | `UBYSS_VAPID_SUBJECT` | the public URL if it is `https://` | Contact for web push (a `mailto:` or `https:` URL) |
 | `UBYSS_PUSH_HOSTS` | the Google, Mozilla, Microsoft and Apple push services | Comma-separated hosts web pushes may go to. Other hosts are refused |
 | `UBYSS_WEBAUTHN_ORIGINS` | none | Extra origins passkeys may be used from, such as a dev server at `http://localhost:5173` |

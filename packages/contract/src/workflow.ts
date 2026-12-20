@@ -53,6 +53,7 @@ export type Need = z.infer<typeof needSchema>;
  */
 export const loopSchema = z.object({
   to: stepKey,
+  delay: z.number().int().min(0).max(604800).optional(),
   /** Stop repeating once these hold. Without rules, it runs all `max` rounds. */
   until: conditionSchema.optional(),
   max: z.number().int().min(1).max(20).default(3),
@@ -164,6 +165,16 @@ export const approvalStepSchema = z.object({
 export const toolStepSchema = z.object({
   ...baseStep,
   kind: z.literal("tool"),
+  /** Typed mode of the HTTP API connection's request tool. */
+  http: z.object({
+    method: z.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]),
+    encoding: z.enum(["json", "form"]),
+    response: z.enum(["json", "text", "file"]),
+    pages: z.number().int().min(1).max(50).default(1),
+    pageKey: z.string().regex(/^[a-zA-Z][a-zA-Z0-9_-]{0,48}$/).default("page"),
+    batchSize: z.number().int().min(0).max(1000).default(0),
+    pauseMs: z.number().int().min(0).max(3600000).default(0),
+  }).optional(),
   role: z.string().min(1),
   /** Tool arguments; each value is a template like the prompt of a role step. */
   args: z.record(z.string(), z.string()).default({}),
@@ -285,6 +296,7 @@ export const workspaceStepSchema = z.object({
   /** Run the called workflow only up to this step and what it needs; that step's output is the result. */
   until: stepKey.optional(),
   repeat: repeatSchema.optional(),
+  detached: z.boolean().optional(),
   /** The whole call, including every repeat and any approvals inside it. */
   timeoutMs: z.number().int().min(60_000).max(7 * 24 * 3_600_000).default(24 * 3_600_000),
 });
@@ -496,6 +508,37 @@ export type MediaAction = z.infer<typeof mediaActionSchema>;
  * a join, images and a sound made into a video, a caption burned in, or another format. It runs as the task's
  * job, shows how far it has got, and keeps what it makes as the step's files.
  */
+const storeTable = z.string().regex(/^[a-zA-Z][a-zA-Z0-9_-]{0,47}$/);
+export const storeStepSchema = z.object({
+  ...baseStep,
+  kind: z.literal("store"),
+  table: storeTable,
+  operation: z.enum(["get", "set", "delete", "list"]),
+  record: z.string().max(500).default(""),
+  value: z.string().max(8192).default(""),
+});
+
+export const respondStepSchema = z.object({
+  ...baseStep,
+  kind: z.literal("respond"),
+  status: z.number().int().min(200).max(599).default(200),
+  headers: z.record(z.string().regex(/^(x-(?!accel|sendfile)[a-z0-9-]+|cache-control|retry-after|content-language)$/i), z.string().max(512).regex(/^[\x20-\x7e]*$/)).default({}),
+  body: z.string().max(64000).default(""),
+  file: z.boolean().default(false),
+});
+
+export const waitStepSchema = z.object({
+  ...baseStep,
+  kind: z.literal("wait"),
+  waitFor: z.discriminatedUnion("mode", [
+    z.object({ mode: z.literal("duration"), seconds: z.number().int().min(1).max(31536000) }),
+    z.object({ mode: z.literal("time"), at: z.iso.datetime({ local: true, precision: -1 }).refine(v => !v.endsWith("Z")), timeZone: z.string().min(1).max(80).refine(zone => {
+      try { new Intl.DateTimeFormat("en", { timeZone: zone }); return /^[A-Za-z_]+(?:\/[a-zA-Z0-9_+-]+)*$/.test(zone); } catch { return false; }
+    }) }),
+    z.object({ mode: z.literal("webhook") }),
+  ]),
+});
+
 export const mediaStepSchema = z.object({
   ...baseStep,
   kind: z.literal("media"),
@@ -511,6 +554,7 @@ export const mediaStepSchema = z.object({
 export const codeStepSchema = z.object({
   ...baseStep,
   kind: z.literal("code"),
+  storeTable: storeTable.optional(),
   code: z.string().min(1).max(50_000),
   /** json: the returned value as JSON (the default). text: a string as it is, anything else as JSON. */
   output: z.enum(["json", "text"]).default("json"),
@@ -543,6 +587,9 @@ export const stepSchema = z.discriminatedUnion("kind", [
   codeStepSchema,
   imageStepSchema,
   mediaStepSchema,
+  waitStepSchema,
+  respondStepSchema,
+  storeStepSchema,
   textStepSchema,
   stopStepSchema,
 ]);
@@ -733,6 +780,8 @@ export const workflowDefinitionSchema = z
       if (!e.port && ports.length && e.type !== "error") ctx.addIssue({ code: "custom", message: `Choose which output of "${e.from}" connects to "${e.to}".` });
     }
     for (const step of def.steps) {
+      if (step.kind === "workspace" && step.detached && step.repeat && step.repeat.mode !== "each")
+        ctx.addIssue({ code: "custom", message: "Background tasks run once or once per item." });
       if (step.kind === "workspace" && step.repeat?.mode === "each" && !/\{\{\s*(input|steps)\./i.test(step.repeat.items)) {
         ctx.addIssue({ code: "custom", message: `Step "${step.key}" repeats for each item of a list, but its list names no input or step.` });
       }
@@ -876,6 +925,9 @@ export function renameStep(def: WorkflowDefinition, from: string, to: string): W
           ...(base.name ? { name: text(base.name) } : {}),
           ops: base.ops.map((o) => (o.op === "overlay" ? { ...o, file: text(o.file) } : o.op === "text" ? { ...o, text: text(o.text) } : o)),
         };
+      case "store": return { ...base, record: text(base.record), value: text(base.value) };
+      case "respond": return { ...base, body: text(base.body) };
+      case "wait": return base;
       case "media":
         return {
           ...base,

@@ -1144,4 +1144,36 @@ drop trigger if exists files_tombstone on files;
 create trigger files_tombstone after delete on files for each row execute function files_tombstone();
 `,
   },
+  {
+    id: "0042_workspace_store",
+    sql: `
+create table if not exists store_records (
+  workspace_id uuid not null references workspaces(id) on delete cascade,
+  bucket text not null,
+  key text not null,
+  value jsonb not null,
+  updated_at timestamptz not null default now(),
+  primary key(workspace_id, bucket, key)
+);
+`,
+  },
+  {
+    id: "0043_connection_pacing",
+    sql: `
+alter table connections add column if not exists calls_per_minute integer check (calls_per_minute between 1 and 60000);
+alter table connections add column if not exists next_call_at timestamptz;
+`,
+  },
+  {
+    id: "0044_http_outbox",
+    sql: `
+create table http_outbox (
+  step_id uuid not null references run_steps(id) on delete cascade,
+  part integer not null,
+  state text not null check (state in ('queued','sending','sent')),
+  created_at timestamptz not null default now(),
+  primary key(step_id, part)
+);
+`,
+  },
 ];

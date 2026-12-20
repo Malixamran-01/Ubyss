@@ -414,6 +414,7 @@ export function LoopPanel({ draft, step, onChange }: { draft: Draft; step: Step;
         Stop early when rules hold for the output of {titleOf(step)}
       </label>
       {loop.until ? <ConditionEditor label="Stop repeating when" value={loop.until} onChange={(until) => set({ until })} /> : null}
+      <NumberField label="Delay between rounds (seconds)" min={0} max={604800} value={loop.delay ?? 0} onChange={delay => set({ delay })} />
       <NumberField
         label="Most rounds in all"
         value={loop.max}
