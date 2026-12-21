@@ -229,10 +229,12 @@ Built in [the NEFOL example](../plugins/ubyss/skills/ubyss/examples/nefol.json),
 5. [More channels](#more-channels): Discord, Teams, WhatsApp and others
 6. [The rest of event triggers](#the-rest-of-event-triggers)
 7. [The rest of the loop guards](#the-rest-of-the-loop-guards)
-8. [Appendix: research on agent file handling](#appendix-research-on-agent-file-handling)
+8. [Managed OAuth for Connections](#managed-oauth-for-connections)
+9. [Appendix: research on agent file handling](#appendix-research-on-agent-file-handling)
 
 ## The list
 
+- **After MVP deployment**, register Ubyss with each provider and roll out [managed OAuth for Connections](#managed-oauth-for-connections).
 - **Subscriptions and editions**: decide the platform-wide plans first, then local vs cloud, storage tiers and
   billing. See [its section](#subscriptions-and-editions).
 - Before general release: a manual WCAG 2.2 AA audit; the bridge on npm (`npx ubyss-bridge pair <server>`).
@@ -990,6 +992,28 @@ Still to do:
 8. **A save-time warning** when a workflow writes to the same app and event kind a trigger that starts it
    listens for.
 9. **Spend velocity** against the workspace's own baseline (EWMA), not only a fixed share of the budget.
+
+## Managed OAuth for Connections
+
+**Planned after MVP deployment.** Once the public HTTPS domain is live, the Ubyss owner will create
+developer accounts, register the required apps, configure callback URLs and obtain OAuth credentials.
+Track requested permissions, verification and production approval separately for each provider.
+
+1. Google — Gmail, Drive, Sheets, Calendar, Docs and YouTube.
+2. Meta — Facebook, Instagram and WhatsApp Business.
+3. Microsoft — Outlook, OneDrive, Teams and Excel.
+4. Slack, Discord, GitHub and Notion, then other catalogue providers that support OAuth.
+
+Build a shared provider registry and hosted OAuth broker for cloud, desktop and self-hosted installations.
+Keep client secrets on the server and out of source control, Electron bundles and distributed Docker images.
+Use the system browser on desktop. Bind each authorization to the initiating user and installation,
+request only the permissions needed for the selected service and encrypt tokens per connection.
+Support renewal where available, reconnect, disconnect and revocation. Keep custom OAuth and API keys
+available under advanced settings where supported.
+
+Before enabling each provider, verify that a user can choose **Connect**, grant access without entering
+developer credentials, run a workflow and revoke access. Test denied consent, expired tokens and isolation
+between users and installations.
 
 ## The Ubyss plugin once there is a cloud address
 

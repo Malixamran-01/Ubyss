@@ -21,7 +21,7 @@ import feed from "@ubyss/module-feed";
 import signedWebhook from "@ubyss/module-signed-webhook";
 import { speechModules } from "./speech";
 import email, { gmail } from "@ubyss/module-email";
-import openaiCompatible from "@ubyss/module-openai-compatible";
+import openaiCompatible, { modelStudioMedia } from "@ubyss/module-openai-compatible";
 import { remoteDock } from "@ubyss/module-remote-dock";
 import { ed25519Signer } from "@ubyss/module-sdk";
 import { sidecarDock } from "@ubyss/module-sidecar-dock";
@@ -62,7 +62,7 @@ const remoteSigner = ed25519Signer(remoteSigningKey(config.masterKey));
 const local = new LocalModels({ modelsDir: config.modelsDir, enabled: config.localModels, quotaBytes: config.modelsQuotaBytes, concurrency: config.localConcurrency });
 const ubyss = await createUbyss({
   db,
-  modules: [anthropic, openaiCompatible, chatgptPlan, ollama, localModels(local), mcp, httpApi, mockModel, cliAgent({ allowed: config.cliAgents }), a2a, n8n, notesModule({ baseDir: config.knowledgeDir }), searchEndpoint, webhookWorkflow, slack, telegram, email, gmail, ...speechModules(process.env.UBYSS_SPEECH_URL, process.env.UBYSS_SPEECH_MODEL), github, feed, signedWebhook, remoteDock({ signer: remoteSigner }), sidecarDock({ allowed: config.sidecars }), bridgeDock(bridge), ...cloudStorage],
+  modules: [anthropic, openaiCompatible, modelStudioMedia, chatgptPlan, ollama, localModels(local), mcp, httpApi, mockModel, cliAgent({ allowed: config.cliAgents }), a2a, n8n, notesModule({ baseDir: config.knowledgeDir }), searchEndpoint, webhookWorkflow, slack, telegram, email, gmail, ...speechModules(process.env.UBYSS_SPEECH_URL, process.env.UBYSS_SPEECH_MODEL), github, feed, signedWebhook, remoteDock({ signer: remoteSigner }), sidecarDock({ allowed: config.sidecars }), bridgeDock(bridge), ...cloudStorage],
   // Where file bytes live (MVP item 10): UBYSS_FILES = db (default) | disk | s3; UBYSS_WORKSPACE_STORAGE_MB caps each workspace.
   files: {
     store: serverStoreFrom(process.env, config.dataDir),

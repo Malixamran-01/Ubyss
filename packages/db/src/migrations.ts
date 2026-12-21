@@ -1176,4 +1176,22 @@ create table http_outbox (
 );
 `,
   },
+  {
+    id: "0045_integration_catalogue",
+    sql: `
+create table integration_catalogue (
+  id text primary key, source text not null, plugin jsonb not null,
+  active boolean not null default true, pending jsonb, search_text text not null, seen_at timestamptz not null default now()
+);
+create index integration_catalogue_source on integration_catalogue(source,seen_at);
+create table integration_reviews (
+  org_id uuid not null references orgs(id) on delete cascade,
+  id text not null, approved jsonb not null, primary key(org_id,id)
+);
+create table integration_sync (
+  source text primary key, due timestamptz not null, lease uuid, cursor text,
+  started timestamptz, completed timestamptz
+);
+`,
+  },
 ];

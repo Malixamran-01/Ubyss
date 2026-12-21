@@ -1,3 +1,4 @@
+import { PreviewButton } from "./FileViewer";
 import type { FileDto } from "@ubyss/contract";
 import { createContext, useContext, type ReactNode } from "react";
 import { cx } from "./index";
@@ -26,7 +27,7 @@ export function Files({ files, className, compact }: { files: FileDto[] | undefi
       {files.map((f) => (
         <li key={f.id} className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-line bg-surface">
           {f.kind === "image" ? (
-            <a href={f.url} target="_blank" rel="noreferrer" className="block bg-sunken" title="Open full size">
+            <PreviewButton file={f} className="block bg-sunken">
               <img
                 src={f.url}
                 alt={f.name}
@@ -35,7 +36,7 @@ export function Files({ files, className, compact }: { files: FileDto[] | undefi
                 // Never larger than the picture itself, so a small one stays crisp.
                 style={f.width && f.height ? { aspectRatio: `${f.width} / ${f.height}`, maxWidth: f.width } : undefined}
               />
-            </a>
+            </PreviewButton>
           ) : f.kind === "video" ? (
             <video src={f.url} controls preload="metadata" className={cx("block w-full bg-sunken", compact ? "max-h-48" : "max-h-[420px]")} />
           ) : f.kind === "audio" ? (
@@ -47,16 +48,9 @@ export function Files({ files, className, compact }: { files: FileDto[] | undefi
             </span>
             <span className="shrink-0 font-mono text-xs tabular-nums text-muted">{facts(f)}</span>
             {actions?.(f)}
-            <a
-              href={f.url}
-              target="_blank"
-              rel="noreferrer"
-              aria-label={`Open ${f.name}`}
-              title="Open"
-              className="grid size-7 shrink-0 place-items-center rounded-md text-muted transition-colors hover:bg-raised hover:text-ink"
-            >
+            <PreviewButton file={f} className="grid size-7 shrink-0 place-items-center rounded-md text-muted transition-colors hover:bg-raised hover:text-ink">
               <OpenIcon />
-            </a>
+            </PreviewButton>
             <a
               href={`${f.url}?download`}
               download={f.name}

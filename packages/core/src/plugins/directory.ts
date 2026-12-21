@@ -130,13 +130,15 @@ export function fromRegistry(server: RegistryServer): PluginDto | null {
   if (!name || !remote?.url) return null;
   let host: string;
   try {
-    host = new URL(remote.url).hostname;
+    const address = new URL(remote.url);
+    if (address.protocol !== "https:" || address.username || address.password || address.hash) return null;
+    host = address.hostname;
   } catch {
     return null;
   }
   const { publisher, domain } = publisherOf(name);
-  const base = domain?.split(".").slice(-2).join(".");
-  const verified = !!base && (host === base || host.endsWith(`.${base}`));
+  const base = domain?.toLowerCase();
+  const verified = !!base?.includes(".") && (host === base || host.endsWith(`.${base}`));
   const headers = (remote.headers ?? []).filter((h) => h.name);
   const fields: PluginFieldDto[] = [];
   const values: Record<string, string> = { url: remote.url, auth: headers.length ? "token" : "none" };
@@ -163,12 +165,13 @@ export function fromRegistry(server: RegistryServer): PluginDto | null {
     category: guessCategory(`${name} ${shown} ${description}`),
     publisher,
     source: "directory",
+    registry: "MCP",
     kind: "mcp",
     moduleId: "ubyss/mcp",
     values,
     fields,
     auth: headers.length ? "key" : "none",
-    ...(server.websiteUrl ? { website: server.websiteUrl } : {}),
+    ...(server.websiteUrl && /^https:\/\//i.test(server.websiteUrl) ? { website: server.websiteUrl } : {}),
     ...(logo ? { logo } : {}),
     verified,
   };
@@ -176,8 +179,8 @@ export function fromRegistry(server: RegistryServer): PluginDto | null {
 
 export class McpDirectory {
   private readonly cache = new Map<string, { at: number; page: PluginPageDto }>();
-  private readonly base: string | null;
-  private readonly fetchImpl: typeof fetch;
+  readonly base: string | null;
+  readonly fetchImpl: typeof fetch;
 
   /** `base` null turns the directory off, for servers that may not reach the internet. */
   constructor(base: string | null = DEFAULT_REGISTRY, fetchImpl: typeof fetch = fetch) {

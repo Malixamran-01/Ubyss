@@ -205,8 +205,17 @@ function openWindow(path = "") {
       else return;
       e.preventDefault();
     });
+    // Raw file links in older outputs must never replace the app shell.
+    const downloadFile = (url: string) => {
+      const target = new URL(url);
+      if (target.origin !== new URL(serverUrl()).origin || !/^\/v1\/files\/[\da-f-]{36}$/i.test(target.pathname)) return false;
+      target.searchParams.set("download", "");
+      contents.downloadURL(target.href);
+      return true;
+    };
     // Links to other sites open in the browser; Ubyss's own pages stay here.
     contents.setWindowOpenHandler(({ url }) => {
+      if (downloadFile(url)) return { action: "deny" };
       if (new URL(url).origin === new URL(serverUrl()).origin) {
         void contents.loadURL(url);
         return { action: "deny" };
@@ -215,6 +224,7 @@ function openWindow(path = "") {
       return { action: "deny" };
     });
     contents.on("will-navigate", (e, url) => {
+      if (downloadFile(url)) return e.preventDefault();
       if (new URL(url).origin !== new URL(serverUrl()).origin) {
         e.preventDefault();
         if (/^https?:/.test(url)) void shell.openExternal(url);

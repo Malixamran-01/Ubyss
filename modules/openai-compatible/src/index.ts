@@ -1,5 +1,6 @@
 import { NodeCallError, type CallContext, type GenerateRequest, type GenerateResult, type ModelInfo } from "@ubyss/contract";
 import { defineModule, httpError, requireString, statusForError, type ModuleContext } from "@ubyss/module-sdk";
+export { modelStudioMedia } from "./model-studio";
 import { describeModel, generateMedia } from "./media";
 
 /**
@@ -40,6 +41,13 @@ export default defineModule({
       },
       async health(signal) {
         try {
+          // A pinned model skips discovery, so validate the personal key separately.
+          if (client.base === "https://openrouter.ai/api/v1" && ctx.config.models === "openrouter/free") {
+            const response = await client.send(client.base + "/key", {
+              method: "GET", headers: client.authHeaders(false), ...(signal ? { signal } : {}),
+            });
+            await response.body?.cancel();
+          }
           const models = await client.listModels(signal);
           return { status: "working", detail: `${models.length} model(s) available.` };
         } catch (err) {

@@ -1,394 +1,86 @@
 # Ubyss
 
-Open-source control plane where AI models, outside agents, workflow engines and knowledge work together as one team, on your own keys. "Ubyss" is a placeholder name. The full specification is the [Ubyss SRS](https://claude.ai/artifact/WtojbG2iDasDGjkjVk6BKh).
+Ubyss is a self-hosted application for building and running AI workflows. Combine models, tools and human review in a single workflow, then follow each task from the initial request to the finished files.
 
-This repository has **Phase 1 (Foundation)**: accounts and access, the module system's contract and SDK, the built-in durable engine, budgets, approvals, the inbox, live events, the API, the web app, and Model and Tool ports with MCP and OpenAI-compatible protocol docks. The Research Brief template runs end to end.
+[Quick start](#quick-start) · [Workflow editor](#workflow-editor) · [Connections](#connections) · [Setup and administration](docs/setup.md)
 
-It also has the first slice of **Phase 2**:
-- Agent and Workflow ports;
-- the Ubyss Module Protocol;
-- the remote, sidecar and Local Bridge docks;
-- a webhook protocol dock for outside workflow engines.
+![Ubyss home showing tasks waiting for review, active workspaces and monthly spending](docs/screenshots/home.png)
 
-The design is in [docs/agent-workflow-ports.md](docs/agent-workflow-ports.md).
+## Quick start
 
-And the pieces that make it one coordinated, governable environment rather than a set of integrations:
-- **One trace per task.** A task, its sub-tasks in other workspaces and every outside system they reach share one trace, on one timeline.
-- **Insights.** Spend, reliability and the audit trail across every workspace.
-- **Modules without touching Ubyss.** Drop a module into a folder and it is a node in existing workflows.
-- **A2A and n8n.** Any Agent2Agent agent is an Agent-port node; your n8n's published workflows are Workflow-port nodes.
-- **Rules that follow the work.** Each connection and tool is allowed, needs a person first, or is never used. A sub-task keeps the limits of every workspace above it.
-- **Loop guards.** A node asked the same thing over and over, and workspaces handing the same brief back and forth, are stopped.
+From a checkout of this repository, run Docker Compose with the default PostgreSQL configuration.
 
-The design is in [docs/observability-and-extensibility.md](docs/observability-and-extensibility.md).
-
-## Run it
-
-### With Docker (Lite profile: Ubyss + Postgres with pgvector)
-
-```bash
-docker compose up -d
-```
-
-Open http://localhost:8787. Because the container listens beyond localhost, first-run setup asks for a setup code, printed in the log:
-
-```bash
+```sh
+docker compose up -d --build --wait
 docker compose logs ubyss
 ```
 
-### On a server, for a team (HTTPS)
+Open [localhost:8787](http://localhost:8787) and use the setup code from the logs to create the owner account.
 
-For testers and teams: one small Linux server (2 vCPU and 4 GB is enough for about 20 people) with Docker, a domain
-name, and ports 80 and 443 open. [Caddy](https://caddyserver.com) in front gets and renews the HTTPS certificate,
-which passkeys, browser notifications and secure cookies need.
+For a first run without a provider account, add **Mock model** in Connections and create a workspace from the **Research Brief** template. Submit a topic, then open **Waiting on you** to review the draft. The mock model returns sample text and uses no API credits.
 
-1. Point the domain's DNS A record (and AAAA, if the server has IPv6) at the server.
-2. Copy `.env.example` to `.env` and fill in `UBYSS_DOMAIN`, a long `POSTGRES_PASSWORD` and, for email, `UBYSS_SMTP_URL`
-   and `UBYSS_MAIL_FROM` (any SMTP service: Postmark, Resend, Amazon SES, Mailgun). Without email, owners hand out
-   invite and password reset links themselves.
-3. Start it with the hosted overlay, which adds Caddy and keeps Ubyss reachable only through it:
+For a local installation without Docker, see [Node.js setup](docs/setup.md#with-node-only-pglite-no-postgres-server). The [desktop app](docs/setup.md#the-desktop-app-tray) can connect to an existing server or start one locally.
 
-```bash
-docker compose -f compose.yaml -f compose.hosted.yaml up -d
-```
+<details>
+<summary>Explore workspace templates</summary>
 
-4. Open `https://<your domain>`, enter the setup code from `docker compose logs ubyss`, and invite people from
-   **Settings → Members**.
+Research Brief, Support Triage, Field Research and Content Desk come with predefined roles and steps. Choose a template to preview its workflow and set a monthly budget, or start with a blank workspace.
 
-To update, pull the new code and run the same `up -d --build`. Open apps notice the new version: the desktop app
-reloads by itself when nothing is being typed, and a browser tab offers **Reload**.
+![Workspace templates with roles, monthly budget and a preview of the Research Brief workflow](docs/screenshots/templates.png)
 
-**People who forget their password** use **Forgot your password?** on the sign-in page (emailed link, single use,
-30 minutes). Without email, an owner creates a link from **Settings → Members → ⋯ → Create a password reset link**
-(single use, a day). Either way every session of that person is signed out.
+</details>
 
-**Feedback and errors.** Everyone has **Send feedback** in the account menu, the ☰ menu of the desktop app and the
-command palette. Owners read it in **Settings → Feedback**, with the errors the app and the server caught (repeats of
-one error count on one entry), and get an email for each piece of feedback when email is set up.
+## Workflow editor
 
-### Backups
+A workflow defines what happens each time a task runs. In the Research Brief example, a search step gathers material, a researcher prepares notes, an editor writes the draft and a person reviews it. Select any step to change its instructions, inputs or assigned role.
 
-The `backup` service dumps the database once a day (03:15 UTC by default) into `./backups`, keeps 14 days, and copies
-the master key beside the dumps; without that key the saved connection secrets in a dump cannot be read. A backup on
-the same disk does not survive the disk, so copy `./backups` somewhere else too (for example with `rclone sync` from
-cron, or your provider's volume snapshots). Take one now with:
+![Research Brief on the workflow canvas with the Draft step and its instructions selected](docs/screenshots/workflow.png)
 
-```bash
-docker compose exec backup sh /backup.sh now
-```
+- Start tasks from a form, a schedule, a webhook or a supported GitHub event.
+- Run independent steps in parallel, choose a branch based on a result or repeat steps in a loop.
+- Hand work to another workspace, an external agent or an existing automation.
+- Generate text, images or video with compatible connections. Preview images, PDFs and other files without leaving the task.
 
-Restore one (it asks before replacing the database):
+## Approvals and changes
 
-```bash
-sh deploy/restore.sh backups/ubyss-20261218-031500.dump
-```
+A task can pause for a decision. Review the output, request changes or approve the next step. **Waiting on you** collects pending decisions and questions across workspaces. With Gmail configured, reviewers can also respond by email.
 
-### With Node only (PGlite, no Postgres server)
+![A research task paused for review with the draft, approval button and change request field](docs/screenshots/task.png)
 
-Needs Node 22 or newer. PGlite (Postgres compiled to WebAssembly) keeps the data in `./data`.
+## Connections
 
-```bash
-npm install
-```
+Use local models through Ollama, connect a hosted model provider or add a tool through a REST API or Model Context Protocol (MCP) server. The catalogue shows how each service connects and which credentials it requires.
 
-```bash
-npm run build:web
-```
+![The Connections catalogue filtered to Google services, including Gemini, Docs, Sheets, Forms and Gmail](docs/screenshots/connections.png)
 
-```bash
-npm start
-```
+The **Free** category distinguishes free plans from limited trials. Groq and OpenRouter Free provide chat options. Wan 2.1 Turbo and Z-Image Turbo use eligible Alibaba Cloud trial credits for video and images. Each user supplies their own key. Provider limits and billing rules apply.
 
-Open http://127.0.0.1:8787 and create the owner account. Then add a connection (the **Mock model** needs no key and costs nothing), create a workspace from **Research Brief**, and run a task. Invite your team from **Settings → Members**.
+The **Local Bridge** lets workflows use tools on a paired computer, including command-line agents. For voice input, install the local dictation model or select a speech provider in Connections.
 
-### The desktop app (tray)
+## Cost and activity
 
-```bash
-npm run desktop
-```
+The workspace map shows which models and agents each workspace calls. The table below it lists calls, failures and spending for the selected period.
 
-Opens Ubyss in its own window and puts it in the system tray, like a chat app. Closing the window keeps it running
-there; **Quit Ubyss** in the tray's menu stops it. On first run it adds itself to the programs that start when you
-sign in (hidden, straight to the tray); untick **Start Ubyss when I sign in** in the tray's menu to stop that.
+![Activity map connecting two workspaces to a model and an agent, with usage totals below](docs/screenshots/map.png)
 
-- **Which Ubyss:** one already answering on this computer (Docker, or `npm start`) is used as it is. Otherwise the
-  app starts the server from this copy of the project, with the same `./data` folder, and stops it on quit.
-  **Choose a server…** points it at a Ubyss elsewhere (https).
-- **The Local Bridge runs inside it**, so no terminal has to stay open. The tray shows whether it is connected.
-  **Pair this computer…** opens Settings → Devices with the code filled in; press Pair there, then Allow in the
-  dialog. Targets are still added with `npm run bridge -- target add` or `plan add` and apply at once.
-- Settings and the window's sign-in live in `%APPDATA%\Ubyss` (`~/Library/Application Support/Ubyss` on a Mac);
-  the server's log when the app starts it is `server.log` there.
+The optional **Cost-aware planner** (beta) compares estimated costs before a task starts. It can use past results and reviewer feedback to guide model selection. Enable it per workspace under **Settings**.
 
-### Planning a task budget (Beta)
+<details>
+<summary>Inspect a single task</summary>
 
-In **Workspace Settings → Cost-aware planner**, enable the beta for the workspace. It is off by default. Estimates, suggested models and quality scores are experimental. Disabling it hides the controls, blocks new plans and stops future automatic reviews. Existing tasks keep their selected models and budget limits. Standard spending limits always apply.
+The task timeline separates execution time from time spent waiting for review. It also shows which systems ran, what they cost and where a step failed.
 
-Choose **Budget** under a new task to compare effort levels or set a dollar limit. Review the connection and model for each step before starting. A cheaper model can send the step's inputs to a different provider. Select **Keep default** to preserve the original model and effort for that step. **Remove plan** restores the normal workflow and workspace budget.
+![Task timeline showing the search, research, drafting and review steps](docs/screenshots/trace.png)
 
-Estimates use the median token counts from up to 20 successful executions per step in the latest 200 runs, falling back to the prompt and output target. With a dollar limit, the planner compares combinations of models and effort across steps. It estimates reliability per step, connection and model as (successful attempts + 4) / (attempts + 5). Failures and directly requested revisions count against reliability. A model switch costs 0.04 score points and each effort reduction costs 0.01. A higher-priced alternative needs at least three recorded attempts. The search keeps up to 64 cost/reliability tradeoffs per step and 256 across steps, so large searches are approximate. Without a dollar limit, the selected models stay in place. It cannot guarantee quality or the final provider bill. Unpriced steps are excluded from totals. A word target guides the model and tightens its token allowance, so exact word counts can vary.
+</details>
 
-### Reviewing output quality
+## Documentation
 
-In a text or JSON step choose **Quality review → Auto** (workflow field `qualityJudge: "auto"`). Reviews are off by default. Existing pinned reviewer IDs remain supported. Auto compares the full estimated input and output price of independent text models on the execution connection and selects the least expensive eligible one. Models with no price, insufficient capacity or explicit lack of JSON support are excluded. The reviewer receives the full rendered task, role instructions and response. Include trusted source material in the prompt for factual checks.
+- [Deployment, backups, configuration and tests](docs/setup.md)
+- [Integration catalogue and provider requirements](docs/integration-catalogue.md)
+- [Local models](docs/local-models.md)
+- [Workflow branches and loops](docs/workflow-logic.md)
+- [External agents and workflows](docs/agent-workflow-ports.md)
+- [Roadmap](docs/after-mvp.md)
 
-The reviewer scores requirement compliance, source grounding and creativity out of 100. Creativity applies to creative tasks. Grounding requires matching quotes from the prompt and answer. This checks consistency with supplied sources. It does not independently verify the sources or establish real-world truth. Treat scores as fallible model judgments.
-
-Each eligible answer gets at most one extra call with a 200-token output limit and a 12-second timeout. The planner includes a review allowance of up to 5% of estimated generation cost, capped at $0.001. Execution checks that limit against actual generation cost and skips expensive, unpriced or oversized reviews. Actual usage is billed even for malformed review responses. Review failures leave the original result intact. Task details show scores or the reason a review was skipped.
-
-Open a completed step and choose **Rate this output** to score requirements from 0 to 100. Grounding and creativity are optional. Anyone allowed to run tasks can rate an answer, even if reviews were off or skipped. Editing replaces your previous rating. Each output contributes once, using the average of its human ratings for each dimension.
-
-Within the latest 200 runs, the planner compares paired human and machine scores for each workflow step, connection, reviewer and dimension. It adds the sum of human minus machine scores divided by the number of pairs plus five to other machine scores, capped at ±20 points. Direct ratings take precedence on the rated output. This adjustment runs locally without another inference call.
-
-For the same step, model and connection, the optimizer adjusts reliability by the average score difference from 75, divided by 100. Weights are 50% requirements, 35% grounding and 15% creativity. Missing scores have zero effect. Three neutral prior reviews reduce the influence of small samples.
-
-The server refreshes public LiteLLM and OpenRouter prices daily. Set `UBYSS_MODEL_CATALOG=off` to disable external refreshes.
-
-For development with hot reload, run the API and the Vite dev server in two terminals, then open http://localhost:5173:
-
-```bash
-npm run dev:server
-```
-
-```bash
-npm run dev:web
-```
-
-### Settings
-
-| Variable | Default | Meaning |
-| --- | --- | --- |
-| `UBYSS_DATABASE_URL` | `pglite:./data/pglite` | `pglite:<dir>`, `pglite:memory` or `postgres://…` |
-| `UBYSS_DATA_DIR` | `./data` | Where PGlite and the master key live |
-| `UBYSS_MASTER_KEY` | generated into `data/master.key` | 32 bytes, base64. Back it up: without it, saved secrets cannot be read |
-| `UBYSS_PUBLIC_URL` | `http://localhost:<PORT>` | The address people use; invite links and sign-in callbacks are built from it. `https://` turns on Secure cookies |
-| `UBYSS_SETUP_CODE` | random when listening beyond localhost | Code needed to create the owner account on a reachable server |
-| `UBYSS_GOOGLE_CLIENT_ID`, `…_SECRET` | none | Sign in with Google (OIDC) |
-| `UBYSS_GITHUB_CLIENT_ID`, `…_SECRET` | none | Sign in with GitHub |
-| `UBYSS_OIDC_ISSUER`, `…_CLIENT_ID`, `…_CLIENT_SECRET`, `…_NAME` | none | Any other OpenID Connect provider (Keycloak, Okta, Authentik, Microsoft…) |
-| `UBYSS_SAML_METADATA` | none | Turns on SAML sign-in. The identity provider's metadata: an `https://` URL (read at start), a file path, or the XML itself |
-| `UBYSS_SAML_NAME` | `single sign-on` | The button says "Continue with …" |
-| `UBYSS_SAML_SSO_URL`, `UBYSS_SAML_IDP_CERT`, `UBYSS_SAML_IDP_ENTITY_ID` | from the metadata | Set these instead of metadata, or to override it. The certificate is a PEM or a file path |
-| `UBYSS_SAML_SP_KEY`, `UBYSS_SAML_SP_CERT` | none | Optional: sign sign-in requests and accept encrypted assertions |
-| `UBYSS_SAML_ENTITY_ID` | `<public URL>/v1/auth/saml/metadata` | This instance's entity ID |
-| `UBYSS_SAML_IDP_INITIATED` | `false` | `true` also accepts sign-ins started from the identity provider's dashboard |
-| `UBYSS_SAML_TRUST_EMAIL` | `true` | `false` stops linking to existing accounts by the email the provider sends |
-| `UBYSS_SAML_EMAIL_ATTRIBUTE` | common names | The attribute that holds the email, if the provider uses an unusual one |
-| `UBYSS_SIGNUP_DOMAINS` | none | Comma-separated email domains whose verified users may join as viewers without an invite |
-| `UBYSS_SMTP_URL` | none | `smtp://user:pass@host:587` or `smtps://…`. Turns on email digests |
-| `UBYSS_MAIL_FROM` | `Ubyss <ubyss@localhost>` | Sender of digest emails |
-| `UBYSS_FILES` | `db` | Where file bytes live: `db` (Postgres), `disk` or `s3`. Workspaces can also use a storage connection |
-| `UBYSS_FILES_DIR` | `<data dir>/files` | The folder for `disk` |
-| `UBYSS_S3_BUCKET`, `…_REGION`, `…_ACCESS_KEY_ID`, `…_SECRET_ACCESS_KEY`, `…_ENDPOINT`, `…_PATH_STYLE`, `…_PREFIX` | none | The bucket for `s3`; any S3-compatible service (R2, B2, MinIO) via `_ENDPOINT` |
-| `UBYSS_WORKSPACE_STORAGE_MB` | `200` | Each workspace's default size limit; admins change it per workspace |
-| `UBYSS_VAPID_SUBJECT` | the public URL if it is `https://` | Contact for web push (a `mailto:` or `https:` URL) |
-| `UBYSS_PUSH_HOSTS` | the Google, Mozilla, Microsoft and Apple push services | Comma-separated hosts web pushes may go to. Other hosts are refused |
-| `UBYSS_WEBAUTHN_ORIGINS` | none | Extra origins passkeys may be used from, such as a dev server at `http://localhost:5173` |
-| `UBYSS_MODULES_DIR` | `<data dir>/modules` | Folder of modules installed at start: each `.js`, `.mjs` or `.ts` file, and each sub-folder with a `package.json` or an `index` file. They run inside the server, so this is the server admin's call |
-| `UBYSS_CLI_AGENTS` | none | Command-line agents this server may run, comma-separated: `claude-code`, `codex`, or `*` (which also allows any command). On a server they need an API key on the connection; a subscription sign-in is never used |
-| `UBYSS_KNOWLEDGE_DIR` | `<data dir>/knowledge` | The one folder Notes folder connections may read. Put or mount notes here, such as an Obsidian vault or a docs folder; a connection names a sub-folder of it |
-| `UBYSS_MODULE_UPLOADS` | off | `on` lets owners install a module from a file in the app (Connections, "Your own modules"). Each one runs as its own process, not inside the server. Off by default, because it runs their code on this server |
-| `UBYSS_MODULES` | none | More modules to install: package names or paths, separated by commas |
-| `UBYSS_OTLP_ENDPOINT` | none (off) | Send each finished task's trace to an OpenTelemetry collector, as OTLP/HTTP JSON to `<endpoint>/v1/traces` |
-| `UBYSS_OTLP_HEADERS` | none | Headers for the collector, as `name=value,name=value` |
-| `UBYSS_SIDECARS` | none (sidecars off) | Commands sidecar connections may start, exactly as typed, separated by `;`, or `*` for any. Starting processes on the server is the server admin's call |
-| `HOST`, `PORT` | `127.0.0.1`, `8787` | Listen address |
-
-Sign-in callbacks for providers are `<UBYSS_PUBLIC_URL>/v1/auth/oidc/<google|github|oidc>/callback`.
-
-For SAML, give the identity provider `<UBYSS_PUBLIC_URL>/v1/auth/saml/metadata`; Settings → Single sign-on shows each value to copy, and warns when the provider's certificate is close to expiring. Replies must have a signed assertion, answer a sign-in this instance started (within 10 minutes, each once), and name this instance as the audience. People new to the instance still need an invite or an allowed email domain.
-
-Passkeys are tied to the host name in `UBYSS_PUBLIC_URL`. If you change it, people need to add their passkeys again. Browsers allow passkeys and web push only over `https://`, or on `localhost`.
-
-### Scripts and agents
-
-Create an access token in **Settings → Access tokens**, pick its scopes, and send it as `Authorization: Bearer cnc_…`. A token can never do more than the role of the person who made it.
-
-## Check it
-
-```bash
-npm test
-```
-
-```bash
-npm run typecheck
-```
-
-```bash
-npm run lint:core-names
-```
-
-The same tests on a real Postgres. This uses the throwaway database from `compose.test.yaml`, with one schema per test:
-
-```bash
-docker compose -f compose.test.yaml up -d
-```
-
-```bash
-npm run test:pg
-```
-
-Accessibility (UX-001). Opens every screen in a browser and checks it with axe at WCAG 2.2 AA, in light and dark themes and at phone width. It also checks that no page scrolls sideways. Run `npm run build:web` first. Locally it uses Microsoft Edge; set `PW_CHANNEL=chrome` to use Chrome, or run `npx playwright install chromium` and set `PW_CHANNEL=` to use Chromium:
-
-```bash
-npm run test:a11y
-```
-
-End-to-end check against any running instance (sets up an owner if needed, runs a mock Research Brief, approves it):
-
-```bash
-node scripts/smoke.mjs http://127.0.0.1:8787
-```
-
-CI (`.github/workflows/ci.yml`) runs all of these, runs the tests on Postgres, boots the server against it, and audits dependencies.
-
-## Layout
-
-| Path | What it is | SRS |
-| --- | --- | --- |
-| `packages/contract` | Node call contract, the 12 ports, workflow schema, events, API types | 8.3, 4.11 |
-| `packages/module-sdk` | `defineModule`, manifest schema, the Ubyss Module Protocol (`serveHttp`, `serveStdio` and clients), the Local Bridge wire protocol, conformance kit for the Model, Tool, Agent and Workflow ports | MOD-002, MOD-003, MOD-005, MOD-006 |
-| `packages/db` | One query interface over node-postgres and PGlite, migrations | 9 |
-| `packages/engine` | `ExecutionEngine` and the built-in Postgres durable engine | 8.2, PROF-001 |
-| `packages/core` | Accounts and access, connections, secrets, workspaces, orchestrator, budgets, inbox, outbox. Knows ports, never products | 4, 5.3, 4.12 |
-| `modules/anthropic` | Claude through the official SDK: streaming, effort, server-side refusal fallback | 5.1 |
-| `modules/openai-compatible` | Protocol dock for any OpenAI-compatible endpoint (OpenAI, Ollama, vLLM…) | MOD-004 |
-| `modules/mcp` | Protocol dock for any MCP server over Streamable HTTP or SSE, through the official MCP SDK | MOD-004 |
-| `modules/mock-model` | Deterministic free model for tests and demos | |
-| `modules/a2a` | Protocol dock for any Agent2Agent (A2A) agent over JSON-RPC, protocol 1.0 and 0.3 | MOD-004 |
-| `modules/n8n` | n8n: lists published workflows over its API, starts them through their Webhook node, follows and stops the execution | MOD-004 |
-| `modules/cli-agent` | A command-line coding agent (Claude Code, the Codex CLI or another) as an Agent-port node, one process per task, the task on standard input | MOD-004 |
-| `modules/ollama` | Local models through Ollama: the OpenAI-compatible dock with the address filled in, no key and no cost | MOD-004 |
-| `modules/notes` | A folder of Markdown and text notes on the server as a knowledge source, searched in place by shared words (BM25); no model, no key | MOD-004 |
-| `modules/search-endpoint` | Protocol dock for knowledge that lives elsewhere: any search or retrieval endpoint that answers a query with matching text | MOD-004 |
-| `modules/webhook-workflow` | Protocol dock for any workflow started by a webhook, answering at once or by callback | MOD-004 |
-| `modules/remote-dock` | Remote dock: a module on its own server, CMP over HTTPS with signed requests | MOD-003 |
-| `modules/sidecar-dock` | Sidecar dock: a module process the server starts, CMP over stdio, egress through the server | MOD-003, MOD-010 |
-| `modules/sample-agent` | A sample agent and workflow engine built only with the public SDK, servable over HTTP or stdio | MOD-014 |
-| `apps/bridge` | The Local Bridge CLI: pairing, local targets (default deny), signed calls over one outbound socket | 8.8 |
-| `apps/desktop` | The desktop app (Electron): tray, start at sign-in, Ubyss in its own window, the Local Bridge in-process | |
-| `apps/server` | Fastify API split by feature (`routes/`), access guard and sign-in providers (`auth/`), realtime hub | 8.1, 8.5, 7.3 |
-| `apps/web` | React 19 + Vite + TanStack Query/Router + Tailwind, in feature folders, styled from the v2 mockups | 7 |
-
-Every outside system is a module. To add one, write a `defineModule({ manifest, create })` that implements a port and run `runConformance` on it. Then install it without changing Ubyss: put the file or folder in `<data dir>/modules` (or name it in `UBYSS_MODULES`) and restart. It shows up under Connections, marked as added by your admin, with what it may reach, and its nodes work in existing workflows with budgets, traces and the audit trail. A module that should not run inside the server goes in the remote, sidecar or Local Bridge dock instead. The modules that ship with Ubyss are listed in `apps/server/src/main.ts`.
-
-## What is in and what is next
-
-**Built and tested:**
-- **Accounts:** owner setup, email and password, Google, GitHub, any OIDC provider and SAML (Okta, Entra ID, Google Workspace…); passkeys for sign-in without a password, and TOTP two-factor with single-use recovery codes. A passkey also works as the second step after a password; organisations, Owner, Editor, Runner and Viewer roles, per-workspace overrides and private workspaces; invite links; scoped access tokens. Every API route declares its access rule, and a test fails if one does not.
-- **Connections:** envelope-encrypted secrets, test and kill switch; egress limited to the manifest's hosts.
-- **Workspaces:** created by answering a few questions, from a template, blank, or by importing a package. Includes versioning and export. Roles are filled by any Model-port or Tool-port node.
-- **Node editor:** build a workflow on a canvas. Add model, tool, approval and workspace steps, and drag from one step's dot to another to say what runs after what. Each step is edited in a side panel: its role and node, prompt, brief fields and result. The panel's "Runs after" list does the same as dragging, and arrow keys move nodes. Undo and redo are included. A blank workspace opens straight in the editor. Saving checks every reference and gives the workspace a new version; running tasks keep the workflow they started with.
-- **Branching and connectors:** If / Switch nodes (first match or every match, plus Else), an AI router that picks a category with a model, Merge, Text (no model) and Stop (end as done or failed). Connectors are Always, Only if (rules on the output or a JSON field), Otherwise, or On failure, and can carry an instruction for the next step. Steps where branches meet can wait for all, any, or the first. Steps can be turned off, and the canvas takes sticky notes. Loops send work back to an earlier step until rules hold for the output, up to a round limit, and each round can see the last one. Design and research: [docs/workflow-logic.md](docs/workflow-logic.md).
-- **Workspace steps (sub-tasks):** a step can run a task type of another workspace, or of this one, and carry on with its output. It can stop the sub-task after a chosen step ("run up to"), and repeat it a fixed number of times, once for each item of a list, or until an output contains some text. A workflow can call itself, as long as the inner run stops before reaching that call again; the editor refuses one that never would. Guards: sub-tasks nest at most 5 deep and a task starts at most 100 of them. Each sub-task gets a share of what is left of the parent's budget. Cancelling a task cancels everything under it. A sub-task's approvals reach the inbox with the full path, and the parent reports once, at the end.
-- **Agents and outside workflows:** Agent and Automation steps hand work to an outside agent or workflow engine and wait for it.
-  - The wait survives restarts. Progress shows live, and an agent's questions come to the inbox, where the answer goes back to it.
-  - Money is held before the step starts and charged from reported cost or the connection's prices.
-  - Steps time out, are cancelled with the task, and can be caught by On failure.
-  - Modules run in the remote, sidecar or Local Bridge dock through the Ubyss Module Protocol. Any engine with a webhook works through the webhook dock.
-  - Pair computers in **Settings → Devices**.
-- **A2A agents:** any agent that publishes an Agent Card and answers JSON-RPC, in protocol 1.0 or 0.3. Its skills come from the card, its questions come to the inbox, progress arrives live when the agent streams, and a run survives a restart of either side. `demo/a2a-agent` is a real agent on the official SDKs, one port per version, to try it with (`npm install --workspaces=false && npm start` in that folder).
-- **Command-line agents:** Claude Code, the Codex CLI or another tool as an agent node. Each task starts the tool once, with the task on standard input; its progress, answer and reported usage come back. What Claude Code may use without asking (search the web, read web pages, change or create files, run commands) is ticked under **Tool permissions** in the connection's menu; anything not ticked is refused. Reading files in its folder is always allowed.
-  - **On a server** it needs an API key, kept as the connection's secret and given only to that process, and the admin must allow the tool with `UBYSS_CLI_AGENTS`. It never signs in for anyone and never uses a saved subscription sign-in: Anthropic's terms do not allow a product to route requests through its users' plan credentials, and OpenAI recommends API keys for automation.
-  - **On a person's own computer**, through the Local Bridge (`ubyss-bridge target add claude --stdio "npx tsx modules/cli-agent/src/serve.ts"`), it runs the tool as that person installed and signed in to it. Ubyss never sees the sign-in. Whether a plan allows a given use is between the person and the vendor.
-  - These are agents that plan and use their own tools, not model endpoints; use them in Agent steps.
-- **Your own plan, no API key:** each person can use their own subscription for the tasks they start. These connections belong to one person: tasks anyone else starts are refused on them, and only that person can sign them in, so one plan is never shared across a team.
-  - **ChatGPT (your plan):** OpenAI's Sign in with ChatGPT for open-source, locally hosted apps. You sign in in a browser window; OpenAI issues this instance its own client and tokens (kept encrypted, renewed before they run out), and requests go to the Responses API on your plan's own limits. OpenAI sends the sign-in back to `http://127.0.0.1:<port>`, so it works only when Ubyss runs on your own computer; on a shared server, use an API key.
-  - **Claude Code, Codex and GitHub Copilot (your plan):** the official tool on your own computer, signed in by you, reached through the Local Bridge. Run `ubyss-bridge plan add claude` (or `codex`, `copilot`): it checks the tool is installed and, where the tool can say, signed in, then adds it as a target. The sign-in never leaves your computer.
-  - **When Ubyss is hosted** (in your cloud, not on the person's computer) this works the same way: the bridge connects out from their computer, so nothing there needs to be reachable. Each server offers the bridge as one package at `/v1/bridge/ubyss-bridge.tgz` (built into the Docker image; `npm run build:bridge` otherwise), and the connect window shows the commands with the server's address filled in:
-    ```bash
-    npm install -g https://ubyss.example.com/v1/bridge/ubyss-bridge.tgz
-    ubyss-bridge pair https://ubyss.example.com
-    ubyss-bridge plan add claude
-    ubyss-bridge run
-    ```
-    The computer must be on with the bridge running while a task uses the plan; for work that runs unattended, use an API-key connection.
-  - **Not offered:** using a subscription sign-in on a server, or reading another app's saved sign-in. Anthropic does not allow products to offer Claude.ai sign-in or route requests through users' plan credentials; Google does not allow other software to use Gemini CLI's sign-in; Cursor's command-line agent needs an API key for headless use.
-- **Ollama:** local models with one field (the address). No key, no cost per call: a good fit for routing, sorting and first drafts, with a paid model only where it matters.
-- **Triggers:** in a workspace's Settings, a task can start on a schedule (every so often, or at a time of day on chosen weekdays, in a time zone), when another system calls the trigger's own address, or when something happens in a connected app.
-- **Event triggers:** GitHub (issues, comments, pull requests, reviews, pushes, releases, workflow runs), RSS, Atom and JSON feeds, and any service that signs webhooks the Standard Webhooks way (OpenAI, Anthropic, Supabase, Resend, Clerk, Svix) start tasks through the trigger port. Every event is kept before anything is decided, keyed on the sender's own id, so a retry never starts a second task and the sender never waits on a workflow. A trigger listens for kinds of event (`issues.*` works), passes only events whose fields meet its conditions, and fills the brief from `{{event.data.field}}`. Ubyss's own actions never start tasks, bots only when allowed, and "one task at a time for each thing" stops a second task for the same issue. Past the hourly limit, events are held, not lost. Each trigger has a log of what every event did, a dry run on the latest event or a sample, and a button to start a task from any kept event. Webhook triggers work the same way: a `webhook-id` or `Idempotency-Key` header makes retries harmless.
-- **Loop guards:** inside a task, sub-tasks nest at most 5 deep and 100 in all, a task makes at most 200 calls (10 per node), a node asked the same thing 3 times is stopped, and a loop whose round ends exactly where the last one did stops early. Between tasks, a request a task sends to Ubyss's own address carries a signed header naming the task, so a trigger it reaches never restarts the task that called it and a chain of triggers stops at 3. Events almost the same as two that started tasks in the last hour are held (ids, times and numbers aside, plus a SimHash for text that changed by a word or two). A workspace holds new automatic starts after 30 in 10 minutes, or once an hour's spend passes a quarter of its monthly budget. Schedules skip a slot while their last task is still at work. Since most apps drop that header, Ubyss also keeps a day's journal of the text tasks write outside (write tools, outside workflows, chat messages), and an event that repeats a task's own words within the hour counts as that task's echo. Chats start at most 30 tasks an hour and ignore the same request again within 10 minutes; bots never start work, and email ignores auto-replies, bounces and lists and marks its own mail `Auto-Submitted`. Claude Code agents stop at 30 turns unless the connection says otherwise. The editor warns when workflows call each other or repeats could pass the sub-task cap. Held events wait in the trigger's log, and the trigger shows why in amber.
-- **Channels:** a Slack channel, a Telegram chat or an email list linked to a workspace in its Settings. Results, approvals (with Approve and Reject buttons) and problems go out to it; a message there starts the channel's workflow and the answer comes back in the same thread; a reply to an approval asks for changes. People link their chat account with a one-time code (`link 123456`), so what they do there counts as them, with their permissions; email senders are matched to members by address, and replies carry an unguessable key. Telegram can poll, so it works without a public address; Slack and inbound email need `UBYSS_PUBLIC_URL` to be reachable from the internet.
-  - The brief is filled from templates: `{{payload.field}}` from the webhook's JSON, `{{date}}` and `{{time}}` from when it fired.
-  - A trigger's task runs as the person who made it, with their permissions, budgets and rules, and shows where it came from. If that person can no longer run tasks there, it starts nothing and says why.
-  - A webhook's address is shown once and kept as a hash. One that starts 60 tasks in an hour is stopped, in case something calls it in a loop.
-- **Ubyss for your agents:** `plugins/ubyss` lets Claude Code, Codex or any MCP client operate Ubyss for a person: a skill with the concepts, the workflow format, recipes and every API route (generated from the code, and a test fails when it falls behind), and an MCP server with no dependencies. In Claude Code, `/plugin marketplace add` this repository, then `/plugin install ubyss@ubyss`. The agent uses an access token, so it can do only what the token's scopes allow; approving tasks is a scope of its own, off unless the person ticks it, and the history names the token on every decision. Setup for each client: [plugins/ubyss/README.md](plugins/ubyss/README.md).
-- **Gateway for outside agents:** an agent step gets a key to its own task, good only while the step runs (`call.gateway`; `UBYSS_GATEWAY_URL` and `UBYSS_GATEWAY_TOKEN` for command-line agents; `ubyssGateway` in A2A message metadata).
-  - `GET /v1/gateway/context` gives the brief, finished outputs, the money left and the tool and knowledge roles it may call. `POST /v1/gateway/call` calls one.
-  - Every call is checked against the same rules (including limits handed down from workspaces above), charged to the same task, held to the loop guards, and shown under the agent's step in the trace.
-- **Map:** Insights has a Map of what really ran: which workspaces called which connections, how often and at what cost, and which handed work to which. Built from the steps that ran, with the same numbers as a table. Click a line (or its row's Tasks button) to see the tasks behind it, each opening its trace.
-- **Rules at task start:** a task whose workflow uses a connection the workspace or organisation never allows is refused before it starts, with the reason.
-- **Knowledge:** a Knowledge port, and a **Look up** step that finds the passages answering a question and passes them on, numbered, each with where it came from, so a later step can cite them.
-  - **Notes folder:** Markdown and text files in a folder on the server, such as an Obsidian vault or your docs. They are searched where they are, by the words they share with the question. Nothing is copied, embedded or sent anywhere, so it needs no model and no key. Each sub-folder is a source.
-  - **Search endpoint:** knowledge that already lives somewhere else. Any endpoint that takes a query and answers with matching text works; the common ways of naming the text, title, address and score are read.
-  - Ubyss does not chunk, embed or index anything itself. How a store was filled is the store's business.
-  - A lookup is a call like any other: it is priced, held and charged, checked against the rules, and shown in the trace with its own colour.
-  - Any module in the remote, sidecar or Local Bridge dock can provide knowledge too; the module protocol carries it.
-- **Rules (what tasks may use):** in a workspace's Settings, each connection its roles use, and each tool, is set to Allow, Ask first or Never. Owners can set the same for every workspace on the connection's card.
-  - Checked before a step runs and before any money is held. A refusal fails the step with the reason, and the trace shows what the rules said.
-  - The strictest rule wins: the organisation's, then every workspace above the task in its nest, then the task's own workspace. Handing work down never gives it more.
-  - "Ask first" pauses the step and asks in the inbox (Allow and continue, or Don't allow, which fails the step). Nothing is held or spent while it waits. An approved Approval step earlier in the same task counts as asked.
-  - A tool that can change things outside Ubyss (anything an MCP server does not mark read-only) needs a person first until someone allows that tool by name.
-- **Loop guards:** a node that already answered exactly the same input three times in one task tree is not asked again, and a workflow that would start a task above it again with the same brief is stopped. Both fail with `loop_detected`.
-- **n8n:** connect your n8n with an API key. Its published workflows that have a Webhook node are listed; a run is followed without a callback, its last node's output and its error come back, and cancelling the task stops the execution.
-- **Templates:** Research Brief, plus Support Triage (an AI router and three branches), Field Research (an outside agent that may ask you a question) and Content Desk (one sub-task per planned post, side by side).
-- **OpenTelemetry:** with `UBYSS_OTLP_ENDPOINT` set, each finished task's trace is sent once to a collector, with GenAI attributes for model, tool and agent calls. Span ids are the ones outside calls carried, so an outside system's own spans join the trace.
-- **Trace:** every task has a trace of the whole tree it belongs to, opened from the task ("Open trace").
-  - One timeline for the task, its sub-tasks in other workspaces, and each step attempt, with retries and loop rounds.
-  - Per step: the node that did it, cost and where the figure came from, the money held before it started, who decided what, and the error.
-  - Where the time went (models, tools, agents, workflow engines, waiting for people) and what each connected system cost.
-  - Every outside call carries the same W3C trace id, so an outside system's own logs can be matched to a step.
-- **Insights:** spend per day, by workspace, connection and model; how much of the spend is measured rather than estimated; failures, retries and average time per connection. Owners also get the audit trail: sign-ins, task starts, approvals and every change, with filters.
-- **Modules from the app:** with `UBYSS_MODULE_UPLOADS=on`, an owner uploads one JavaScript file on the Connections page. Ubyss reads what it declares in a separate process and shows its ports, the hosts it may reach and the secrets it reads; nothing is installed until they confirm.
-  - An uploaded module never runs inside the server. Each connection starts its own process with none of the server's keys, and its network calls come back through the egress check.
-  - That is a process boundary, not a sandbox: the process still runs as the server's operating-system user. For code that must be contained, use a sidecar connection to a container with no network.
-  - Uploading the same id again replaces it; one that connections use cannot be removed; installs and removals are in the audit trail; uploads come back after a restart.
-- **Remote modules without a shared secret:** this server signs each request to a remote module with its own key (Ed25519, derived from the master key). A request is good for five minutes, once, and only for that module's address. The module is started with the server's public key, shown on the Remote module form; its own public key can be pinned on the connection so answers signed by any other key are refused.
-  - Shared secrets still work. A module can accept two at once, and several server keys, so either can be changed without a gap.
-- **Installed modules:** modules load from a folder at start, with no change to Ubyss. A broken one is skipped with the reason in the log. The connection form shows what any module may reach and which secrets it reads.
-- **Tasks:** brief validation and pre-run estimates. Workflows are DAGs with role, tool and approval steps, optional steps, parallel steps, retries with backoff, timeouts and crash recovery.
-- **Approvals:** approve, reject, or request changes; only the affected steps re-run.
-- **Images, video and sound:** model steps can make an image, a video or a sound (an OpenAI key for gpt-image, sora and speech; a ChatGPT plan used from here is text only, by OpenAI's rule). Files are stored with the task, served at `/v1/files/:id` to people who can see it, and passed on as `{{steps.<key>.files}}`.
-- **Budgets and guards:** reservations per task, month and connection, a usage ledger with cost-source labels, and per-run and per-node call caps.
-- **Inbox and live updates:** the inbox, a transactional outbox with live updates over WebSocket, and idempotency keys.
-- **Notifications:** desktop notifications, web push and a daily or weekly email digest. Each person can set quiet hours, and each workspace can be set to all items, important items only, or inbox only. Quiet hours hold ordinary items until they end, but an approval step marked `urgent` (a safety check) still goes through.
-- **Accessibility:** axe checks run in CI on every screen, and the layout works at phone width.
-- **Packaging:** Dockerfile and Compose for the Lite profile.
-
-**Still to do in Phase 1:**
-- a manual WCAG 2.2 AA audit before GA (UX-001's second half)
-- last, before release, for the bridge on people's own computers:
-  - **publish the bridge to npm** under a package name we own, so anyone can run `npx ubyss-bridge pair <server>` without installing from their server first. Servers keep offering their own copy at `/v1/bridge/ubyss-bridge.tgz`;
-  - **a tray app for the bridge:** pairs with one click, starts with the computer, keeps the bridge running in the system tray and shows whether it is connected, so nobody has to keep a terminal open. It is the first part of the desktop app below.
-
-**Later phases, in order** (plans and notes for all of them: [docs/after-mvp.md](docs/after-mvp.md)):
-- the rest of the Local Bridge's protections, with the desktop app:
-  - keychain keys;
-  - OS sandboxing of targets;
-  - local prompts;
-  - rate limits.
-- fuzzy loop guards (near-identical inputs) and chains of triggers
-- Hermes and OpenClaw modules
-- more event sources (Linear, Jira, Gmail, Stripe, Sentry) and the rest of the event trigger plan
-- files from agents on the Local Bridge: the agent works in its own folder, files it leaves there come back as the step's files, and earlier steps' files go in (video editing with ffmpeg, for example)
-- more channels, each one module on the channel port: Discord, Microsoft Teams, WhatsApp, Google Chat, Mattermost, Matrix, SMS, and a generic webhook channel; others on demand
-- the marketplace
-- the Standard and Scale profiles
-
-## Dictation
-
-Use the microphone in task briefs, answers and change requests. Click to start and click the checkmark to transcribe. Escape or the cancel button discards the recording. The menu beside the microphone lets you choose an input, choose a language or enable hold to record. With hold enabled, press and release the microphone or use Space while it has focus. Each recording stops at two minutes. Review the editable text before sending.
-
-Microphone access requires localhost or HTTPS and browser permission. On-device dictation uses a pinned, checksum-verified multilingual Whisper Small model (about 252 MB). Builds and the Docker image do not include it: an owner downloads it in **Settings → Dictation** (the server fetches it from Hugging Face into its data folder, checks every file against its pinned hash, and can remove it again). In development `npm run speech:download` puts a copy in the web app instead. Without it, choose a speech provider instead. Once downloaded, the browser loads it from Ubyss when you open dictation settings or start recording and caches it when possible. The default Whisper Small model processes audio locally in a browser worker. Transcribed text follows the usual draft and task settings. Device and language preferences are saved locally. Local Auto detects one language from the first 30 seconds. Select a specific language for short clips or if detection is inaccurate.
-
-### Optional speech connections
-
-Use Dictation settings → Connect a speech provider to open the filtered Connections catalogue. Saving a connection keeps local dictation selected. Choose a model under Voice model to send future recordings to that provider through Ubyss. Choices are personal and saved per user in the browser. Return to Whisper Small for local processing. A failed request leaves the draft intact and never retries with another provider.
-
-OpenAI GPT-Transcribe, ElevenLabs Scribe v3 and v2, Deepgram Nova-3 and Sarvam Saaras v4 use personal API keys. Credentials are checked on first transcription. Provider billing and retention policies apply separately from task budgets. Sarvam recordings stop at 30 seconds. Administrators can set UBYSS_SPEECH_URL to a full OpenAI-compatible audio transcription endpoint and UBYSS_SPEECH_MODEL to its model identifier, then recreate the service. Use HTTPS or an isolated trusted local network. This can connect an existing Qwen3-ASR deployment with a compatible API. The model server is deployed separately.
-
-## Gmail for workflows and approvals
-
-The server administrator enables the Gmail API in Google Cloud, configures the consent audience and creates a web OAuth client. Register the exact callback shown in Connections, normally `http://localhost:8787/v1/oauth/callback` locally. Set `UBYSS_GMAIL_CLIENT_ID` and `UBYSS_GMAIL_CLIENT_SECRET` in the server environment (Compose reads `.env`) and recreate the service. For a testing audience, add the Google account as a test user. See [Google OAuth setup](https://developers.google.com/identity/protocols/oauth2/web-server) and [Gmail scope verification](https://developers.google.com/workspace/gmail/api/auth/scopes). The read-only scope is restricted and grants mailbox-wide read access. Ubyss checks the account profile and pending approval threads. The send scope allows sending mail.
-
-In Connections, choose Gmail and Sign in with Google. Workflows can use the personal `send_email` tool with `to`, `subject` and `text`. For approvals add Gmail in workspace Settings under Channels, select Approvals and save. Reply directly from that same account with `okay` or `reject` alone. Ubyss checks the Sent reply and your workspace permissions. Incoming email cannot start tasks.
+Screenshots use sample workspaces and simulated model responses.

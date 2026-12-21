@@ -3,6 +3,7 @@ import { json, type Db } from "@ubyss/db";
 import { audit } from "../connections";
 import { invalid, notFound, type Actor } from "../errors";
 import { McpDirectory } from "./directory";
+import { IntegrationSync, endpoint } from "./sync";
 import { FEATURED } from "./featured";
 import { siteLogo } from "./logos";
 
@@ -16,7 +17,7 @@ const CATEGORY_IDS = new Set<string>(PLUGIN_CATEGORIES.map((c) => c.id));
 export interface PluginQuery {
   q?: string;
   category?: PluginCategory;
-  source?: "featured" | "custom";
+  source?: "featured" | "custom" | "all" | "directory" | "free";
   cursor?: string;
 }
 
@@ -31,12 +32,14 @@ function matches(p: PluginDto, q: string): boolean {
 
 /** The plugin catalogue: the featured shelf, your organisation's own, and the MCP directory. */
 export class Plugins {
+  readonly sync: IntegrationSync;
   readonly directory: McpDirectory;
   private readonly db: Db;
 
   constructor(db: Db, directory: McpDirectory) {
     this.db = db;
     this.directory = directory;
+    this.sync = new IntegrationSync(db, directory.base, directory.fetchImpl);
   }
 
   private async custom(actor: Actor): Promise<PluginDto[]> {
@@ -47,18 +50,80 @@ export class Plugins {
   /** Featured and custom plugins, filtered, a page at a time. Names sort within each shelf. */
   async list(actor: Actor, query: PluginQuery = {}): Promise<PluginPageDto> {
     const own = await this.custom(actor);
-    const pool = query.source === "custom" ? own : query.source === "featured" ? FEATURED : [...own, ...FEATURED];
+    const unified = query.source === "all" || query.source === "directory";
+    const enabled = this.directory.enabled;
+    const checks = enabled && query.source !== "custom" ? await this.db.query<{id:string; plugin:PluginDto}>(
+      "select id,jsonb_build_object('values',plugin->'values','availability',plugin->'availability','checkedAt',plugin->'checkedAt') as plugin from integration_catalogue where active and source='health'") : [];
+    const byId = new Map(checks.map(row=>[row.id,row.plugin]));
+    const featured = FEATURED.map(p=>{
+      const state = byId.get(p.id);
+      return state?.checkedAt && state.availability && state.values.url===p.values.url
+        ? {...p,checkedAt: state.checkedAt, availability: state.availability} : p;
+    });
+    const pool = query.source === "free" ? featured.filter(p=>p.freeTier) : query.source === "custom" ? own : query.source === "featured" ? featured :
+      query.source === "directory" ? [] : unified ? [...featured, ...own] : [...own, ...featured];
     const found = pool.filter((p) => matches(p, query.q ?? ""));
     const counts = new Map<PluginCategory, number>();
     for (const p of found) counts.set(p.category, (counts.get(p.category) ?? 0) + 1);
     const shelf = query.category ? found.filter((p) => p.category === query.category) : found;
-    const start = Math.max(0, Number(query.cursor ?? 0) || 0);
+    const start = Math.min(10000000, Math.max(0, Math.trunc(Number(query.cursor ?? 0) || 0)));
+    let extra = 0;
+    const results = shelf.slice(start,start+PAGE);
+    if (enabled && unified) {
+      const words = (query.q ?? "").trim().toLowerCase().split(/\s+/).filter(Boolean).slice(0,12);
+      // Count by shelf in SQL and only transfer the current page of full listings.
+      const featuredKeys = featured.filter(p=>endpoint(p)).map(p=>p.kind+":"+endpoint(p));
+      const rows = await this.db.query<{category:PluginCategory; n:string; items:PluginDto[]|null}>(`
+        with candidates as (
+          select id,plugin->>'category' as category,plugin->>'verified' as verified,lower(plugin->>'name') as title,
+            (plugin->>'kind') || ':' || rtrim(coalesce(plugin->'values'->>'url',plugin->'values'->>'openapiUrl'),'/') as address
+          from integration_catalogue where active and source <> 'health'
+          ${words.map((_,i)=>"and position($"+(i+5)+" in search_text)>0").join(" ")}
+        ), filtered as (
+          select distinct on (address) * from candidates where not (address=any($1::text[]))
+          order by address, verified desc, id
+        ), page as (
+          select id, row_number() over (order by verified desc,title,id) as pos from filtered
+          where ($2::text is null or category=$2) order by verified desc,title,id offset $3 limit $4
+        )
+        select f.category, count(*) as n, jsonb_agg(c.plugin || jsonb_build_object('reviewPending',c.pending is not null,'position',page.pos)
+          order by page.pos) filter(where page.id is not null) as items
+        from filtered f left join page on page.id=f.id left join integration_catalogue c on c.id=page.id group by f.category
+      `,[featuredKeys,query.category??null,Math.max(0,start-shelf.length),PAGE-results.length,...words]);
+      const page: (PluginDto & {position:number})[] = [];
+      for (const row of rows) {
+        counts.set(row.category,(counts.get(row.category) ?? 0)+Number(row.n));
+        if (!query.category || query.category===row.category) extra+=Number(row.n);
+        if (row.items) page.push(...row.items as typeof page);
+      }
+      const reviewIds = page.filter(p=>p.reviewPending).map(p=>p.id);
+      const changes = reviewIds.length ? await this.db.query<{id:string; pending:PluginDto; accepted:boolean}>(`
+        select c.id, c.pending, r.approved=c.pending as accepted from integration_catalogue c
+        left join integration_reviews r on r.org_id=$1 and r.id=c.id
+        where c.id=any($2::text[]) and c.pending is not null`,[actor.orgId,reviewIds]) : [];
+      for (const {position,...p} of page.sort((a,b)=>a.position-b.position)) {
+        const change=changes.find(row=>row.id===p.id);
+        results.push(change?.accepted ? change.pending : change ? {...p,proposal:change.pending} : p);
+      }
+    }
+    const total = shelf.length + extra;
     return {
-      plugins: shelf.slice(start, start + PAGE),
-      total: shelf.length,
-      next: start + PAGE < shelf.length ? String(start + PAGE) : null,
+      plugins: results,
+      total,
+      next: start + PAGE < total ? String(start + PAGE) : null,
       categories: PLUGIN_CATEGORIES.filter((c) => counts.has(c.id)).map((c) => ({ id: c.id, count: counts.get(c.id)! })),
     };
+  }
+
+  async review(actor: Actor,id:string, proposal:unknown) {
+    await this.db.tx(async q=>{
+      const [row] = await q.query<{pending:PluginDto}>(`select pending from integration_catalogue
+        where id=$1 and active and pending is not null and pending=$2::jsonb for update`,[id,json(proposal)]);
+      if (!row) throw invalid(["This listing changed. Reopen it to review the latest version."]);
+      await q.query(`insert into integration_reviews(org_id,id,approved) values($1,$2,$3::jsonb)
+        on conflict(org_id,id) do update set approved=excluded.approved`,[actor.orgId,id,json(row.pending)]);
+      await audit(q,actor,"integration.review",id,{publisher:row.pending.publisher,auth:row.pending.auth});
+    });
   }
 
   async get(actor: Actor, id: string): Promise<PluginDto> {

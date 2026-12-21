@@ -72,3 +72,38 @@ describe("image steps", () => {
     expect(await h.ubyss.db.query(`select 1 from usage_ledger`)).toHaveLength(0);
   });
 });
+
+it("keeps hosted free-tier keys personal and runs Z-Image from the Free catalogue", async () => {
+  const {default: compatible, modelStudioMedia}=await import("@ubyss/module-openai-compatible");
+  const {newId}=await import("@ubyss/contract");
+  const calls:string[]=[];
+  h=await harness({modules:[compatible,modelStudioMedia],fetch:async input=>{
+    const url=String(input);
+    calls.push(url);
+    if(url.endsWith("/generation"))return Response.json({output:{choices:[{message:{content:[{image:"https://dashscope-result-sgp.oss-ap-southeast-1.aliyuncs.com/image.png"}]}}]}});
+    if(url.endsWith(".png"))return new Response(new Uint8Array([1,2,3]),{headers:{"content-type":"image/png"}});
+    return Response.json({data:[]});
+  }});
+  const {actor,ubyss}=h;
+  const list=await ubyss.plugins.list(actor,{source:"free"});
+  expect(list.plugins.map(p=>p.id).sort()).toEqual(["groq","openrouter-free","wan-video","z-image-turbo"]);
+  const other={...actor,userId:newId()};
+  for(const plugin of list.plugins){
+    const c=await ubyss.connections.create(actor,{moduleId:plugin.moduleId,pluginId:plugin.id,name:plugin.name,values:{...plugin.values,apiKey:"test"}});
+    expect(c.personal?.userId).toBe(actor.userId);
+    await expect(ubyss.connections.instance(other,c.id)).rejects.toMatchObject({status:403});
+    if (plugin.id === "openrouter-free") {
+      await ubyss.connections.test(actor, c.id);
+      expect(calls).toContain("https://openrouter.ai/api/v1/key");
+    }
+    if(plugin.id!=="z-image-turbo")continue;
+    const {ws,taskTypeId}=await setup(h,[step({key:"picture",role:"artist",prompt:"A cat",output:"image"})]);
+    await ubyss.workspaces.assignRole(actor,ws.id,"artist",{connectionId:c.id,model:"z-image-turbo"});
+    const run=await ubyss.orchestrator.start(actor,{workspaceId:ws.id,taskTypeId,brief:{trend:"cat"}});
+    await h.settle();
+    const result=await ubyss.orchestrator.get(actor,run.id);
+    expect(result.status,result.error??"").toBe("succeeded");
+    expect(result.steps[0]?.files?.[0]?.mimeType).toBe("image/png");
+  }
+  expect(calls.filter(url=>url.endsWith("/generation"))).toHaveLength(1);
+});

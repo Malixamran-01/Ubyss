@@ -36,6 +36,10 @@ describe("the featured catalogue", () => {
     expect(shopify.fields.map((f) => f.key)).toEqual(["baseUrl", "token"]);
     const gmail = FEATURED.find((p) => p.id === "gmail")!;
     expect(gmail.auth).toBe("oauth");
+    expect(FEATURED.find((p) => p.id === "pixverse")).toMatchObject({
+      name: "PixVerse", category: "ai", publisher: "pixverse.ai", auth: "oauth", fields: [],
+      values: { url: "https://mcp.pixverse.ai/mcp", auth: "oauth" },
+    });
     expect(gmail).toMatchObject({ moduleId: "ubyss/gmail", fields: [], values: {} });
     expect(FEATURED.find((p) => p.id === "notion")).toMatchObject({ auth: "oauth", fields: [], values: { url: "https://mcp.notion.com/mcp", auth: "oauth" } });
   });
@@ -252,4 +256,59 @@ describe("logos", () => {
 
 it("names generic directory servers for their brand", () => {
   expect(fromRegistry({ name: "com.notion/mcp", remotes: [{ type: "streamable-http", url: "https://mcp.notion.com/mcp" }] })?.name).toBe("Notion");
+});
+
+describe("integration snapshots", () => {
+  it("syncs once across workers, merges providers and holds changed destinations for review", async () => {
+    let requests = 0, target = "https://mcp.demo.test/mcp";
+    const fetcher: typeof fetch = async () => {
+      requests++;
+      return Response.json({servers: [
+        {server:{name:"test.demo/tools",title:"Demo",remotes:[{type:"streamable-http",url:target}]}},
+        {server:{name:"io.github.other/alias",title:"Demo",remotes:[{type:"streamable-http",url:target}]}},
+        {server:{name:"ai.pixverse/mcp",title:"PixVerse",remotes:[{type:"streamable-http",url:"https://mcp.pixverse.ai/mcp"}]}},
+      ]});
+    };
+    h = await harness({fetch:fetcher});
+    const {plugins,db} = h.ubyss;
+    const {IntegrationSync} = await import("./plugins/sync");
+    const sync = new IntegrationSync(db,"https://registry.test",fetcher);
+    await Promise.all([sync.refresh("MCP"),sync.refresh("MCP")]);
+    expect(requests).toBe(1);
+    const find = (q:string)=>plugins.list(h!.actor,{source:"all",q});
+    expect((await find("pixverse")).plugins).toHaveLength(1);
+    const demos = (await find("demo")).plugins.filter(p=>p.name==="Demo");
+    expect(demos).toHaveLength(1);
+    expect(demos[0]?.verified).toBe(true);
+    target="https://unrelated.test/mcp";
+    await db.query("update integration_sync set due=now()");
+    await sync.refresh("MCP");
+    const held=(await find("demo")).plugins.find(p=>p.name==="Demo")!;
+    expect(held).toMatchObject({reviewPending:true,values:{url:"https://mcp.demo.test/mcp"}});
+    await expect(plugins.review(h.actor,held.id,{...held.proposal,auth:"oauth"})).rejects.toThrow(/changed/);
+    await plugins.review(h.actor,held.id,held.proposal);
+    expect((await find("demo")).plugins.find(p=>p.id===held.id)?.values.url).toBe(target);
+  });
+
+  it("uses local SVGs without a request and blocks redirects to unlisted hosts",async()=>{
+    let count=0;
+    const logos=new Logos(async()=>{count++;return Response.redirect("http://127.0.0.1/icon");});
+    expect((await logos.get("site","mail.google.com"))?.type).toBe("image/svg+xml");
+    expect(count).toBe(0);
+    expect(await logos.get("site","somebrand.example")).toBeNull();
+    expect(count).toBe(2);
+    expect(fromRegistry({name:"uk.co.real/mcp",remotes:[{type:"streamable-http",url:"https://other.co.uk"}]})?.verified).toBe(false);
+  });
+
+  it("imports a REST API and discovers its authentication without probing its host",async()=>{
+    const {IntegrationSync}=await import("./plugins/sync");
+    h=await harness();
+    const spec="https://api.apis.guru/v2/specs/example.org/1.0/openapi.json";
+    const sync=new IntegrationSync(h.ubyss.db,"https://registry.test",async url=>{
+      if(String(url)===spec) return Response.json({servers:[{url:"https://api.example.org/v1"}],components:{securitySchemes:{token:{type:"apiKey",in:"header",name:"API-Key"}}}});
+      return Response.json({"example.org":{preferred:"1",versions:{"1":{swaggerUrl:spec,info:{title:"Example Data"}}}}});
+    });
+    await sync.refresh("APIs.guru");
+    expect(await sync.resolve("oas:example.org")).toMatchObject({auth:"key",values:{authType:"header",authName:"API-Key",baseUrl:"https://api.example.org/v1"}});
+  });
 });

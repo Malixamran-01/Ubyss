@@ -89,7 +89,7 @@ const screens: { name: string; path: () => string; then?: (page: Page) => Promis
     then: async (p) => {
       await p.getByRole("button", { name: "Add a connection" }).click();
       await p.getByRole("searchbox", { name: "Search apps" }).fill("gmail");
-      await p.getByRole("list", { name: "Apps" }).getByRole("button", { name: /^Gmail/ }).click();
+      await p.getByRole("list", { name: "Apps" }).getByRole("button", { name: /^Gmail Send email in workflows/ }).click();
       await expect(p.getByRole("button", { name: "Sign in with Google" })).toBeVisible();
     },
   },

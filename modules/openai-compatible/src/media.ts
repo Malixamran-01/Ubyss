@@ -11,6 +11,7 @@ import { NodeCallError, type CallContext, type MediaFile, type MediaKind, type M
 /** What a model makes, from its name; undefined for a text model. */
 export function mediaKindOf(id: string): MediaKind | undefined {
   const n = id.toLowerCase();
+  if (/(^|[\/_-])wan2[.][12]([-_/]|$)/.test(n)) return "video";
   if (/(^|[-_/])(gpt-image|dall-e|imagen|flux|sdxl|stable-diffusion|image)/.test(n) || n.includes("image-")) return "image";
   if (/(^|[-_/])(sora|veo|video|kling|runway)/.test(n)) return "video";
   if (/(^|[-_/])(tts|speech)/.test(n) || n.endsWith("-tts")) return "audio";
@@ -87,7 +88,7 @@ async function image(client: MediaClient, req: MediaRequest, prompt: string, cal
     if (req.size && req.size !== "auto") body.size = req.size;
     if (req.quality && req.quality !== "auto") body.quality = req.quality;
     // dall-e models answer with a link unless asked for the bytes.
-    if (req.model.startsWith("dall-e")) body.response_format = "b64_json";
+    if (req.model.startsWith("dall-e") || /z-image-turbo/i.test(req.model)) body.response_format = "b64_json";
     res = await client.request(`${client.baseUrl}/images/generations`, { method: "POST", headers: client.headers(), body: JSON.stringify(body), signal: call.signal });
   }
   const out = (await res.json()) as {

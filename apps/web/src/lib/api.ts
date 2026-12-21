@@ -347,7 +347,7 @@ export const api = {
   plugins: (query: {
     q?: string;
     category?: string;
-    source?: "featured" | "custom" | "directory";
+    source?: "featured" | "custom" | "directory" | "all" | "free";
     cursor?: string;
   }) => {
     const qs = new URLSearchParams(
@@ -358,6 +358,8 @@ export const api = {
       `/v1/plugins${qs.size ? `?${qs}` : ""}`,
     );
   },
+  reviewPlugin: (id:string,proposal:PluginDto) => request<void>("POST","/v1/plugins/review",{id,proposal}),
+  resolvePlugin: (id: string) => request<PluginDto>("GET", `/v1/plugins/resolve?id=${encodeURIComponent(id)}`),
   pluginMeta: () =>
     request<{ directory: boolean; gmail: boolean; speechHost?: string; redirectUri: string }>(
       "GET",

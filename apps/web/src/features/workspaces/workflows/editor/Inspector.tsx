@@ -733,7 +733,7 @@ function RoleFields({ draft, step, ws, onChange }: { draft: Draft; step: RoleSte
   const cannot = media && info && !(info.makes ?? ["text"]).includes(step.output as "image");
   const setOutput = (output: RoleStep["output"]) => {
     const { media: _m, ...rest } = step;
-    onChange(MEDIA.has(output) ? { ...rest, output, media: output === "image" ? { size: "1024x1024", quality: "auto" } : output === "video" ? { seconds: 8 } : {} } : { ...rest, output });
+    onChange(MEDIA.has(output) ? { ...rest, output, media: output === "image" ? { size: "1024x1024", quality: "auto" } : output === "video" ? { seconds: info?.fixedVideoSeconds ?? 8 } : {} } : { ...rest, output });
   };
   return (
     <>
@@ -774,7 +774,7 @@ function RoleFields({ draft, step, ws, onChange }: { draft: Draft; step: RoleSte
       />
       {step.output === "json" ? <AnswerShape step={step} onChange={onChange} /> : null}
       {media ? (
-        <MediaShape step={step} onChange={onChange} />
+        <MediaShape step={step} fixedSeconds={info?.fixedVideoSeconds} onChange={onChange} />
       ) : (
         <>
           <Field label="Maximum output tokens" htmlFor={tokId}>
@@ -833,7 +833,7 @@ function RoleFields({ draft, step, ws, onChange }: { draft: Draft; step: RoleSte
 }
 
 /** The shape of an image, video or sound: size and quality, length, or voice. */
-function MediaShape({ step, onChange }: { step: RoleStep; onChange: (s: Step) => void }) {
+function MediaShape({ step, onChange, fixedSeconds }: { fixedSeconds: number | undefined; step: RoleStep; onChange: (s: Step) => void }) {
   const id = useId();
   const shape = step.media ?? {};
   const set = (patch: Partial<NonNullable<RoleStep["media"]>>) => onChange({ ...step, media: { ...shape, ...patch } });
@@ -863,13 +863,13 @@ function MediaShape({ step, onChange }: { step: RoleStep; onChange: (s: Step) =>
     return (
       <div className="grid grid-cols-2 gap-2.5">
         <Field label="Length" htmlFor={`${id}-l`}>
-          <Select id={`${id}-l`} value={String(shape.seconds ?? 8)} onChange={(e) => set({ seconds: Number(e.target.value) })}>
-            {[4, 8, 12].map((n) => (
+          {fixedSeconds && shape.seconds && shape.seconds !== fixedSeconds ? <Button size="sm" onClick={() => set({seconds:fixedSeconds})}>Use {fixedSeconds} seconds instead of {shape.seconds}</Button> : <Select disabled={!!fixedSeconds} id={`${id}-l`} value={String(fixedSeconds ?? shape.seconds ?? 8)} onChange={(e) => set({ seconds: Number(e.target.value) })}>
+            {(fixedSeconds ? [fixedSeconds] : [4, 5, 8, 12]).map((n) => (
               <option key={n} value={n}>
                 {n} seconds
               </option>
             ))}
-          </Select>
+          </Select>}
         </Field>
         <Field label="Shape" htmlFor={`${id}-s`}>
           <Select id={`${id}-s`} value={shape.size ?? "1280x720"} onChange={(e) => set({ size: e.target.value })}>

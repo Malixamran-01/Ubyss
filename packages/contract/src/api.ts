@@ -141,6 +141,13 @@ export interface PluginFieldDto {
  * the installed modules. Connecting one creates an ordinary connection.
  */
 export interface PluginDto {
+  freeTier?: "trial" | "free";
+  keyUrl?: string;
+  registry?: "MCP" | "APIs.guru";
+  reviewPending?: boolean;
+  proposal?: PluginDto;
+  availability?: "reachable" | "unconfirmed";
+  checkedAt?: string;
   /** "notion"; "mcp:<registry name>" for the MCP directory; "custom:<id>" for your organisation's. */
   id: string;
   name: string;

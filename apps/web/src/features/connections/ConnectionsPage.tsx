@@ -375,7 +375,7 @@ function ConnectionRow({
       <span className="flex min-w-0 flex-col gap-0.5 py-3">
         <span className="flex min-w-0 items-baseline gap-2">
           <span className="truncate text-ink">{c.name}</span>
-          {c.personal && c.ports.includes("speech@1") ? (
+          {c.personal && (c.ports.includes("speech@1") || ["ubyss/model-studio-media", "ubyss/openai-compatible"].includes(c.moduleId)) ? (
             <span className="shrink-0 text-xs text-muted">{c.personal.userId === me.user.id ? "Personal" : c.personal.name}</span>
           ) : c.personal && c.moduleId === "ubyss/gmail" ? (
             <span className="shrink-0 text-xs text-muted">{c.personal.userId === me.user.id ? "Your Gmail" : c.personal.name + "’s Gmail"}</span>
@@ -1409,7 +1409,7 @@ export function ConnectionsPage() {
   const spend = all.reduce((n, c) => n + c.monthSpendUsd, 0);
 
   return (
-    <main className="flex w-full max-w-[1040px] flex-col gap-8 px-4 py-6 md:px-8">
+    <main className="mx-auto flex w-full max-w-[1040px] flex-col gap-8 px-4 py-6 md:px-8">
       <PageHeader
         title="Connections"
         info="The models, agents and tools your workspaces can use. Keys are encrypted and never shared when you publish. Knowledge sources, channels and devices appear as their modules are installed; any module can also run on its own server, as a sidecar, or on a computer through the Local Bridge."

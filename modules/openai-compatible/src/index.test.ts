@@ -108,7 +108,41 @@ describe("media models", () => {
   it("reads what a model makes from its name", async () => {
     const { mediaKindOf, describeModel } = await import("./media");
     expect(["gpt-image-2", "dall-e-3", "sora-2", "gpt-4o-mini-tts", "tts-1", "gpt-5.1", "llama3.3"].map(mediaKindOf)).toEqual(["image", "image", "video", "audio", "audio", undefined, undefined]);
+    expect(describeModel("Wan-AI/Wan2.2-T2V-A14B-Diffusers", undefined).makes).toEqual(["video"]);
+    expect(describeModel("Tongyi-MAI/Z-Image-Turbo", undefined).makes).toEqual(["image"]);
+    expect(describeModel("wan2.1-t2v-1.3B", undefined).makes).toEqual(["video"]);
     expect(describeModel("sora-2", { inputPerMTok: 1, outputPerMTok: 2 })).toMatchObject({ makes: ["video"], mediaPricing: { perSecondUsd: 0.1 } });
     expect(describeModel("gpt-5.1", { inputPerMTok: 1, outputPerMTok: 2 })).toEqual({ id: "gpt-5.1", pricing: { inputPerMTok: 1, outputPerMTok: 2 } });
   });
+});
+
+it("sends Z-Image and Wan text prompts to a user-provided vLLM-Omni endpoint", async () => {
+  const { generateMedia } = await import("./media");
+  const { vi } = await import("vitest");
+  const paths:string[]=[];
+  const client = {
+    baseUrl:"http://localhost:8091/v1", headers:()=>({}),
+    request: async (url:string, init: RequestInit) => {
+      paths.push(new URL(url).pathname);
+      if (url.endsWith("/images/generations")) {
+        expect(JSON.parse(String(init.body))).toMatchObject({response_format:"b64_json",prompt:"Sky"});
+        return Response.json({data:[{b64_json:"AQID"}]});
+      }
+      if (url.endsWith("/videos")) {
+        expect((init.body as FormData).get("prompt")).toBe("Sky");
+        return Response.json({id:"job"});
+      }
+      if (url.endsWith("/content")) return new Response(new Uint8Array([1,2,3]),{headers:{"content-type":"video/mp4"}});
+      return Response.json({status:"completed"});
+    }
+  };
+  const picture=await generateMedia(client,{kind:"image",prompt:"Sky",model:"Tongyi-MAI/Z-Image-Turbo"},testCallContext());
+  expect(picture.files[0]?.mimeType).toBe("image/png");
+  vi.useFakeTimers();
+  try {
+    const video=generateMedia(client,{kind:"video",prompt:"Sky",model:"Wan-AI/Wan2.2-T2V-A14B-Diffusers"},testCallContext());
+    await vi.advanceTimersByTimeAsync(5000);
+    expect((await video).files[0]?.mimeType).toBe("video/mp4");
+    expect(paths).toEqual(["/v1/images/generations","/v1/videos","/v1/videos/job","/v1/videos/job/content"]);
+  } finally {vi.useRealTimers();}
 });

@@ -177,15 +177,15 @@ export const statusTone = (status: string): Tone =>
 // ------------------------------------------------------------- Tiles, cards
 
 /** Logos that would not load, so a list of hundreds asks once each. */
-const missingLogos = new Set<string>();
+const missingLogos = new Map<string, number>();
+function logoMissing(src: string) { return (missingLogos.get(src) ?? 0) > Date.now(); }
 
 /** The room a mark takes beside a row's text: no tile, no border, just the drawing. */
 const MARK_PX = { 22: 16, 30: 20, 32: 20, 36: 22, 44: 26 } as const;
 type MarkSize = keyof typeof MARK_PX;
 
 /**
- * An app's own logo, bare, from this server's logo cache; its mark when there is none or it does
- * not load.
+ * Use a stable geometric mark when a cached app logo is missing or fails to load.
  */
 export function Logo({
   src,
@@ -202,19 +202,26 @@ export function Logo({
   size?: MarkSize;
   className?: string;
 }) {
-  const [failed, setFailed] = useState(() => !src || missingLogos.has(src));
-  useEffect(() => setFailed(!src || missingLogos.has(src)), [src]);
-  if (failed || !src)
-    return (
-      <Tile
-        text={text}
-        palette={palette}
-        mark={mark}
-        size={size}
-        className={className}
-      />
-    );
+  const [failed, setFailed] = useState(() => !src || logoMissing(src));
+  useEffect(() => setFailed(!src || logoMissing(src)), [src]);
   const px = MARK_PX[size] + 2;
+  if (failed || !src) {
+    // A stable, symmetric geometric mark even when the publisher has no artwork.
+    let hash = 5381;
+    for (const c of (src || text).toLowerCase()) hash = (Math.imul(hash,33) ^ c.charCodeAt(0)) >>> 0;
+    const hue = hash % 360;
+    return (
+      <svg aria-hidden="true" width={px} height={px} viewBox="0 0 32 32" className={cx("shrink-0",className)}>
+        <rect width="32" height="32" rx="8" fill={`hsl(${hue} 54% 31%)`} />
+        {Array.from({length:15},(_,i)=> {
+          const col=i%3, row=Math.floor(i/3);
+          if (i!==7 && !(hash & (1 << (i+8)))) return null;
+          return <path key={i} fill={`hsl(${hue} 90% 87%)`}
+            d={`M${6+col*4} ${6+row*4}h4v4h-4Z M${22-col*4} ${6+row*4}h4v4h-4Z`} />;
+        })}
+      </svg>
+    );
+  }
   return (
     <img
       src={src}
@@ -227,7 +234,8 @@ export function Logo({
       height={px}
       className={cx("shrink-0 rounded-[3px] object-contain", className)}
       onError={() => {
-        missingLogos.add(src);
+        if (missingLogos.size >= 512) missingLogos.clear();
+        missingLogos.set(src, Date.now() + 600_000);
         setFailed(true);
       }}
     />

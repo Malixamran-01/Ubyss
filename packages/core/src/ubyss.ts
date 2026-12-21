@@ -207,6 +207,7 @@ export async function createUbyss(opts: UbyssOptions): Promise<Ubyss> {
       // Schedules, kept events and sources that poll. Each schedule moves its own clock before it starts anything.
       triggers.start();
       if (opts.catalog !== false) catalog.start();
+      if (opts.plugins?.registry) plugins.sync.start();
       worker = engine.startWorker(orchestrator.advance, workerOpts);
       const every = workerOpts.healthCheckMs ?? 10 * 60_000;
       if (every > 0) {
@@ -230,6 +231,7 @@ export async function createUbyss(opts: UbyssOptions): Promise<Ubyss> {
       clearInterval(healthTimer);
       clearInterval(uploadsTimer);
       catalog.stop();
+      await plugins.sync.stop();
       await triggers.stop();
       await worker?.stop();
       otel?.stop();

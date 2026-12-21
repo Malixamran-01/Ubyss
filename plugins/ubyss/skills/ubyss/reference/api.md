@@ -264,6 +264,8 @@ role in that workspace. Errors are RFC 9457 problem JSON: `{ title, detail, stat
 | POST | `/v1/plugins` | signed in, `connection:manage` |  |
 | DELETE | `/v1/plugins/:id` | signed in, `connection:manage` |  |
 | GET | `/v1/plugins/meta` | signed in, `connection:read` |  |
+| GET | `/v1/plugins/resolve` | signed in, `connection:read` |  |
+| POST | `/v1/plugins/review` | signed in, `org:manage` |  |
 
 ## /v1/realtime
 

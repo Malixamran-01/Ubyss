@@ -189,11 +189,18 @@ export class Connections {
 
   async create(actor: Actor, input: ConnectionInput): Promise<ConnectionDto> {
     if (!input.name?.trim()) throw invalid(["Name is required."]);
+    if (input.pluginId?.startsWith("mcp:") || input.pluginId?.startsWith("oas:")) {
+      const [blocked]=await this.db.query(`select 1 from integration_catalogue c
+        left join integration_reviews r on r.id=c.id and r.org_id=$2
+        where c.id=$1 and c.pending is not null and r.approved is distinct from c.pending`,[input.pluginId,actor.orgId]);
+      if (blocked) throw invalid(["An administrator must review the changed integration first."]);
+    }
     if (!this.registry.has(input.moduleId)) throw invalid([`Module "${input.moduleId}" is not installed.`]);
     const { manifest, config, secrets } = this.parseValues(input.moduleId, input.values ?? {}, false);
     const id = newId();
     // A plan connection belongs to one person: whoever signs in with ChatGPT, or whoever owns the computer the tool runs on.
-    let personal: string | null = (manifest.id === PLAN_MODULE || manifest.id === "ubyss/gmail" || manifest.ports.includes("speech@1")) ? actor.userId : null;
+    const personalProvider = manifest.id === "ubyss/model-studio-media" || FEATURED.some(p => p.id === input.pluginId && p.moduleId === manifest.id && (p.freeTier || p.id === "xai"));
+    let personal: string | null = (personalProvider || manifest.id === PLAN_MODULE || manifest.id === "ubyss/gmail" || manifest.ports.includes("speech@1")) ? actor.userId : null;
     if (isPlanBridge(manifest.id, config)) {
       const [device] = await this.db.query<{ user_id: string }>(
         `select user_id from bridge_devices where org_id = $1 and name = $2 and revoked_at is null order by created_at desc limit 1`,
@@ -320,7 +327,7 @@ export class Connections {
   /** A live instance for one call. Secrets are decrypted here and stay inside the instance (MOD-009). */
   async instance(actor: Actor, id: string): Promise<{ instance: ModuleInstance; row: ConnectionDto; revision: number }> {
     let row = await this.row(this.db, actor, id);
-    if ((row.module_id === "ubyss/gmail" || this.registry.get(row.module_id).manifest.ports.includes("speech@1")) && row.personal_user_id !== actor.userId) throw ownerOnly(row.name);
+    if ((row.module_id === "ubyss/gmail" || row.module_id === "ubyss/model-studio-media" || (row.module_id === "ubyss/openai-compatible" && row.personal_user_id) || this.registry.get(row.module_id).manifest.ports.includes("speech@1")) && row.personal_user_id !== actor.userId) throw ownerOnly(row.name);
     if (this.oauth && (OAUTH_MODULES.has(row.module_id) || usesOAuth(row.config)) && row.secret_id && row.secret_keys.includes("oauth")) {
       const fresh = await this.oauth.refreshIfDue(await this.vault.reveal(this.db, row.secret_id)).catch(() => null);
       if (fresh) {
@@ -379,7 +386,7 @@ export class Connections {
   /** "Test" action (CON-003): checks auth and lists discovered capabilities. */
   async test(actor: Actor, id: string): Promise<ConnectionTestDto> {
     const target = await this.get(actor, id);
-    if (target.ports.includes("speech@1") && target.personal?.userId !== actor.userId) throw ownerOnly(target.name);
+    if (target.personal && target.personal.userId !== actor.userId) throw ownerOnly(target.name);
     let result: ConnectionTestDto;
     try {
       const { instance } = await this.instance(actor, id);

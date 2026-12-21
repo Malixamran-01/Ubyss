@@ -40,7 +40,7 @@ const schemas = {
   pluginQuery: z.object({
     q: z.string().max(120).optional(),
     category: z.enum(PLUGIN_CATEGORIES.map((c) => c.id) as [PluginCategory, ...PluginCategory[]]).optional(),
-    source: z.enum(["featured", "custom", "directory"]).optional(),
+    source: z.enum(["featured", "custom", "directory", "all", "free"]).optional(),
     cursor: z.string().max(400).optional(),
   }),
   customPlugin: z.object({
@@ -164,10 +164,13 @@ export function workRoutes(app: FastifyInstance, ubyss: Ubyss) {
   // The catalogue: featured services and your organisation's own, and the MCP registry searched live.
   app.get("/v1/plugins", connRead0, async (req) => {
     const query = schemas.pluginQuery.parse(req.query);
-    if (query.source === "directory") {
-      return ubyss.plugins.directory.search({ ...(query.q ? { q: query.q } : {}), ...(query.category ? { category: query.category } : {}), ...(query.cursor ? { cursor: query.cursor } : {}) });
-    }
-    return ubyss.plugins.list(principal(req), { ...query, source: query.source as "featured" | "custom" | undefined });
+    return ubyss.plugins.list(principal(req), query);
+  });
+  app.get("/v1/plugins/resolve", connRead0, async req => ubyss.plugins.sync.resolve(z.object({id:z.string().max(200)}).parse(req.query).id,principal(req).orgId));
+  app.post("/v1/plugins/review", { config: { guard: { auth: "user", perm: "org:manage" } } }, async (req,reply) => {
+    const body=z.object({id:z.string().max(200),proposal:z.record(z.string(),z.unknown())}).parse(req.body);
+    await ubyss.plugins.review(principal(req),body.id,body.proposal);
+    return reply.code(204).send();
   });
   // App logos, fetched once and kept: browsers load them from here, never from third parties.
   // Public, as images are; the paths name only public sites and fixed hosts (see Logos).

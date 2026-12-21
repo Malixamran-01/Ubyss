@@ -62,6 +62,8 @@ export const mediaKinds = ["image", "video", "audio"] as const;
 export type MediaKind = (typeof mediaKinds)[number];
 
 export interface ModelInfo {
+  /** A video model which always produces clips of one length. */
+  fixedVideoSeconds?: number;
   id: string;
   displayName?: string;
   pricing?: Pricing;

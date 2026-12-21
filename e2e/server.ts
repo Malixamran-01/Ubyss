@@ -25,6 +25,7 @@ export default async function globalSetup() {
       PORT: String(port),
       HOST: "127.0.0.1",
       UBYSS_DATA_DIR: dataDir,
+      UBYSS_MCP_REGISTRY: process.env.UBYSS_LIVE_REGISTRY === "1" ? "https://registry.modelcontextprotocol.io" : "off",
       UBYSS_PUBLIC_URL: `http://127.0.0.1:${port}`,
       // The sample agent, as a sidecar, so agent steps and their questions have real content.
       UBYSS_SIDECARS: SAMPLE_SIDECAR,

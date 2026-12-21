@@ -1898,7 +1898,7 @@ export class Orchestrator {
     const flat = selected?.mediaPricing;
     if (!media && selected?.maxOutputTokens) maxTokens = Math.min(maxTokens, selected.maxOutputTokens);
     const mediaShape = step.kind === "role" ? step.media : undefined;
-    const flatUsd = !media || !flat ? undefined : media === "video" ? (flat.perSecondUsd ?? 0) * (mediaShape?.seconds ?? 8) : media === "image" ? flat.perImageUsd : flat.perMCharsUsd !== undefined ? (flat.perMCharsUsd * prompt.length) / 1e6 : undefined;
+    const flatUsd = !media || !flat ? undefined : media === "video" ? (flat.perSecondUsd ?? 0) * (selected?.fixedVideoSeconds ?? mediaShape?.seconds ?? 8) : media === "image" ? flat.perImageUsd : flat.perMCharsUsd !== undefined ? (flat.perMCharsUsd * prompt.length) / 1e6 : undefined;
     // Under a budget plan, a step whose worst case no longer fits what is left writes less: its output
     // cap drops to what the money left can pay for, never below 256 tokens (COST-008).
     if (run.plan?.budgetUsd !== undefined && pricing && pricing.outputPerMTok > 0 && !media && step.pricePerCallUsd === undefined) {

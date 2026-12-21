@@ -15,6 +15,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCan } from "../../lib/auth";
 import { api } from "../../lib/api";
 import { moduleLook } from "../../lib/palette";
 import {
@@ -34,7 +35,7 @@ import { PlanBridgeSetup } from "./PlanBridgeSetup";
 import { Mark, type MarkName } from "../../ui/marks";
 import { useForgetKept, useKept, useKeptFields } from "../../lib/kept";
 
-type Source = "featured" | "custom" | "directory";
+type Source = "free" | "all" | "featured" | "custom" | "directory";
 
 const SHELF = new Map<string, string>(
   PLUGIN_CATEGORIES.map((c) => [c.id, c.label]),
@@ -178,6 +179,8 @@ export function PluginCard({
     <li className="flex">
       <button
         type="button"
+        disabled={p.reviewPending && !p.proposal}
+        title={p.reviewPending ? "An administrator must review the changed address or permissions." : undefined}
         onClick={onOpen}
         className={cx(
           "flex w-full flex-col gap-3 rounded-xl border p-4 text-left transition-colors duration-150 hover:border-line-strong hover:bg-raised focus-visible:bg-raised",
@@ -232,8 +235,13 @@ export function PluginCard({
           </span>
           <span className="inline-flex items-center gap-1.5">
             <Mark name={AUTH_MARK[p.auth]} size={14} className="text-muted" />
-            {auth}
+            {p.registry === "APIs.guru" ? "Check sign-in" : auth}
           </span>
+          <span className="text-muted">{p.source === "featured" ? (p.kind === "mcp" && p.verified && !!p.values.url ? "Official" : "Featured") : p.source === "custom" ? "Organisation" : p.verified ? "Verified" : "Community"}</span>
+          {p.freeTier && <span className="text-good">{p.freeTier === "trial" ? "Trial credits" : "Free tier"}</span>}
+          {p.registry && <span className="max-w-full truncate text-muted" title={p.publisher}>{p.publisher}</span>}
+          {p.reviewPending && <span className="text-warn-ink">Review needed</span>}
+          {p.availability === "unconfirmed" && <span title={p.checkedAt}>Availability unknown</span>}
         </span>
       </button>
     </li>
@@ -441,6 +449,13 @@ function Connect({
             </p>
           </div>
         </div>
+        {p.keyUrl && <a href={p.keyUrl} target="_blank" rel="noopener noreferrer" className="self-start text-sm text-accent-ink underline underline-offset-2">Get an API key from {p.freeTier === "trial" ? "Alibaba Cloud" : p.name}</a>}
+        {p.registry && (
+          <p className="m-0 break-all text-[13px] text-ink-2">
+            {p.registry} · {String(p.values.url ?? p.values.baseUrl)}{p.values.authName ? " · " + p.values.authName : ""}
+          </p>
+        )}
+        {p.checkedAt && <p className="m-0 text-[13px] text-muted">{p.availability === "reachable" ? "Endpoint reached" : "Availability unknown"} · {new Date(p.checkedAt).toLocaleString()}</p>}
         {p.description ? (
           <p className="m-0 text-sm leading-[22px] text-ink-2">
             {p.description}
@@ -458,7 +473,9 @@ function Connect({
           </PlanNote>
         ) : null}
         <p className="m-0 rounded-lg border border-line bg-raised px-3 py-2.5 text-[13px] leading-5 text-ink-2">
-          {missingEndpoint ? "Ask your administrator to configure UBYSS_SPEECH_URL and UBYSS_SPEECH_MODEL on the server." : speechProvider ? `Only you can use this connection. Dictation sends audio to ${selfHosted ? speechHost : p.publisher} when selected. Charges are separate from task budgets.` : gmail ? gmailEnabled ? "Google grants permission to send and read mail. Ubyss checks only threads with pending approvals. Add Gmail under workspace channels to approve by reply." : `Ask your server administrator to enable Gmail and register ${redirectUri ?? "the OAuth callback"} with Google.` : FREE.has(p.moduleId)
+          {p.freeTier === "trial" ? "Only tasks you start can use this key. Trial credits expire. Enable Free Quota Only in Model Studio before running a workflow to prevent automatic billing. Ubyss estimates costs at the paid rate." :
+            p.freeTier || p.id === "xai" ? "Only tasks you start can use this key. Check your provider’s plan and billing limits before running workflows." :
+            missingEndpoint ? "Ask your administrator to configure UBYSS_SPEECH_URL and UBYSS_SPEECH_MODEL on the server." : speechProvider ? `Only you can use this connection. Dictation sends audio to ${selfHosted ? speechHost : p.publisher} when selected. Charges are separate from task budgets.` : gmail ? gmailEnabled ? "Google grants permission to send and read mail. Ubyss checks only threads with pending approvals. Add Gmail under workspace channels to approve by reply." : `Ask your server administrator to enable Gmail and register ${redirectUri ?? "the OAuth callback"} with Google.` : FREE.has(p.moduleId)
             ? "Its models can fill roles in any workspace, at no cost per call"
             : ADDS[p.kind]}
         </p>
@@ -959,7 +976,7 @@ export function PluginCatalog({
   onManual?: () => void;
   title?: string;
 }) {
-  const [source, setSource] = useKept<Source>("catalogue:source", "featured");
+  const [source, setSource] = useKept<Source>("catalogue:source", "all");
   const [shelf, setShelf] = useKept<PluginCategory | null>(
     "catalogue:shelf",
     null,
@@ -967,6 +984,18 @@ export function PluginCatalog({
   const [typed, setTyped] = useKept("catalogue:search", "");
   const [q, setQ] = useState(typed.trim());
   const [open, setOpen] = useState<PluginDto | null>(initial ?? null);
+  const canReview = useCan("org:manage");
+  const cache = useQueryClient();
+  const review = useMutation({
+    mutationFn: (p:PluginDto) => api.reviewPlugin(p.id,p.proposal!),
+    onSuccess: () => {
+      void cache.invalidateQueries({queryKey:["plugins"]});
+      setOpen(null);
+    }
+  });
+  const resolve = useMutation({
+    mutationFn: (p: PluginDto) => api.resolvePlugin(p.id),
+  });
   const [adding, setAdding] = useState(false);
   const search = useRef<HTMLInputElement>(null);
   // Search as you type, a moment after the last key.
@@ -994,8 +1023,8 @@ export function PluginCatalog({
       source === "directory" ? "featured" : source,
       q,
     ],
-    queryFn: () =>
-      api.plugins({ source: source === "directory" ? "featured" : source, q }),
+    enabled: !!shelf && source !== "directory",
+    queryFn: () => api.plugins({ source, q }),
   });
   const ownCount = useQuery({
     queryKey: ["plugins", "own-count"],
@@ -1024,8 +1053,9 @@ export function PluginCatalog({
       if (c.pluginId) m.set(c.pluginId, (m.get(c.pluginId) ?? 0) + 1);
     return m;
   }, [connections.data]);
-  const shelves = counts.data?.categories ?? [];
-  const totalHere = counts.data?.total ?? 0;
+  const totals = shelf ? counts.data : list.data?.pages[0];
+  const shelves = totals?.categories ?? [];
+  const totalHere = totals?.total ?? 0;
   const shelfOptions = [
     {
       value: "",
@@ -1060,6 +1090,24 @@ export function PluginCatalog({
         />
       </div>
     );
+  }
+  if (open?.proposal) {
+    return <div className="flex h-[760px] min-h-0 flex-col">
+      {header}
+      <div className="flex min-h-0 flex-col gap-4 overflow-auto px-6 py-5">
+        <button className="flex items-center gap-2 self-start text-sm text-ink-2" onClick={()=>{review.reset(); setOpen(null);}}><Icons.BackIcon/> All apps</button>
+        <h3 className="m-0 text-base font-medium text-ink">Review changes to {open.name}</h3>
+        <p className="m-0 text-sm text-ink-2">The registry changed this listing. Approval applies to new connections in your organisation. Existing connections keep their settings.</p>
+        {[open,open.proposal].map((item,i)=><div key={i} className="border-t border-line pt-3 text-sm">
+          <div className="font-medium">{i ? "Proposed" : "Current"} · {item.publisher}</div>
+          <p className="my-2 break-all text-ink-2">{String(item.values.url ?? item.values.openapiUrl)}</p>
+          <div>{AUTH[item.auth]} {item.fields.map(f=><div key={f.key}>{f.label} · {f.required ? "Required" : "Optional"} · {f.type} {f.help}</div>)}</div>
+        </div>)}
+        {review.error && <ErrorNote error={review.error}/>}
+        {canReview ? <Button className="self-start" disabled={review.isPending} onClick={()=>review.mutate(open)}>Approve changes</Button> :
+          <p className="text-sm text-muted">An organisation administrator can approve this change.</p>}
+      </div>
+    </div>;
   }
   if (open) {
     return (
@@ -1111,7 +1159,7 @@ export function PluginCatalog({
               autoFocus
               placeholder={
                 source === "directory"
-                  ? "Search thousands of MCP servers"
+                  ? "Search MCP servers and APIs"
                   : "Search apps, such as Gmail, Jira or Stripe"
               }
               value={typed}
@@ -1130,7 +1178,9 @@ export function PluginCatalog({
             setShelf(null);
           }}
           options={[
+            { value: "all", label: "All apps" },
             { value: "featured", label: "Featured" },
+            { value: "free", label: "Free" },
             {
               value: "custom",
               label: "Your organisation",
@@ -1138,7 +1188,7 @@ export function PluginCatalog({
             },
             ...(meta.data?.directory === false
               ? []
-              : [{ value: "directory" as const, label: "MCP directory" }]),
+              : [{ value: "directory" as const, label: "Directory" }]),
           ]}
         />
           <ChoiceMenu
@@ -1160,19 +1210,19 @@ export function PluginCatalog({
       <div className="flex min-h-0 flex-1 flex-col">
         {/* relative: hidden labels inside the cards are placed against this list, so they can't stretch the window */}
         <div className="relative flex min-h-0 flex-col overflow-y-auto overscroll-contain p-3">
+          {source === "free" && <p className="m-0 px-2.5 py-3 text-[13px] text-ink-2">Bring your own API key. Free plans have limits. Trial credits expire and may switch to paid usage.</p>}
           {source === "directory" && !q && !shelf ? (
             <div className="flex flex-col gap-2 px-2.5 py-4 text-[13px] leading-5 text-ink-2">
               <p className="m-0 text-ink">
-                The official MCP registry, searched live
+                MCP Registry and APIs.guru
               </p>
               <p className="m-0">
-                Tens of thousands of servers that anyone can publish. Search by
-                name or pick a shelf. Servers with the badge are hosted on their
-                publisher's own, checked domain; others are run by whoever
-                published them, so read what they do before you connect one
+                Search by name or shelf. Listings refresh daily. A verified domain identifies the publisher, not the apps its tools can access.
               </p>
             </div>
           ) : null}
+          {resolve.isPending && <p role="status" className="px-3 text-sm text-muted">Checking API sign-in…</p>}
+          {resolve.error && <ErrorNote error={resolve.error} />}
           {list.error ? <ErrorNote error={list.error} /> : null}
           {empty && (source !== "directory" || q || shelf) ? (
             <div className="flex flex-col items-start gap-3 px-2.5 py-4 text-[13px] text-muted">
@@ -1183,7 +1233,7 @@ export function PluginCatalog({
               </span>
               {source !== "directory" && q && meta.data?.directory !== false ? (
                 <Button size="sm" onClick={() => setSource("directory")}>
-                  Search the MCP directory
+                  Search the directory
                 </Button>
               ) : null}
             </div>
@@ -1197,14 +1247,19 @@ export function PluginCatalog({
                 key={p.id}
                 p={p}
                 connected={used.get(p.id) ?? 0}
-                onOpen={() => setOpen(p)}
+                onOpen={() => {
+                  resolve.reset();
+                  if (p.reviewPending) setOpen(p);
+                  else if (p.registry === "APIs.guru") resolve.mutate(p,{onSuccess:setOpen});
+                  else setOpen(p);
+                }}
               />
             ))}
           </ul>
           {list.isFetching ? (
             <p className="m-0 px-2.5 py-3 text-[13px] text-muted">
               {source === "directory"
-                ? "Searching the MCP registry…"
+                ? "Searching the directory…"
                 : "Loading…"}
             </p>
           ) : null}

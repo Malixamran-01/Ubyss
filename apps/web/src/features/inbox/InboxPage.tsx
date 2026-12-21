@@ -1,3 +1,4 @@
+import { PreviewButton } from "../../ui/FileViewer";
 import { WorkspaceAvatar } from "../../ui/WorkspaceAvatar";
 import { confirmAction } from "../../ui/confirm";
 import type { InboxItemDto } from "@ubyss/contract";
@@ -69,13 +70,13 @@ function MadeSoFar({ runId }: { runId: string }) {
     <ul className="m-0 ml-[68px] flex list-none flex-wrap gap-2 p-0" aria-label="Made so far">
       {files.slice(0, 6).map((f) => (
         <li key={f.id}>
-          <a href={f.url} target="_blank" rel="noreferrer" title={`Open ${f.name}`} className="block overflow-hidden rounded-lg border border-line bg-sunken">
+          <PreviewButton file={f} className="block overflow-hidden rounded-lg border border-line bg-sunken">
             {f.kind === "image" ? (
               <img src={f.url} alt={f.name} loading="lazy" className="block size-24 object-cover" />
             ) : (
               <span className="grid size-24 place-items-center px-2 text-center text-xs text-muted">{f.kind === "video" ? "Video" : f.kind === "audio" ? "Sound" : "File"}</span>
             )}
-          </a>
+          </PreviewButton>
         </li>
       ))}
     </ul>

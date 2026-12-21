@@ -691,7 +691,7 @@ const openDialogs: object[] = [];
 /** A drawer or dialog is open: page-level keys such as Escape belong to it. */
 export const dialogOpen = () => openDialogs.length > 0;
 
-function useDialog(open: boolean, onClose: () => void) {
+export function useDialog(open: boolean, onClose: () => void) {
   const ref = useRef<HTMLDivElement>(null);
   // The latest onClose, read when a key arrives: the listener stays put across renders, so a render in the
   // middle of a key press (one overlay closing under another) cannot drop it.
@@ -762,7 +762,7 @@ export function Modal({ open, onClose, label, children, width = 480, top }: { op
   const ref = useDialog(open, onClose);
   if (!open) return null;
   return createPortal(
-    <div className={cx("fixed inset-x-0 bottom-0 top-[var(--bar-h)] flex items-start justify-center overflow-hidden p-4 pt-[10dvh]", top ? "z-[70]" : "z-50")}>
+    <div className={cx("fixed inset-x-0 bottom-0 top-[var(--bar-h)] flex items-center justify-center overflow-hidden p-4 pb-[calc(1rem+var(--bar-h))]", top ? "z-[70]" : "z-50")}>
       <div className="fixed inset-x-0 bottom-0 top-[var(--bar-h)] bg-black/60" onClick={onClose} aria-hidden />
       <div
         ref={ref}
@@ -854,7 +854,7 @@ export function Info({ children, label = "More about this", width = 280, classNa
         else open(0);
       }}
     >
-      <Icons.InfoIcon size={14} />
+      <Icons.QuestionIcon size={16} />
       {at ? (
         <FloatingCard id={id} x={at.x} y={at.y} width={width}>
           <span className="block whitespace-normal text-left font-normal leading-relaxed">{children}</span>
