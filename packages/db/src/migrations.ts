@@ -1194,4 +1194,311 @@ create table integration_sync (
 );
 `,
   },
+  {
+    // MVP item 23: saving makes a draft, publishing writes a version. task_types.workflow stays the live workflow,
+    // so tasks, triggers and agents read it as before.
+    id: "0046_task_type_versions",
+    sql: `
+alter table task_types add column version int not null default 1;
+alter table task_types add column draft jsonb;
+alter table task_types add column draft_at timestamptz;
+alter table task_types add column draft_by uuid;
+create table task_type_versions (
+  id uuid primary key,
+  task_type_id uuid not null references task_types(id) on delete cascade,
+  version int not null,
+  key text not null,
+  name text not null,
+  description text not null default '',
+  input_fields jsonb not null,
+  workflow jsonb not null,
+  note text not null default '',
+  created_by uuid,
+  created_at timestamptz not null default now(),
+  unique (task_type_id, version)
+);
+insert into task_type_versions (id, task_type_id, version, key, name, description, input_fields, workflow, note)
+  select gen_random_uuid(), id, 1, key, name, description, input_fields, workflow, 'Before versions' from task_types;
+`,
+  },
+  {
+    // MVP items 20 and 21: a test run starts from the draft, may stop at a step, and uses its pins.
+    id: "0047_test_runs",
+    sql: `
+alter table runs add column test boolean not null default false;
+`,
+  },
+  {
+    // MVP item 28: one level of folders, and tags, for workspaces and task types.
+    id: "0048_folders_tags",
+    sql: `
+alter table workspaces add column folder text not null default '';
+alter table workspaces add column tags text[] not null default '{}';
+alter table task_types add column folder text not null default '';
+alter table task_types add column tags text[] not null default '{}';
+`,
+  },
+  {
+    // MVP item 33: a task type offered as a tool at the workspace's MCP address.
+    id: "0049_mcp_tools",
+    sql: `
+alter table task_types add column mcp boolean not null default false;
+`,
+  },
+  {
+    // MVP item 30: conversations with an embedded chat, kept on the server so replies survive a reload.
+    id: "0050_chats",
+    sql: `
+create table chat_sessions (
+  id uuid primary key,
+  trigger_id uuid not null references triggers(id) on delete cascade,
+  secret_hash text not null,
+  created_at timestamptz not null default now(),
+  last_at timestamptz not null default now()
+);
+create index chat_sessions_trigger on chat_sessions (trigger_id, last_at desc);
+create table chat_messages (
+  id uuid primary key,
+  session_id uuid not null references chat_sessions(id) on delete cascade,
+  role text not null,
+  text text not null default '',
+  status text not null default 'done',
+  run_id uuid,
+  error text,
+  created_at timestamptz not null default now()
+);
+create index chat_messages_session on chat_messages (session_id, created_at);
+`,
+  },
+  {
+    // MVP item 37: what a built-in agent remembers between tasks, by workspace and key.
+    id: "0051_agent_memory",
+    sql: `
+create table agent_memory (
+  workspace_id uuid not null references workspaces(id) on delete cascade,
+  key text not null,
+  messages jsonb not null default '[]',
+  updated_at timestamptz not null default now(),
+  primary key (workspace_id, key)
+);
+`,
+  },
+  {
+    // MVP item 38: vectors for search steps, in pgvector. A Postgres without pgvector still starts; search steps then
+    // say it is missing. One HNSW index per common size, so each query uses the index for its size.
+    id: "0052_vector_chunks",
+    sql: `
+-- Each block stays on one line: the migration runner splits statements at a semicolon that ends a line.
+do $$ begin create extension if not exists vector with schema public; exception when others then raise notice 'pgvector is not installed: vector steps are off'; end $$;
+do $$ begin if exists (select 1 from pg_type where typname = 'vector') then execute 'create table vector_chunks (id uuid primary key, workspace_id uuid not null references workspaces(id) on delete cascade, collection text not null, doc text not null default '''', chunk int not null default 0, text text not null, meta jsonb not null default ''{}'', model text not null, dims int not null, embedding vector not null, created_at timestamptz not null default now())'; execute 'create index vector_chunks_doc on vector_chunks (workspace_id, collection, doc)'; execute 'create index vector_chunks_384 on vector_chunks using hnsw ((embedding::vector(384)) vector_cosine_ops) where dims = 384'; execute 'create index vector_chunks_768 on vector_chunks using hnsw ((embedding::vector(768)) vector_cosine_ops) where dims = 768'; execute 'create index vector_chunks_1024 on vector_chunks using hnsw ((embedding::vector(1024)) vector_cosine_ops) where dims = 1024'; execute 'create index vector_chunks_1536 on vector_chunks using hnsw ((embedding::vector(1536)) vector_cosine_ops) where dims = 1536'; end if; end $$;
+`,
+  },
+  {
+    // MVP item 39: evaluation datasets per task type, their runs and each row's score.
+    id: "0053_evals",
+    sql: `
+create table eval_sets (
+  id uuid primary key,
+  workspace_id uuid not null references workspaces(id) on delete cascade,
+  task_type_id uuid not null references task_types(id) on delete cascade,
+  name text not null,
+  scorer jsonb not null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index eval_sets_task_type on eval_sets (workspace_id, task_type_id);
+create table eval_rows (
+  id uuid primary key,
+  set_id uuid not null references eval_sets(id) on delete cascade,
+  position int not null,
+  brief jsonb not null,
+  expected text not null default ''
+);
+create index eval_rows_set on eval_rows (set_id, position);
+create table eval_runs (
+  id uuid primary key,
+  set_id uuid not null references eval_sets(id) on delete cascade,
+  target text not null,
+  scorer jsonb not null,
+  status text not null default 'running',
+  total int not null,
+  cost_usd numeric(14,6) not null default 0,
+  created_by uuid,
+  created_at timestamptz not null default now(),
+  finished_at timestamptz
+);
+create index eval_runs_set on eval_runs (set_id, created_at desc);
+create index eval_runs_open on eval_runs (status) where status = 'running';
+create table eval_results (
+  id uuid primary key,
+  eval_run_id uuid not null references eval_runs(id) on delete cascade,
+  row_id uuid,
+  run_id uuid,
+  status text not null default 'running',
+  output text,
+  score numeric,
+  reason text,
+  cost_usd numeric(14,6) not null default 0
+);
+create index eval_results_run on eval_results (eval_run_id);
+`,
+  },
+  {
+    // MVP item 40: starter connections the server keeps in every organisation, and each organisation's allowance on them.
+    id: "0054_starter",
+    sql: `
+alter table connections add column starter_key text;
+alter table connections add column starter_hash text;
+create unique index connections_starter on connections (org_id, starter_key) where starter_key is not null;
+alter table orgs add column starter_allowance_usd numeric(14,6);
+`,
+  },
+  {
+    // Saved credentials, kept once per organisation and used by connections through references.
+    id: "0055_credentials",
+    sql: `
+create table credentials (
+  id uuid primary key,
+  org_id uuid not null references orgs(id),
+  name text not null,
+  kind text not null,
+  service text,
+  config jsonb not null default '{}',
+  secret_id uuid references secrets(id),
+  secret_parts jsonb not null default '[]',
+  allowed_hosts jsonb,
+  revision integer not null default 0,
+  created_by uuid references users(id),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create unique index credentials_name on credentials (org_id, lower(name));
+create table connection_credentials (
+  connection_id uuid not null references connections(id) on delete cascade,
+  credential_id uuid not null references credentials(id),
+  primary key (connection_id, credential_id)
+);
+create index connection_credentials_by_credential on connection_credentials (credential_id);
+`,
+  },
+  {
+    // Phase 7, running in production: several processes, limits, retention, insights, metrics and log streams.
+    id: "0056_production",
+    sql: `
+create table leases (
+  name text primary key,
+  holder text not null,
+  until timestamptz not null
+);
+create table server_processes (
+  id text primary key,
+  role text not null,
+  url text,
+  started_at timestamptz not null default now(),
+  seen_at timestamptz not null default now()
+);
+create table bridge_links (
+  device_id uuid primary key,
+  process_id text not null,
+  generation bigint not null,
+  targets jsonb not null default '[]',
+  updated_at timestamptz not null default now()
+);
+alter table orgs add column max_running integer;
+alter table task_types add column max_running integer;
+alter table runs add column held_since timestamptz;
+alter table runs add column held_by text;
+create index runs_held on runs (held_since) where held_since is not null;
+create index runs_running_roots on runs (org_id, task_type_id) where status = 'running' and parent_run_id is null;
+alter table task_types add column retention jsonb;
+alter table task_types add column minutes_saved numeric(10,2);
+alter table runs add column pruned_at timestamptz;
+create index runs_unpruned on runs (task_type_id, finished_at) where pruned_at is null and finished_at is not null;
+create table log_streams (
+  id uuid primary key,
+  org_id uuid not null references orgs(id),
+  name text not null,
+  kind text not null,
+  events text not null default 'all',
+  config jsonb not null default '{}',
+  secret_id uuid references secrets(id),
+  enabled boolean not null default true,
+  audit_at timestamptz not null default now(),
+  audit_id uuid,
+  runs_at timestamptz not null default now(),
+  runs_id uuid,
+  locked_until timestamptz,
+  locked_by text,
+  sent_count bigint not null default 0,
+  last_sent_at timestamptz,
+  last_error text,
+  last_error_at timestamptz,
+  created_by uuid references users(id),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index log_streams_org on log_streams (org_id);
+create index audit_log_at on audit_log (at, id);
+create index runs_finished on runs (finished_at, id) where finished_at is not null;
+`,
+  },
+  {
+    // Phase 8, administration: outside secret stores, sharing per connection and Git environments.
+    id: "0057_admin",
+    sql: `
+create table secret_stores (
+  id uuid primary key,
+  org_id uuid not null references orgs(id),
+  key text not null,
+  name text not null,
+  kind text not null,
+  config jsonb not null default '{}',
+  secret_id uuid references secrets(id),
+  last_checked_at timestamptz,
+  last_error text,
+  created_by uuid references users(id),
+  created_at timestamptz not null default now(),
+  unique (org_id, key)
+);
+create table secret_store_links (
+  store_id uuid not null references secret_stores(id),
+  connection_id uuid references connections(id) on delete cascade,
+  credential_id uuid references credentials(id) on delete cascade
+);
+create index secret_store_links_store on secret_store_links (store_id);
+create index secret_store_links_connection on secret_store_links (connection_id);
+create index secret_store_links_credential on secret_store_links (credential_id);
+
+alter table connections add column access text not null default 'org';
+alter table connections add column created_by uuid references users(id);
+create table connection_shares (
+  connection_id uuid not null references connections(id) on delete cascade,
+  user_id uuid references users(id) on delete cascade,
+  workspace_id uuid references workspaces(id) on delete cascade,
+  level text not null default 'use',
+  created_at timestamptz not null default now(),
+  check ((user_id is null) <> (workspace_id is null))
+);
+create unique index connection_shares_user on connection_shares (connection_id, user_id) where user_id is not null;
+create unique index connection_shares_workspace on connection_shares (connection_id, workspace_id) where workspace_id is not null;
+
+create table org_git (
+  org_id uuid primary key references orgs(id),
+  repo_url text,
+  branch text not null default 'main',
+  author_name text not null default 'Ubyss',
+  author_email text not null default 'ubyss@localhost',
+  secret_id uuid references secrets(id),
+  read_only boolean not null default false,
+  last_push_at timestamptz,
+  last_pull_at timestamptz,
+  last_commit text,
+  username text,
+  /** Each file's hash as last pushed or pulled: tells which side changed since. */
+  synced jsonb not null default '{}'
+);
+alter table workspaces add column git_key text;
+create unique index workspaces_git_key on workspaces (org_id, git_key) where git_key is not null;
+`,
+  },
 ];

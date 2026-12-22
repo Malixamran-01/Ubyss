@@ -1,4 +1,5 @@
 import { cronDates } from "@ubyss/contract/cron";
+import { SYSTEM_EVENTS } from "@ubyss/contract";
 import { confirmAction } from "../../../ui/confirm";
 import type {
   TriggerCondition,
@@ -31,12 +32,15 @@ import {
   MoreButton,
   Segmented,
   Select,
+  Textarea,
   useContextMenu,
   type MenuItem,
   ErrorLine, Info,
 } from "../../../ui";
 import {
+  ActivityIcon,
   BoltIcon,
+  ListIcon,
   ChatIcon,
   CheckIcon,
   ClockIcon,
@@ -66,11 +70,17 @@ const KIND_ICON: Record<Kind, () => ReactElement> = {
   schedule: () => <ClockIcon />,
   webhook: () => <WebhookIcon />,
   event: () => <BoltIcon />,
+  system: () => <ActivityIcon />,
+  form: () => <ListIcon />,
+  chat: () => <ChatIcon />,
 };
 const KIND_WORD: Record<Kind, string> = {
   schedule: "Schedule",
   webhook: "Webhook",
   event: "Event",
+  system: "Ubyss event",
+  form: "Form",
+  chat: "Chat",
 };
 
 const OPS: { value: TriggerCondition["op"]; label: string }[] = [
@@ -119,6 +129,12 @@ function OutcomeMark({ outcome }: { outcome: TriggerOutcome }) {
 
 function describe(t: TriggerDto): string {
   if (t.kind === "webhook") return "When its address is called";
+  if (t.kind === "form") return "When someone sends the form";
+  if (t.kind === "chat") return t.options.chat?.roleKey ? "Answers in a chat" : "When someone writes in the chat";
+  if (t.kind === "system") {
+    const words = t.eventTypes.map((x) => SYSTEM_EVENTS.find((e) => e.type === x)?.label.toLowerCase() ?? x);
+    return `When ${words.join(" or ")}${t.filter?.conditions.length ? `, if ${t.filter.conditions.length} condition${t.filter.conditions.length === 1 ? "" : "s"} hold` : ""}`;
+  }
   if (t.kind === "event") {
     const kinds = t.eventTypes.includes("*") ? "any event" : t.eventTypes.join(", ");
     return `When ${t.connectionName ?? "a connection"} sends ${kinds}${t.filter?.conditions.length ? `, if ${t.filter.conditions.length} condition${t.filter.conditions.length === 1 ? "" : "s"} hold` : ""}`;
@@ -158,6 +174,8 @@ function SourceNote({ source }: { source: TriggerSourceDto }) {
   const register = useMutation({ mutationFn: () => api.registerTriggerSource(source.connectionId) });
   if (source.receiveMode === "poll")
     return <p className="m-0 text-xs text-muted">Checked every minute, so no public address is needed. A new trigger starts with the next new event, not with what is already there.</p>;
+  if (source.receiveMode === "channel")
+    return <p className="m-0 text-xs text-muted">Comes in through {source.connectionName}'s chat setup, so there is nothing more to connect</p>;
   return (
     <div className="flex flex-col gap-1.5 text-xs">
       {source.hookUrl ? (
@@ -241,6 +259,14 @@ function TriggerForm({
   const [days, setDays] = useKept<number[]>(`${k}days`, s?.mode === "daily" ? (s.days ?? [0, 1, 2, 3, 4, 5, 6]) : [1, 2, 3, 4, 5]);
   const [every, setEvery] = useKept(`${k}every`, s?.mode === "interval" ? String(s.everyMinutes) : "60");
   const [brief, setBrief] = useKept<Record<string, string>>(`${k}brief`, editing?.brief ?? {});
+  // A hosted form's pages around its fields (MVP item 29).
+  const [formIntro, setFormIntro] = useKept(`${k}intro`, editing?.options.form?.intro ?? "");
+  const [formFinish, setFormFinish] = useKept(`${k}finish`, editing?.options.form?.finish ?? "");
+  const [formRedirect, setFormRedirect] = useKept(`${k}redirect`, editing?.options.form?.redirect ?? "");
+  // An embedded chat (MVP item 30).
+  const [chatGreeting, setChatGreeting] = useKept(`${k}greeting`, editing?.options.chat?.greeting ?? "");
+  const [chatOrigins, setChatOrigins] = useKept(`${k}origins`, (editing?.options.chat?.origins ?? []).join(", "));
+  const [chatRole, setChatRole] = useKept(`${k}chatrole`, editing?.options.chat?.roleKey ?? "");
   const [connectionId, setConnectionId] = useKept(`${k}source`, editing?.connectionId ?? sources[0]?.connectionId ?? "");
   const [types, setTypes] = useKept<string[]>(`${k}types`, editing?.eventTypes ?? []);
   const [otherTypes, setOtherTypes] = useKept(`${k}other`, "");
@@ -257,23 +283,29 @@ function TriggerForm({
   const source = sources.find((x) => x.connectionId === connectionId);
   const extra = otherTypes.split(",").map((x) => x.trim()).filter(Boolean);
   const chosen = [...new Set([...types, ...extra])];
-  const samples = (source?.eventTypes ?? []).filter((t) => !chosen.length || chosen.some((c) => c === "*" || c === t.type || (c.endsWith(".*") && t.type.startsWith(c.slice(0, -1)))));
+  const samples = (kind === "system" ? SYSTEM_EVENTS.map((e) => ({ type: e.type as string, sample: e.sample as unknown })) : source?.eventTypes ?? []).filter((t) => !chosen.length || chosen.some((c) => c === "*" || c === t.type || (c.endsWith(".*") && t.type.startsWith(c.slice(0, -1)))));
   const paths = [...new Set(samples.flatMap((t) => pathsOf(t.sample)))].filter((p) => p !== "id");
   const root = kind === "webhook" ? "payload" : "event";
-  const suggestions = kind === "webhook" ? [] : paths.map((p) => `{{event.${p}}}`);
+  const suggestions = kind === "chat" ? ["{{payload.message}}", "{{payload.history}}"] : kind === "webhook" ? [] : paths.map((p) => `{{event.${p}}}`);
+  // A chat's message fills the first text field unless told otherwise.
+  const chatField = taskType?.inputFields.find((f) => f.type === "text" || f.type === "longtext")?.key;
 
   const save = useMutation<{ hookPath: string | null }>({
     mutationFn: () => {
       const schedule: TriggerSchedule = mode === "cron" ? { mode, expression, timeZone } : mode === "daily" ? { mode, at, timeZone: s?.mode === "daily" ? s.timeZone : zone, days } : { mode, everyMinutes: Number(every) };
       const filter = kind === "schedule" ? undefined : conditions.length ? { match, conditions } : null;
-      const options = { ...(kind === "webhook" ? { webhook: hook } : {}), onePerSubject, allowBots, maxPerHour: Number(maxPerHour) || 60, holdRepeats };
+      const options = {
+        ...(kind === "webhook" ? { webhook: hook } : {}),
+        ...(kind === "chat" ? { chat: { title: name, ...(chatGreeting.trim() ? { greeting: chatGreeting.trim() } : {}), origins: chatOrigins.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean), ...(chatRole ? { roleKey: chatRole } : {}) } } : {}),
+        ...(kind === "form" ? { form: { title: name, ...(formIntro.trim() ? { intro: formIntro } : {}), ...(formFinish.trim() ? { finish: formFinish } : {}), ...(formRedirect.trim() ? { redirect: formRedirect.trim() } : {}) } } : {}),
+        onePerSubject, allowBots, maxPerHour: Number(maxPerHour) || 60, holdRepeats };
       if (editing) {
         return api
           .updateTrigger(ws.id, editing.id, {
             name,
             brief,
             ...(kind === "schedule" ? { schedule } : { filter, options }),
-            ...(kind === "event" ? { eventTypes: chosen } : {}),
+            ...(kind === "event" || kind === "system" ? { eventTypes: chosen } : {}),
           })
           .then(() => ({ hookPath: null }));
       }
@@ -284,6 +316,7 @@ function TriggerForm({
         brief,
         ...(kind === "schedule" ? { schedule } : { filter, options }),
         ...(kind === "event" ? { connectionId, eventTypes: chosen } : {}),
+        ...(kind === "system" ? { eventTypes: chosen } : {}),
       });
     },
     onSuccess: (made) => {
@@ -307,6 +340,9 @@ function TriggerForm({
             <option value="event">Something happens in another app</option>
             <option value="schedule">A schedule</option>
             <option value="webhook">Its own address</option>
+            <option value="system">Something happens in Ubyss</option>
+            <option value="form">A form</option>
+            <option value="chat">A chat</option>
           </Select>
         </Field>
       ) : (
@@ -320,6 +356,9 @@ function TriggerForm({
               { value: "event", label: "Something happens in another app" },
               { value: "schedule", label: "A schedule" },
               { value: "webhook", label: "Its own address" },
+              { value: "system", label: "Something happens in Ubyss" },
+              { value: "form", label: "A form" },
+              { value: "chat", label: "A chat" },
             ]}
           />
         </div>
@@ -357,6 +396,71 @@ function TriggerForm({
         </Field>
       </div>
 
+      {kind === "form" ? (
+        <fieldset className="m-0 flex flex-col gap-3 border-0 p-0">
+          <legend className="mb-1.5 flex items-center gap-1.5 p-0 text-[13px] text-ink-2">
+            The form
+            <Info label="About forms">
+              Anyone with its address can fill it in. Its fields are the workflow's brief fields, on the pages set in the editor, and the answers start a task as you. The name above is its title.
+            </Info>
+          </legend>
+          <Field label="Above the first page" htmlFor={`${ids}-intro`} help="Markdown">
+            <Textarea id={`${ids}-intro`} rows={3} value={formIntro} onChange={(e) => setFormIntro(e.target.value)} />
+          </Field>
+          <Field label="After sending" htmlFor={`${ids}-finish`} help="Markdown. Empty: a short thank-you">
+            <Textarea id={`${ids}-finish`} rows={3} value={formFinish} onChange={(e) => setFormFinish(e.target.value)} />
+          </Field>
+          <Field label="Or go to this address after sending" htmlFor={`${ids}-redirect`}>
+            <Input id={`${ids}-redirect`} type="url" placeholder="https://" value={formRedirect} onChange={(e) => setFormRedirect(e.target.value)} />
+          </Field>
+        </fieldset>
+      ) : null}
+      {kind === "chat" ? (
+        <fieldset className="m-0 flex flex-col gap-3 border-0 p-0">
+          <legend className="mb-1.5 flex items-center gap-1.5 p-0 text-[13px] text-ink-2">
+            The chat
+            <Info label="About chats">
+              A chat window for your site, or its own page. Each message starts the workflow as you, with the message in the first text field and the talk so far in {"{{payload.history}}"}; the reply is the task's result. Choose a role to have it answer directly instead, under this workspace's budget. The name above is its title.
+            </Info>
+          </legend>
+          <Field label="First message" htmlFor={`${ids}-greeting`}>
+            <Input id={`${ids}-greeting`} placeholder="Hi, what can I help with?" value={chatGreeting} onChange={(e) => setChatGreeting(e.target.value)} />
+          </Field>
+          <Field label="Who answers" htmlFor={`${ids}-chatrole`}>
+            <Select id={`${ids}-chatrole`} value={chatRole} onChange={(e) => setChatRole(e.target.value)}>
+              <option value="">The workflow, one task per message</option>
+              {ws.roles.filter((r) => r.port === "model@1" && r.connectionId && r.model).map((r) => (
+                <option key={r.key} value={r.key}>
+                  {r.name}, directly
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="Sites that may show it" htmlFor={`${ids}-origins`} help="Site addresses, comma between them, like https://example.com. Empty: only its own page">
+            <Input id={`${ids}-origins`} placeholder="https://example.com" value={chatOrigins} onChange={(e) => setChatOrigins(e.target.value)} />
+          </Field>
+        </fieldset>
+      ) : null}
+      {kind === "system" ? (
+        <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
+          <legend className="mb-1.5 flex items-center gap-1.5 p-0 text-[13px] text-ink-2">
+            When this happens
+            <Info label="About Ubyss events">
+              A failed task can start an error workflow here: read the task, its step and its error with {"{{event.data.task.title}}"} and the like. Tasks this trigger starts never set it off again when they fail.
+            </Info>
+          </legend>
+          <div role="group" aria-label="Ubyss events" className="flex flex-wrap gap-2">
+            {SYSTEM_EVENTS.map((t) => {
+              const on = types.includes(t.type);
+              return (
+                <button key={t.type} type="button" aria-pressed={on} onClick={() => setTypes((cur) => (on ? cur.filter((x) => x !== t.type) : [...cur, t.type]))} className={chip(on)}>
+                  {t.label}
+                </button>
+              );
+            })}
+          </div>
+        </fieldset>
+      ) : null}
       {kind === "event" ? (
         sources.length || editing ? (
           <div className="flex flex-col gap-4">
@@ -632,6 +736,7 @@ function TriggerForm({
         </fieldset>
       ) : null}
 
+      {kind === "form" || (kind === "chat" && chatRole) ? null : (
       <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
         <legend className="mb-1.5 p-0 text-[13px] text-ink-2">The brief each task starts with</legend>
         <datalist id={`${ids}-fill`}>
@@ -647,7 +752,9 @@ function TriggerForm({
               value={brief[f.key] ?? ""}
               onChange={(e) => setBrief((b) => ({ ...b, [f.key]: e.target.value }))}
               placeholder={
-                kind === "webhook"
+                kind === "chat"
+                  ? f.key === chatField ? "{{payload.message}}" : ""
+                  : kind === "webhook"
                   ? `{{payload.${f.key}}}`
                   : kind === "event"
                     ? f.key === taskType.inputFields[0]?.key
@@ -657,12 +764,16 @@ function TriggerForm({
                       ? "News for {{date}}"
                       : ""
               }
-              required={f.required}
+              required={f.required && !(kind === "chat" && f.key === chatField)}
             />
           </Field>
         ))}
         <p className="m-0 text-xs text-muted">
-          {kind === "schedule" ? (
+          {kind === "chat" ? (
+            <>
+              <code className="font-mono">{"{{payload.message}}"}</code> is the message, <code className="font-mono">{"{{payload.history}}"}</code> the talk before it.
+            </>
+          ) : kind === "schedule" ? (
             <>
               <code className="font-mono">{"{{date}}"}</code> and <code className="font-mono">{"{{time}}"}</code> are when it runs.
             </>
@@ -681,6 +792,7 @@ function TriggerForm({
           )}
         </p>
       </fieldset>
+      )}
 
       {kind !== "schedule" ? (
         <p className="m-0 flex items-center gap-1.5 text-xs text-muted">
@@ -692,7 +804,7 @@ function TriggerForm({
       ) : null}
       <ErrorNote error={save.error} />
       <div className="flex gap-2">
-        <Button type="submit" variant="primary" disabled={(kind === "schedule" && mode === "cron" && !preview) || save.isPending || !taskTypeId || (kind === "event" && !editing && (!connectionId || !chosen.length))}>
+        <Button type="submit" variant="primary" disabled={(kind === "schedule" && mode === "cron" && !preview) || save.isPending || !taskTypeId || (kind === "event" && !editing && (!connectionId || !chosen.length)) || (kind === "system" && !chosen.length)}>
           {save.isPending ? "Saving…" : editing ? "Save changes" : "Add trigger"}
         </Button>
         <Button
@@ -868,16 +980,30 @@ function EventsDrawer({ ws, trigger, onClose }: { ws: WorkspaceDetailDto; trigge
 
 /** Only shown after creation or an explicit reveal. */
 function HookNote({ url }: { url: string }) {
+  const path = new URL(url, location.origin).pathname;
+  const kind = path.startsWith("/c/") ? "chat" : path.startsWith("/f/") ? "form" : "webhook";
+  // A chat goes on a site with one script tag (MVP item 30).
+  const snippet = kind === "chat" ? `<script src="${location.origin}/embed/chat.js" data-chat="${url}" defer></script>` : null;
   return (
-    <div className="flex flex-col gap-1.5 rounded-xl border border-warn-line bg-warn-row p-3 text-[13px]">
-      <span className="text-warn-ink">Webhook address</span>
+    <div className="flex flex-col gap-1.5 rounded-xl border border-line bg-raised p-3 text-[13px]">
+      <span className="text-ink-2">{kind === "chat" ? "Chat address" : kind === "form" ? "Form address" : "Webhook address"}</span>
       <code className="break-all font-mono text-xs">{url}</code>
-      <span className="text-ink-2">
-        Keep this address private.
-      </span>
+      {kind === "webhook" ? <span className="text-ink-2">Keep this address private</span> : null}
       <button type="button" className="self-start text-xs text-accent-ink transition-colors hover:underline" onClick={() => void navigator.clipboard.writeText(url)}>
         Copy
       </button>
+      {snippet ? (
+        <>
+          <span className="mt-1 flex items-center gap-1.5 text-ink-2">
+            Put it on a site
+            <Info label="About the chat script">Paste this before the closing body tag. List the site under "Sites that may show it", or the browser keeps the window empty</Info>
+          </span>
+          <code className="break-all font-mono text-xs">{snippet}</code>
+          <button type="button" className="self-start text-xs text-accent-ink transition-colors hover:underline" onClick={() => void navigator.clipboard.writeText(snippet)}>
+            Copy script
+          </button>
+        </>
+      ) : null}
     </div>
   );
 }
@@ -918,11 +1044,11 @@ function TriggerList({ ws, list, onEdit, showWorkflow = true }: { ws: WorkspaceD
 
   const itemsFor = (t: TriggerDto): MenuItem[] => [
     ...(t.kind !== "schedule" ? [{ label: "Show events", onSelect: () => setViewing(t) }] : []),
-    ...(t.kind !== "schedule" ? [{ label: "Try it without starting a task", onSelect: () => test.mutate(t) }] : []),
-    ...(canRun ? [{ label: t.kind === "event" ? "Run now with the latest event" : "Run now", onSelect: () => fire.mutate(t.id) }] : []),
+    ...(t.kind !== "schedule" && t.kind !== "form" && t.kind !== "chat" ? [{ label: "Try it without starting a task", onSelect: () => test.mutate(t) }] : []),
+    ...(canRun && t.kind !== "form" && t.kind !== "chat" ? [{ label: t.kind === "event" ? "Run now with the latest event" : "Run now", onSelect: () => fire.mutate(t.id) }] : []),
     ...(canEdit
       ? [
-          ...(t.kind === "webhook" ? [{ label: "Show address", onSelect: () => address.mutate(t.id) }] : []),
+          ...(t.kind === "webhook" || t.kind === "form" || t.kind === "chat" ? [{ label: "Show address", onSelect: () => address.mutate(t.id) }] : []),
           { label: "Edit", onSelect: () => onEdit(t) },
           { label: t.enabled ? "Turn off" : "Turn on", onSelect: () => toggle.mutate(t) },
           {

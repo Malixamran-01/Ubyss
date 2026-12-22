@@ -7,6 +7,7 @@ import {
   startAuthorization,
 } from "@modelcontextprotocol/sdk/client/auth.js";
 import type { AuthorizationServerMetadata, OAuthClientInformationMixed, OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js";
+import { HTTP_PRESETS } from "@ubyss/contract";
 import { invalid, type Actor } from "./errors";
 
 /**
@@ -104,6 +105,9 @@ export interface OAuthTarget {
 /** Storage connections (MVP item 10): fixed sign-in addresses and the narrowest scope each service has. */
 const STORAGE_OAUTH: Record<string, { authorize: string; token: string; scope: string; google?: boolean }> = {
   "ubyss/google-drive": { authorize: "https://accounts.google.com/o/oauth2/v2/auth", token: "https://oauth2.googleapis.com/token", scope: "https://www.googleapis.com/auth/drive.file", google: true },
+  // App triggers (MVP item 32): read-only, and only what each watches.
+  "ubyss/google-sheets": { authorize: "https://accounts.google.com/o/oauth2/v2/auth", token: "https://oauth2.googleapis.com/token", scope: "https://www.googleapis.com/auth/spreadsheets.readonly", google: true },
+  "ubyss/google-drive-files": { authorize: "https://accounts.google.com/o/oauth2/v2/auth", token: "https://oauth2.googleapis.com/token", scope: "https://www.googleapis.com/auth/drive.metadata.readonly", google: true },
   "ubyss/dropbox": { authorize: "https://www.dropbox.com/oauth2/authorize", token: "https://api.dropboxapi.com/oauth2/token", scope: "files.content.write files.content.read account_info.read" },
   "ubyss/onedrive": { authorize: "https://login.microsoftonline.com/common/oauth2/v2.0/authorize", token: "https://login.microsoftonline.com/common/oauth2/v2.0/token", scope: "Files.ReadWrite.AppFolder offline_access User.Read" },
 };
@@ -269,10 +273,13 @@ export class OAuthFlows {
       if (!clientId) errors.push("Add the OAuth client ID of the app you registered.");
       if (errors.length) throw invalid(errors);
       const issuer = new URL(authorize).origin;
+      // A preset says how its token endpoint wants the client's secret (MVP item 36).
+      const preset = HTTP_PRESETS.find((p) => p.id === target.config.preset);
+      const secret = target.secrets.clientSecret;
       state = {
         authServer: issuer,
-        metadata: { issuer, authorization_endpoint: authorize, token_endpoint: token, response_types_supported: ["code"] },
-        client: { client_id: clientId, ...(target.secrets.clientSecret ? { client_secret: target.secrets.clientSecret } : {}) },
+        metadata: { issuer, authorization_endpoint: authorize, token_endpoint: token, response_types_supported: ["code"], token_endpoint_auth_methods_supported: [secret ? (preset?.tokenAuth === "basic" ? "client_secret_basic" : "client_secret_post") : "none"] },
+        client: { client_id: clientId, ...(secret ? { client_secret: secret } : {}) },
         redirectUri: this.redirectUri,
       };
       scope = String(target.config.scopes ?? "").trim() || undefined;

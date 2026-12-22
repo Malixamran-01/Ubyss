@@ -94,8 +94,8 @@ export default defineModule({
     id: "ubyss/telegram",
     version: "1.0.0",
     name: "Telegram",
-    description: "A Telegram bot that sends results and approvals to chats. Messages to it start tasks; its buttons answer approvals.",
-    ports: ["channel@1"],
+    description: "A Telegram bot that sends results and approvals to chats. Messages to it start tasks; its buttons answer approvals. Event triggers can start any workflow from its messages and button presses.",
+    ports: ["channel@1", "trigger@1"],
     docks: ["protocol"],
     config: [
       { key: "botToken", label: "Bot token", type: "secret", required: true, help: "From @BotFather: /newbot, then copy the token it gives you." },
@@ -145,6 +145,19 @@ export default defineModule({
 
     return {
       ports: {
+        // Messages and presses come in through the channel (Telegram sends a bot's updates to one place only),
+        // and core hands them to event triggers on this connection (MVP item 32).
+        trigger: {
+          receiveMode: "channel",
+          eventTypes: () => [
+            { type: "message.received", label: "New message", description: "Someone writes to the bot or in a chat it is in",
+              sample: { id: "message:-1001234567890:42", type: "message.received", subject: "-1001234567890", summary: "Can you check today's orders?", actor: { id: "123456789", name: "Ada" },
+                data: { chat: "-1001234567890", text: "Can you check today's orders?", from: { id: "123456789", name: "Ada" }, messageId: "42", thread: null, replyTo: null, direct: false } } },
+            { type: "button.pressed", label: "Button pressed", description: "Someone presses a button under one of the bot's messages",
+              sample: { id: "button:4382bb1f", type: "button.pressed", subject: "-1001234567890", summary: "Pressed approve", actor: { id: "123456789", name: "Ada" },
+                data: { chat: "-1001234567890", button: "approve", from: { id: "123456789", name: "Ada" }, messageId: "43" } } },
+          ],
+        },
         channel: {
           receiveMode: mode,
 

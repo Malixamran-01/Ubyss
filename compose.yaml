@@ -26,6 +26,25 @@ services:
       UBYSS_GOOGLE_CLIENT_SECRET: ${UBYSS_GOOGLE_CLIENT_SECRET:-}
       UBYSS_GITHUB_CLIENT_ID: ${UBYSS_GITHUB_CLIENT_ID:-}
       UBYSS_GITHUB_CLIENT_SECRET: ${UBYSS_GITHUB_CLIENT_SECRET:-}
+      # Starter connections every organisation gets, as JSON: [{"key","moduleId","name","values"}], and the
+      # allowance in USD each organisation may spend on them in all. Empty: none.
+      UBYSS_STARTER_CONNECTIONS: ${UBYSS_STARTER_CONNECTIONS:-}
+      UBYSS_STARTER_ALLOWANCE_USD: ${UBYSS_STARTER_ALLOWANCE_USD:-1}
+      # A signed list of reviewed modules, and the keys trusted to sign it; see docs/integration-catalogue.md.
+      UBYSS_MARKETPLACE_URL: ${UBYSS_MARKETPLACE_URL:-}
+      UBYSS_MARKETPLACE_KEYS: ${UBYSS_MARKETPLACE_KEYS:-}
+      # Prometheus at /metrics with this bearer token; empty keeps it off. compose.scale.yaml adds API replicas and workers.
+      UBYSS_METRICS_TOKEN: ${UBYSS_METRICS_TOKEN:-}
+      # Remove the contents of finished tasks after this many days (cost and timings stay); empty keeps them.
+      UBYSS_RUN_RETENTION_DAYS: ${UBYSS_RUN_RETENTION_DAYS:-}
+      # Phase 8: secret stores on this network, your own brand, and embedding in another product (docs/setup.md).
+      UBYSS_SECRET_STORE_PRIVATE_HOSTS: ${UBYSS_SECRET_STORE_PRIVATE_HOSTS:-}
+      UBYSS_BRAND_NAME: ${UBYSS_BRAND_NAME:-}
+      UBYSS_BRAND_LOGO: ${UBYSS_BRAND_LOGO:-}
+      UBYSS_BRAND_ACCENT: ${UBYSS_BRAND_ACCENT:-}
+      UBYSS_BRAND_POWERED_BY: ${UBYSS_BRAND_POWERED_BY:-}
+      UBYSS_EMBED_ORIGINS: ${UBYSS_EMBED_ORIGINS:-}
+      UBYSS_EMBED_SECRET: ${UBYSS_EMBED_SECRET:-}
     volumes:
       # Holds master.key. Back it up: without it, saved connection secrets cannot be read.
       - conclave-data:/data

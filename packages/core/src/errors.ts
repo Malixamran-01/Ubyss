@@ -24,4 +24,6 @@ export const budgetBlocked = (detail: string) => new UbyssError(402, "Budget rea
 export interface Actor {
   orgId: string;
   userId: string;
+  /** Set for a task's own calls: the workspace it runs in, so connections it may not use are refused. */
+  workspaceId?: string;
 }

@@ -1,4 +1,5 @@
 import * as Icons from "../../ui/icons";
+import { SharingDialog } from "./SharingDialog";
 import { WorkspaceAvatar } from "../../ui/WorkspaceAvatar";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import type {
@@ -10,6 +11,7 @@ import type {
   PolicyEffect,
 } from "@ubyss/contract";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { HTTP_PRESETS } from "@ubyss/contract";
 import { useMemo, useRef, useState } from "react";
 import { api } from "../../lib/api";
 import { useCan, useMe } from "../../lib/auth";
@@ -17,6 +19,8 @@ import { money } from "../../lib/format";
 import { moduleLook, PORT_GROUPS } from "../../lib/palette";
 import { Mark, type MarkName } from "../../ui/marks";
 import { InstallModule } from "./InstallModule";
+import { MarketplaceCard } from "./Marketplace";
+import { CredentialsView, SavedCredentialField } from "./Credentials";
 import { PluginCard, PluginCatalog, signInWithOAuth } from "./PluginCatalog";
 import { plainError } from "../../lib/errors";
 import { LocalModelsWindow, OllamaPanel } from "./LocalModels";
@@ -29,6 +33,7 @@ import {
   Field,
   HoverCard,
   Input,
+  Select,
   Logo,
   type MenuItem,
   Meter,
@@ -39,6 +44,8 @@ import {
   Tile,
   useContextMenu,
   StatusGlyph,
+  Info,
+  Segmented,
 } from "../../ui";
 import { useKept, useKeptFields } from "../../lib/kept";
 
@@ -201,6 +208,7 @@ function ConnectionRow({
   const isLocal = c.moduleId === "ubyss/local-models";
   const isOllama = c.moduleId === "ubyss/ollama";
   const [rateOpen, setRateOpen] = useState(false);
+  const [sharingOpen, setSharingOpen] = useState(false);
   const [modelsOpen, setModelsOpen] = useState(false);
   const [ollamaOpen, setOllamaOpen] = useState(false);
   const [permsOpen, setPermsOpen] = useState(false);
@@ -216,7 +224,7 @@ function ConnectionRow({
   });
   // Local models and Ollama: their models, and Ollama's start button, from the menu too.
   const own: MenuItem[] = [
-    ...(choiceFields.length && canManage
+    ...(choiceFields.length && canManage && !c.starter
       ? [
           {
             label: "Tool permissions…",
@@ -288,6 +296,7 @@ function ConnectionRow({
     ? [
         ...own,
         { label: "Workflow rate limit", onSelect: () => setRateOpen(true) },
+        { label: "Sharing…", onSelect: () => setSharingOpen(true) },
         ...(c.oauth
           ? [
               {
@@ -321,16 +330,22 @@ function ConnectionRow({
           onSelect: () => void navigator.clipboard.writeText(c.id),
           divider: true,
         },
-        {
-          label: "Delete connection…",
-          onSelect: () => setDeleting(true),
-          danger: true,
-          divider: true,
-        },
+        // A starter connection is the server's (MVP item 40): it can be turned off, not deleted.
+        ...(c.starter
+          ? []
+          : [
+              {
+                label: "Delete connection…",
+                onSelect: () => setDeleting(true),
+                danger: true,
+                divider: true,
+              },
+            ]),
       ]
     : [
         ...own,
         ...access,
+        { label: "Sharing…", onSelect: () => setSharingOpen(true) },
         {
           label: "Copy id",
           onSelect: () => void navigator.clipboard.writeText(c.id),
@@ -379,6 +394,10 @@ function ConnectionRow({
             <span className="shrink-0 text-xs text-muted">{c.personal.userId === me.user.id ? "Personal" : c.personal.name}</span>
           ) : c.personal && c.moduleId === "ubyss/gmail" ? (
             <span className="shrink-0 text-xs text-muted">{c.personal.userId === me.user.id ? "Your Gmail" : c.personal.name + "’s Gmail"}</span>
+          ) : c.starter ? (
+            <span className="shrink-0 font-mono text-xs text-muted tabular-nums" title="A starter connection from this server. Every starter connection draws on the same allowance; add your own key to go past it">
+              Starter · {money(Math.max(0, c.starter.allowanceUsd - c.starter.spentUsd))} of {money(c.starter.allowanceUsd)} left
+            </span>
           ) : c.personal ? (
             <span
               className="shrink-0 text-xs text-muted"
@@ -387,6 +406,18 @@ function ConnectionRow({
               {c.personal.userId === me.user.id
                 ? "Your plan"
                 : `${c.personal.name}'s plan`}
+            </span>
+          ) : null}
+          {c.sharing ? (
+            <span className="flex shrink-0 items-center gap-1 text-xs text-muted" title="Only the people and workspaces it is shared with use it">
+              <Icons.TeamIcon size={12} />
+              Shared with <span className="font-mono">{c.sharing.count}</span>
+            </span>
+          ) : null}
+          {c.credentials?.length ? (
+            <span className="flex shrink-0 items-center gap-1 text-xs text-muted" title="Uses a saved credential">
+              <Icons.KeyIcon size={12} />
+              {c.credentials.map((k) => k.name).join(", ")}
             </span>
           ) : null}
         </span>
@@ -474,12 +505,14 @@ function ConnectionRow({
       <MoreButton items={items} title={c.name} label={`More for ${c.name}`} />
       {ctx.menu}
       {rateOpen && <RateDialog c={c} close={() => setRateOpen(false)} />}
+      {sharingOpen && <SharingDialog c={c} onClose={() => setSharingOpen(false)} />}
       {isLocal ? (
         <Modal
           open={modelsOpen}
           onClose={() => setModelsOpen(false)}
           label={`Models on ${c.name}`}
           width={920}
+          height={760}
         >
           <LocalModelsWindow conn={c} onClose={() => setModelsOpen(false)} />
         </Modal>
@@ -490,6 +523,7 @@ function ConnectionRow({
           onClose={() => setOllamaOpen(false)}
           label={`Models on ${c.name}`}
           width={560}
+          height={640}
         >
           <OllamaModels conn={c} onClose={() => setOllamaOpen(false)} />
         </Modal>
@@ -570,7 +604,7 @@ function OllamaModels({
     },
   });
   return (
-    <div className="flex max-h-[720px] min-h-0 shrink flex-col">
+    <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex items-center gap-3 border-b border-line py-4 pr-4 pl-6">
         <h2 className="m-0 flex-1 truncate text-base font-medium">
           Models on {conn.name}
@@ -770,16 +804,13 @@ function ModulePermissions({ mod }: { mod: ModuleDto }) {
   );
 }
 
+/** Any installed module, set up once with its own settings: the "Just this connection" side of Add your own. */
 function AddConnection({
   modules,
   focusRef,
-  onClose,
-  onBack,
 }: {
   modules: ModuleDto[];
   focusRef: React.RefObject<HTMLInputElement | null>;
-  onClose: () => void;
-  onBack: () => void;
 }) {
   const qc = useQueryClient();
   const [search, setSearch] = useKept("connections:manual:search", "");
@@ -836,22 +867,9 @@ function AddConnection({
   });
 
   return (
-    <div className="flex max-h-[720px] min-h-0 shrink flex-col">
-      <div className="flex items-center gap-3 border-b border-line py-4 pr-4 pl-6">
-        <h2 className="m-0 flex-1 text-base font-medium">
-          Set up a module by hand
-        </h2>
-        <CloseButton onClick={onClose} />
-      </div>
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-6 py-5">
-        <button
-          type="button"
-          onClick={onBack}
-          className="-ml-1.5 flex h-8 shrink-0 items-center gap-1 self-start rounded-lg px-1.5 text-[13px] text-ink-2 transition-colors hover:bg-raised hover:text-ink"
-        >
-          <Icons.BackIcon size={16} />
-          All apps
-        </button>
+    <div className="flex min-h-0 flex-1 flex-col">
+      {/* The same window as the app list: the content keeps a reading width, the scrollbar stays at the edge. */}
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto overscroll-contain px-[max(1.5rem,calc((100%-720px)/2))] pt-5">
         {!mod ? (
           <>
             <label htmlFor="conn-search" className="sr-only">
@@ -951,7 +969,10 @@ function AddConnection({
                 size={32}
               />
               <span className="flex min-w-0 flex-1 flex-col">
-                <span className="text-sm text-ink">{mod.name}</span>
+                <span className="flex items-center gap-1.5 text-sm text-ink">
+                  {mod.name}
+                  {mod.description ? <Info label={`About ${mod.name}`}>{mod.description}</Info> : null}
+                </span>
                 <span className="truncate text-xs text-muted">
                   {mod.ports.join(", ")} · {mod.docks[0]} dock
                 </span>
@@ -967,7 +988,6 @@ function AddConnection({
           )}
           {mod ? (
             <>
-              <p className="m-0 -mt-2 text-xs text-muted">{mod.description}</p>
               <ModulePermissions mod={mod} />
               <Field label="Name" htmlFor="conn-name">
                 <Input
@@ -978,7 +998,25 @@ function AddConnection({
                 />
               </Field>
               {mod.configFields.map((f) =>
-                f.type === "choices" ? (
+                f.type === "select" ? (
+                  <Field key={f.key} label={`${f.label}${f.required ? "" : " (optional)"}`} help={f.help} htmlFor={`conn-${f.key}`}>
+                    <div className="flex flex-col gap-1.5">
+                      <Select id={`conn-${f.key}`} value={values[f.key] ?? String(f.default ?? "")} onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))}>
+                        {(f.options ?? []).map((o) => (
+                          <option key={o.value} value={o.value}>
+                            {o.label}
+                          </option>
+                        ))}
+                      </Select>
+                      {/* A ready-made service: where to register the app or find the key (MVP item 36). */}
+                      {f.key === "preset" && HTTP_PRESETS.find((p) => p.id === values.preset) ? (
+                        <a href={HTTP_PRESETS.find((p) => p.id === values.preset)!.docs} target="_blank" rel="noreferrer" className="self-start text-xs text-accent-ink hover:underline">
+                          Where to get the {HTTP_PRESETS.find((p) => p.id === values.preset)!.authType === "oauth2" ? "app's client ID" : "key"}
+                        </a>
+                      ) : null}
+                    </div>
+                  </Field>
+                ) : f.type === "choices" ? (
                   <ChoicesField
                     key={f.key}
                     field={f}
@@ -987,6 +1025,23 @@ function AddConnection({
                       setValues((v) => ({ ...v, [f.key]: next }))
                     }
                   />
+                ) : f.type === "secret" ? (
+                  <Field
+                    key={f.key}
+                    label={`${f.label}${f.required ? "" : " (optional)"}`}
+                    help={f.help}
+                    htmlFor={`conn-${f.key}`}
+                  >
+                    <SavedCredentialField
+                      id={`conn-${f.key}`}
+                      hint={`${mod.id} ${mod.name} ${values.baseUrl ?? ""} ${values.preset ?? ""}`}
+                      required={f.required}
+                      placeholder={f.placeholder ?? "Paste key"}
+                      value={values[f.key] ?? ""}
+                      onChange={(v) => setValues((cur) => ({ ...cur, [f.key]: v }))}
+                      onFill={(more) => setValues((cur) => ({ ...cur, ...Object.fromEntries(Object.entries(more).filter(([k]) => mod.configFields.some((x) => x.key === k))) }))}
+                    />
+                  </Field>
                 ) : (
                   <Field
                     key={f.key}
@@ -997,9 +1052,7 @@ function AddConnection({
                     <Input
                       id={`conn-${f.key}`}
                       type={
-                        f.type === "secret"
-                          ? "password"
-                          : f.type === "number"
+                        f.type === "number"
                             ? "number"
                             : f.type === "url"
                               ? "url"
@@ -1011,9 +1064,7 @@ function AddConnection({
                         f.placeholder ??
                         (f.default !== undefined
                           ? String(f.default)
-                          : f.type === "secret"
-                            ? "Paste key"
-                            : "")
+                          : "")
                       }
                       required={f.required}
                       value={values[f.key] ?? ""}
@@ -1021,7 +1072,7 @@ function AddConnection({
                         setValues((v) => ({ ...v, [f.key]: e.target.value }))
                       }
                       className={
-                        f.type === "secret" ? "font-mono text-[13px]" : ""
+                        ""
                       }
                     />
                   </Field>
@@ -1060,7 +1111,7 @@ function AddConnection({
             </p>
           ) : null}
           {mod ? (
-            <div className="sticky bottom-0 -mx-6 mt-auto flex gap-2 border-t border-line bg-surface px-6 py-4">
+            <div className="sticky bottom-0 z-10 mt-auto flex gap-2 py-4 before:absolute before:inset-y-0 before:-inset-x-[100vw] before:-z-10 before:border-t before:border-line before:bg-surface before:content-['']">
               <Button
                 type="submit"
                 variant="primary"
@@ -1360,14 +1411,13 @@ export function ConnectionsPage() {
     "connections:adding:app",
     null,
   );
-  const [manual, setManual] = useKept("connections:adding:manual", false);
+  // Connections, or the saved credentials they use.
+  const [view, setView] = useKept<"connections" | "credentials">("connections:view", "connections");
+  const creds = useQuery({ queryKey: ["credentials"], queryFn: api.credentials, staleTime: 30_000 });
   const setAdding = (v: boolean) => {
     if (dictation && !v) void navigate({ to: "/connections", search: {}, replace: true });
     setAddingRaw(v);
-    if (!v) {
-      setManual(false);
-      setPick(null);
-    }
+    if (!v) setPick(null);
   };
   const [closed, setClosed] = useState<Record<string, boolean>>(() => {
     try {
@@ -1414,14 +1464,26 @@ export function ConnectionsPage() {
         title="Connections"
         info="The models, agents and tools your workspaces can use. Keys are encrypted and never shared when you publish. Knowledge sources, channels and devices appear as their modules are installed; any module can also run on its own server, as a sidecar, or on a computer through the Local Bridge."
         actions={
-          canManage && modules.data ? (
+          view === "connections" && canManage && modules.data ? (
             <Button variant="primary" onClick={() => setAdding(true)}>
               Add a connection
             </Button>
           ) : null
         }
       />
-      {all.length ? (
+      <div className="-mt-4">
+        <Segmented
+          label="Show"
+          value={view}
+          onChange={setView}
+          options={[
+            { value: "connections", label: "Connections", count: all.length },
+            { value: "credentials", label: "Credentials", ...(creds.data ? { count: creds.data.length } : {}) },
+          ]}
+        />
+      </div>
+      {view === "credentials" ? <CredentialsView /> : null}
+      {view === "connections" && all.length ? (
         <Overview
           all={all}
           groups={groups.filter(([, l]) => l.length)}
@@ -1433,8 +1495,8 @@ export function ConnectionsPage() {
           }}
         />
       ) : null}
-      <NeedsAttention list={needs} />
-      {groups.map(([group, list]) => {
+      {view === "connections" ? <NeedsAttention list={needs} /> : null}
+      {(view === "connections" ? groups : []).map(([group, list]) => {
         const isClosed = !!closed[group];
         const name = PORT_GROUPS[group] ?? group;
         return (
@@ -1494,7 +1556,7 @@ export function ConnectionsPage() {
           </section>
         );
       })}
-      {canManage && modules.data ? (
+      {view === "connections" && canManage && modules.data ? (
         <PopularToAdd
           connected={
             new Set(all.map((c) => c.pluginId).filter((x): x is string => !!x))
@@ -1506,31 +1568,24 @@ export function ConnectionsPage() {
           onBrowse={() => setAdding(true)}
         />
       ) : null}
-      <InstallModule />
+      {view === "connections" ? <InstallModule /> : null}
+      {view === "connections" ? <MarketplaceCard /> : null}
       {modules.data && canManage ? (
         <Modal
           open={adding || !!dictation}
           onClose={() => setAdding(false)}
           label="Add a connection"
-          width={manual && !dictation ? 560 : 980}
+          width={980}
+          height={760}
         >
-          {manual && !dictation ? (
-            <AddConnection
-              modules={modules.data}
-              focusRef={searchRef}
-              onClose={() => setAdding(false)}
-              onBack={() => setManual(false)}
-            />
-          ) : (
-            <PluginCatalog
-              key={dictation ? "speech" : pick?.id ?? "all"}
-              speechOnly={dictation}
-              title={dictation ? "Connect a speech provider" : undefined}
-              initial={dictation ? null : pick}
-              onClose={() => setAdding(false)}
-              onManual={() => setManual(true)}
-            />
-          )}
+          <PluginCatalog
+            key={dictation ? "speech" : pick?.id ?? "all"}
+            speechOnly={dictation}
+            title={dictation ? "Connect a speech provider" : undefined}
+            initial={dictation ? null : pick}
+            onClose={() => setAdding(false)}
+            manual={<AddConnection modules={modules.data} focusRef={searchRef} />}
+          />
         </Modal>
       ) : null}
     </main>

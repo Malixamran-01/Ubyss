@@ -14,6 +14,7 @@ import {
   Button,
   Card,
   cx,
+  Input,
   SectionTitle,
   StatusGlyph,
 } from "../../ui";
@@ -25,6 +26,7 @@ import { useDecide } from "../inbox/ApprovalActions";
 import { useKept } from "../../lib/kept";
 import { useMe } from "../../lib/auth";
 import { NewTaskCard } from "../workspaces/tasks/NewTaskCard";
+import { foldersOf, matchesFilter } from "../workspaces/PlaceDialog";
 
 function Onboarding({
   hasConnection,
@@ -221,7 +223,7 @@ function RunningRow({ run }: { run: RunSummaryDto }) {
             {run.currentStep ? (
               <span className="text-ink-2">{stepLabel(run.currentStep)}</span>
             ) : run.status === "queued" ? (
-              <span>Starting</span>
+              <span>{run.held ? "Waiting for a place" : "Starting"}</span>
             ) : null}
           </span>
         </span>
@@ -286,16 +288,22 @@ export function HomePage() {
   const [, setInboxWs] = useKept("inbox:workspace", "");
   const [allRunning, setAllRunning] = useState(false);
   const [allWorkspaces, setAllWorkspaces] = useState(false);
+  // Find a workspace by name, folder or tag, or show one folder (MVP item 28).
+  const [wsQuery, setWsQuery] = useState("");
+  const [wsFolder, setWsFolder] = useState<string | null>(null);
 
-  const wsList = workspaces.data ?? [];
+  const everyWorkspace = workspaces.data ?? [];
+  const wsFolders = foldersOf(everyWorkspace);
+  const filing = everyWorkspace.length > 6 || wsFolders.length > 0 || everyWorkspace.some((w) => w.tags.length);
+  const wsList = everyWorkspace.filter((w) => (wsFolder === null || w.folder === wsFolder) && matchesFilter(w, wsQuery, null));
   const needsYou = attention.data ?? [];
   const needsCount = counts.data?.attention ?? needsYou.length;
   const running = (active.data ?? []).filter(
     (r) => r.status === "queued" || r.status === "running",
   );
-  const spent = wsList.reduce((n, w) => n + w.monthSpendUsd, 0);
-  const bySpend = [...wsList].sort((a, b) => b.monthSpendUsd - a.monthSpendUsd);
-  const budget = wsList.reduce((n, w) => n + w.budgetMonthUsd, 0);
+  const spent = everyWorkspace.reduce((n, w) => n + w.monthSpendUsd, 0);
+  const bySpend = [...everyWorkspace].sort((a, b) => b.monthSpendUsd - a.monthSpendUsd);
+  const budget = everyWorkspace.reduce((n, w) => n + w.budgetMonthUsd, 0);
   const hasConnection = (connections.data?.length ?? 0) > 0;
   const loaded = connections.isSuccess && workspaces.isSuccess;
   // The first word of the name, unless the name is only an email address.
@@ -352,13 +360,13 @@ export function HomePage() {
         </Figure>
       </div>
 
-      {loaded && (!hasConnection || wsList.length === 0) ? (
+      {loaded && (!hasConnection || everyWorkspace.length === 0) ? (
         <Onboarding
           hasConnection={hasConnection}
-          hasWorkspace={wsList.length > 0}
+          hasWorkspace={everyWorkspace.length > 0}
         />
       ) : null}
-      {wsList.length > 0 ? <StartTask workspaces={wsList} /> : null}
+      {everyWorkspace.length > 0 ? <StartTask workspaces={everyWorkspace} /> : null}
 
       <div className="flex flex-wrap items-start gap-6">
         <div className="flex min-w-0 flex-[999_1_460px] flex-col gap-3">
@@ -414,6 +422,27 @@ export function HomePage() {
 
         <div className="flex max-w-[380px] flex-[1_1_300px] flex-col gap-3">
           <SectionTitle>Workspaces</SectionTitle>
+          {filing ? (
+            <div className="flex flex-col gap-2">
+              <Input aria-label="Find a workspace" placeholder="Find a workspace" value={wsQuery} onChange={(e) => setWsQuery(e.target.value)} />
+              {wsFolders.length ? (
+                <div className="flex flex-wrap gap-1" role="group" aria-label="Show a folder">
+                  {[null, ...wsFolders, ""].map((fo) => (
+                    <button
+                      key={fo ?? "_all"}
+                      type="button"
+                      aria-pressed={wsFolder === fo}
+                      onClick={() => setWsFolder(fo)}
+                      className={cx("h-7 rounded-md px-2 text-[13px] transition-colors", wsFolder === fo ? "bg-selected text-ink" : "text-ink-2 hover:bg-raised")}
+                    >
+                      {fo === null ? "All" : fo || "No folder"}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+          {everyWorkspace.length && !wsList.length ? <p className="m-0 text-[13px] text-muted">No workspaces match</p> : null}
           {wsList.length ? (
             <Card as="section" className="overflow-hidden p-0">
               <ul className="m-0 list-none p-0">
@@ -491,7 +520,7 @@ export function HomePage() {
               Create a workspace
             </span>
           </Link>
-          {wsList.length > 0 ? (
+          {everyWorkspace.length > 0 ? (
             <Card as="section" className="flex flex-col gap-2.5 p-4">
               <div className="flex items-baseline justify-between">
                 <span className="text-sm font-medium">
@@ -505,7 +534,7 @@ export function HomePage() {
                 className="flex h-2 gap-0.5 overflow-hidden rounded-full bg-line-soft"
                 aria-hidden
               >
-                {wsList
+                {everyWorkspace
                   .filter((w) => w.monthSpendUsd > 0)
                   .map((w) => (
                     <span

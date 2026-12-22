@@ -7,7 +7,9 @@ export type UbyssEvent =
   | { type: "step.delta"; runId: string; stepKey: string; text: string }
   | { type: "inbox.updated"; item: InboxItemDto }
   /** Show a desktop notification for this item now (NOTE-003); quiet hours already applied. */
-  | { type: "notification"; item: InboxItemDto };
+  | { type: "notification"; item: InboxItemDto }
+  /** Something Ubyss itself did, for system triggers (MVP item 34). Never sent to browsers. */
+  | { type: "system"; orgId: string; name: string; id: string; workspaceId?: string; summary: string; data: unknown };
 
 export interface EventEnvelope {
   /** Monotonic per instance; clients send their last seq on reconnect. */

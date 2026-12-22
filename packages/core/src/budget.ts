@@ -118,6 +118,24 @@ export async function reserve(q: Queryable, req: ReservationRequest): Promise<st
     throw new NodeCallError("budget_exceeded", `The workspace's monthly budget is reached ($${Math.max(0, monthLeft).toFixed(4)} left).`, false);
   }
 
+  // Starter connections (MVP item 40) draw on one allowance per organisation, for good.
+  if (req.connectionId) {
+    const [st] = await q.query<{ starter: boolean; allowance: string | null; spent: string; held: string }>(
+      `select c.starter_key is not null as starter, o.starter_allowance_usd as allowance,
+              coalesce((select sum(u.cost_usd) from usage_ledger u join connections k on k.id = u.connection_id where k.org_id = c.org_id and k.starter_key is not null), 0) as spent,
+              coalesce((select sum(b.reserved_usd) from budget_reservations b join connections k on k.id = b.connection_id where k.org_id = c.org_id and k.starter_key is not null and b.status = 'held'), 0) as held
+         from connections c join orgs o on o.id = c.org_id where c.id = $1`,
+      [req.connectionId],
+    );
+    if (st?.starter) {
+      const allowance = num(st.allowance);
+      const left = allowance - num(st.spent) - num(st.held);
+      if (req.amountUsd > left + 1e-9) {
+        throw new NodeCallError("budget_exceeded", `The starter allowance is used up ($${Math.max(0, left).toFixed(4)} of $${allowance.toFixed(2)} left). Add your own key in Connections.`, false);
+      }
+    }
+  }
+
   if (req.connectionId) {
     const [conn] = await q.query<{ spend_limit_usd: string | null; spent: string; held: string }>(
       `select c.spend_limit_usd,

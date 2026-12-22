@@ -1,4 +1,17 @@
-import type { SpeechChoice } from "@ubyss/contract";
+/** Evaluation shapes (MVP item 39), as the server sends them. */
+export type EvalScorer =
+  | { kind: "equals" | "contains"; caseSensitive?: boolean }
+  | { kind: "pattern" }
+  | { kind: "json"; field: string }
+  | { kind: "judge"; connectionId: string; model: string; criteria?: string };
+export interface EvalSetInput { taskTypeId: string; name: string; scorer: EvalScorer; rows: { brief: Record<string, string>; expected: string }[] }
+export interface EvalSet { id: string; taskTypeId: string; name: string; scorer: EvalScorer; rows: { id: string; brief: Record<string, string>; expected: string }[]; updatedAt: string }
+export interface EvalRun {
+  id: string; setId: string; target: "saved" | "draft"; scorer: EvalScorer; status: "running" | "done"; score: number | null; scored: number; total: number; costUsd: number; createdAt: string; finishedAt: string | null;
+  results: { rowId: string; runId: string | null; status: "running" | "scored" | "failed"; output: string | null; score: number | null; reason: string | null }[];
+}
+import type { BrandDto, ConnectionSharingDto, GitSettingsDto, GitStatusDto, SecretStoreDto, SecretStoreKind, SecurityReportDto } from "@ubyss/contract";
+import type { SpeechChoice, CredentialDto, CredentialKind, LogStreamConfig, LogStreamDto, LogStreamEvents, LogStreamKind, OrgRunSettingsDto, TaskTypeInsightsDto, TaskTypeRunSettings } from "@ubyss/contract";
 import type {
   CodeSampleDto,
   CodeTryBody,
@@ -46,6 +59,7 @@ import type {
   AgentSkill,
   WorkflowInfo,
   RoleInput,
+  Step,
   TaskTypeInput,
   TemplateDto,
   AlertLevel,
@@ -53,6 +67,10 @@ import type {
   NotificationSettingsDto,
   WorkspaceDetailDto,
   WorkspaceStorageDto,
+  TaskTypeVersionDto,
+  TaskTypeVersionDetailDto,
+  TaskTypeFile,
+  GalleryEntryDto,
   WorkspaceDto,
   TraceDto,
   UsageInsightsDto,
@@ -89,6 +107,11 @@ import type {
   HubRepoDto,
   LocalDownloadDto,
   RunnerStatusDto,
+  PublicFormDto,
+  FormSentDto,
+  AskView,
+  PublicChatDto,
+  ChatMessageDto,
 } from "@ubyss/contract";
 
 /** A paired Local Bridge device (SRS 8.8), with whether it is connected now. */
@@ -250,7 +273,29 @@ export const api = {
   removeVariable: (workspaceId: string | undefined, key: string) =>
     request<void>("DELETE", `${workspaceId ? `/v1/workspaces/${workspaceId}` : "/v1"}/variables/${encodeURIComponent(key)}`),
   /** Trying a code step on sample data (the latest task's, editable), without starting a task. */
-  codeSample: (workspaceId: string, taskType: string) => request<CodeSampleDto>("GET", `/v1/workspaces/${workspaceId}/task-types/${encodeURIComponent(taskType)}/sample`),
+  codeSample: (workspaceId: string, taskType: string, runId?: string) =>
+    request<CodeSampleDto>("GET", `/v1/workspaces/${workspaceId}/task-types/${encodeURIComponent(taskType)}/sample${runId ? `?runId=${encodeURIComponent(runId)}` : ""}`),
+  /** Test the draft (MVP item 21): a real task from it, stopping after `until`, with pins standing in for steps. */
+  testTaskType: (workspaceId: string, taskType: string, body: { brief: Record<string, string>; until?: string }) =>
+    request<RunDetailDto>("POST", `/v1/workspaces/${workspaceId}/task-types/${encodeURIComponent(taskType)}/test`, body),
+  // Live choices for a typed tool field (MVP item 35).
+  toolOptions: (connectionId: string, tool: string, field: string, values: Record<string, string>) =>
+    request<{ value: string; label: string }[]>("POST", `/v1/connections/${connectionId}/tools/${encodeURIComponent(tool)}/options`, { field, values }),
+  // Embedded chats (MVP item 30): public, the address is the permission; a conversation also needs its secret.
+  chat: (token: string) => request<PublicChatDto>("GET", `/v1/chats/${encodeURIComponent(token)}`),
+  openChat: (token: string) => request<{ sessionId: string; secret: string }>("POST", `/v1/chats/${encodeURIComponent(token)}/sessions`, {}),
+  chatMessages: (token: string, sessionId: string, secret: string) =>
+    request<ChatMessageDto[]>("GET", `/v1/chats/${encodeURIComponent(token)}/sessions/${sessionId}/messages`, undefined, { "x-chat-secret": secret }),
+  sendChat: (token: string, sessionId: string, secret: string, text: string) =>
+    request<ChatMessageDto[]>("POST", `/v1/chats/${encodeURIComponent(token)}/sessions/${sessionId}/messages`, { text }, { "x-chat-secret": secret }),
+  // Ask steps' reply page (MVP item 31): public, the link is the permission.
+  ask: (token: string) => request<AskView>("GET", `/v1/asks/${encodeURIComponent(token)}`),
+  answerAsk: (token: string, body: { answer?: string; answers?: Record<string, string> }) => request<void>("POST", `/v1/asks/${encodeURIComponent(token)}`, body),
+  // Hosted forms (MVP item 29): public, the address is the permission.
+  form: (token: string) => request<PublicFormDto>("GET", `/v1/forms/${encodeURIComponent(token)}`),
+  sendForm: (token: string, answers: Record<string, string>) => request<FormSentDto>("POST", `/v1/forms/${encodeURIComponent(token)}`, { answers }),
+  formUpload: (token: string, file: File) =>
+    request<{ link: string }>("POST", `/v1/forms/${encodeURIComponent(token)}/files?name=${encodeURIComponent(file.name)}`, file.type ? file : new Blob([file], { type: "application/octet-stream" })),
   /** A file for a brief's file field; the task that uses it keeps it. */
   uploadFile: (workspaceId: string, file: File) =>
     request<FileDto>("POST", `/v1/workspaces/${workspaceId}/files?name=${encodeURIComponent(file.name)}`, file.type ? file : new Blob([file], { type: "application/octet-stream" })),
@@ -317,6 +362,24 @@ export const api = {
 
   modules: () => request<ModuleDto[]>("GET", "/v1/modules"),
   templates: () => request<TemplateDto[]>("GET", "/v1/templates"),
+  // Saved credentials, used by connections through references.
+  credentials: () => request<CredentialDto[]>("GET", "/v1/credentials"),
+  createCredential: (body: { name: string; kind: CredentialKind; service: string | null; values: Record<string, string>; allowedHosts: string[] | null }) =>
+    request<CredentialDto>("POST", "/v1/credentials", body),
+  updateCredential: (id: string, body: { name?: string; values?: Record<string, string>; allowedHosts?: string[] | null }) =>
+    request<CredentialDto>("PATCH", `/v1/credentials/${id}`, body),
+  deleteCredential: (id: string) => request<void>("DELETE", `/v1/credentials/${id}`),
+  // The module marketplace (MVP item 41).
+  marketplace: () =>
+    request<{
+      configured: boolean;
+      enabled: boolean;
+      signedBy: string | null;
+      issuedAt: string | null;
+      modules: { id: string; name: string; version: string; description: string; publisher: string; ports: string[]; homepage?: string; installedVersion: string | null; verified: boolean }[];
+    }>("GET", "/v1/marketplace"),
+  inspectMarket: (id: string) => request<{ module: ModuleDto; replaces: string | null; blocked: string | null }>("POST", `/v1/marketplace/${id}/inspect`),
+  installMarket: (id: string) => request<ModuleDto>("POST", `/v1/marketplace/${id}/install`),
   // Modules installed from the app (MOD-002).
   moduleUploads: () =>
     request<{
@@ -459,6 +522,15 @@ export const api = {
     request<ModelInfo[]>("GET", `/v1/connections/${id}/models`),
   tools: (id: string) =>
     request<ToolInfo[]>("GET", `/v1/connections/${id}/tools`),
+  // Evaluations (MVP item 39).
+  evals: (workspaceId: string, taskTypeId: string) => request<EvalSet[]>("GET", `/v1/workspaces/${workspaceId}/evals?taskType=${encodeURIComponent(taskTypeId)}`),
+  saveEval: (workspaceId: string, id: string | null, body: EvalSetInput) =>
+    id ? request<EvalSet>("PUT", `/v1/workspaces/${workspaceId}/evals/${id}`, body) : request<EvalSet>("POST", `/v1/workspaces/${workspaceId}/evals`, body),
+  deleteEval: (workspaceId: string, id: string) => request<void>("DELETE", `/v1/workspaces/${workspaceId}/evals/${id}`),
+  startEval: (workspaceId: string, id: string, target: "saved" | "draft") => request<EvalRun>("POST", `/v1/workspaces/${workspaceId}/evals/${id}/runs`, { target }),
+  evalRuns: (workspaceId: string, id: string) => request<EvalRun[]>("GET", `/v1/workspaces/${workspaceId}/evals/${id}/runs`),
+  collections: (workspaceId: string) =>
+    request<{ name: string; docs: number; chunks: number; model: string; updatedAt: string }[]>("GET", `/v1/workspaces/${workspaceId}/collections`),
   sources: (id: string) =>
     request<KnowledgeSource[]>("GET", `/v1/connections/${id}/sources`),
   skills: (id: string) =>
@@ -583,6 +655,71 @@ export const api = {
       `/v1/workspaces/${workspaceId}/task-types/${encodeURIComponent(key)}`,
       body,
     ),
+  // The editor assistant (MVP item 26).
+  assistantDraft: (workspaceId: string, description: string) =>
+    request<{ file: TaskTypeFile; problems: string[]; costUsd: number; role: string }>("POST", `/v1/workspaces/${workspaceId}/assistant/draft`, { description }),
+  assistantExplain: (workspaceId: string, runId: string, stepKey: string) =>
+    request<{ explanation: string; fix: Step | null; costUsd: number; role: string }>("POST", `/v1/workspaces/${workspaceId}/assistant/explain`, { runId, stepKey }),
+  // A task type as an MCP tool (MVP item 33).
+  /** A task type's limit on tasks running at once, retention and minutes saved (Phase 7). */
+  setRunSettings: (workspaceId: string, key: string, settings: TaskTypeRunSettings) =>
+    request<WorkspaceDetailDto>("PUT", `/v1/workspaces/${workspaceId}/task-types/${encodeURIComponent(key)}/run-settings`, settings),
+  runLimit: () => request<OrgRunSettingsDto>("GET", "/v1/org/run-limit"),
+  setRunLimit: (maxRunning: number | null) => request<OrgRunSettingsDto>("PUT", "/v1/org/run-limit", { maxRunning }),
+  taskTypeInsights: (days: number) => request<TaskTypeInsightsDto>("GET", `/v1/insights/task-types?days=${days}`),
+  logStreams: () => request<LogStreamDto[]>("GET", "/v1/log-streams"),
+  createLogStream: (body: { name: string; kind: LogStreamKind; events: LogStreamEvents; config: LogStreamConfig; secret?: string }) =>
+    request<LogStreamDto>("POST", "/v1/log-streams", body),
+  updateLogStream: (id: string, body: { name?: string; events?: LogStreamEvents; config?: LogStreamConfig; secret?: string; enabled?: boolean }) =>
+    request<LogStreamDto>("PATCH", `/v1/log-streams/${id}`, body),
+  deleteLogStream: (id: string) => request<void>("DELETE", `/v1/log-streams/${id}`),
+  testLogStream: (id: string) => request<{ ok: boolean; detail: string }>("POST", `/v1/log-streams/${id}/test`),
+  // Phase 8: secret stores, sharing per connection, the security check, Git environments and the brand.
+  secretStores: () => request<SecretStoreDto[]>("GET", "/v1/secret-stores"),
+  createSecretStore: (body: { key: string; name: string; kind: SecretStoreKind; config: Record<string, string>; secret?: string }) => request<SecretStoreDto>("POST", "/v1/secret-stores", body),
+  updateSecretStore: (id: string, body: { name?: string; config?: Record<string, string>; secret?: string }) => request<SecretStoreDto>("PATCH", `/v1/secret-stores/${id}`, body),
+  deleteSecretStore: (id: string) => request<void>("DELETE", `/v1/secret-stores/${id}`),
+  secretStoreNames: (id: string) => request<{ names: string[] }>("POST", `/v1/secret-stores/${id}/names`),
+  connectionSharing: (id: string) => request<ConnectionSharingDto>("GET", `/v1/connections/${id}/sharing`),
+  setConnectionSharing: (id: string, body: { access: "org" | "restricted"; shares: { kind: "user" | "workspace"; id: string; level: "use" | "edit" }[] }) =>
+    request<ConnectionSharingDto>("PUT", `/v1/connections/${id}/sharing`, body),
+  securityCheck: () => request<SecurityReportDto>("GET", "/v1/security/check"),
+  gitSettings: () => request<GitSettingsDto>("GET", "/v1/git/settings"),
+  setGitSettings: (body: { repoUrl?: string | null; branch?: string; authorName?: string; authorEmail?: string; username?: string | null; token?: string; readOnly?: boolean }) =>
+    request<GitSettingsDto>("PUT", "/v1/git/settings", body),
+  gitStatus: () => request<GitStatusDto & { conflicts: string[] }>("GET", "/v1/git/status"),
+  gitPush: (body: { message?: string; force?: boolean }) => request<GitStatusDto & { conflicts: string[]; pushed: number }>("POST", "/v1/git/push", body),
+  gitPull: (body: { force?: boolean }) => request<GitStatusDto & { conflicts: string[]; pulled: number; problems: string[] }>("POST", "/v1/git/pull", body),
+  brand: () => request<BrandDto>("GET", "/v1/brand"),
+  offerAsTool: (workspaceId: string, key: string, on: boolean) =>
+    request<WorkspaceDetailDto>("PUT", `/v1/workspaces/${workspaceId}/task-types/${encodeURIComponent(key)}/mcp`, { on }),
+  // Folders and tags (MVP item 28).
+  placeWorkspace: (workspaceId: string, body: { folder: string; tags: string[] }) =>
+    request<WorkspaceDetailDto>("PUT", `/v1/workspaces/${workspaceId}/place`, body),
+  placeTaskType: (workspaceId: string, key: string, body: { folder: string; tags: string[] }) =>
+    request<WorkspaceDetailDto>("PUT", `/v1/workspaces/${workspaceId}/task-types/${encodeURIComponent(key)}/place`, body),
+  // The template gallery (MVP item 27).
+  gallery: () => request<GalleryEntryDto[]>("GET", "/v1/task-type-gallery"),
+  addFromGallery: (workspaceId: string, key: string) =>
+    request<{ workspace: WorkspaceDetailDto; key: string; rolesAdded: string[] }>("POST", `/v1/workspaces/${workspaceId}/task-types/gallery/${encodeURIComponent(key)}`, {}),
+  // Task type files (MVP item 24).
+  exportTaskType: (workspaceId: string, key: string) =>
+    request<TaskTypeFile>("GET", `/v1/workspaces/${workspaceId}/task-types/${encodeURIComponent(key)}/export`),
+  importTaskType: (workspaceId: string, body: { url: string } | { file: unknown }) =>
+    request<{ workspace: WorkspaceDetailDto; key: string; rolesAdded: string[] }>("POST", `/v1/workspaces/${workspaceId}/task-types/import`, body),
+  // Drafts and versions (MVP item 23).
+  saveDraft: (workspaceId: string, key: string, body: TaskTypeInput) =>
+    request<WorkspaceDetailDto>("PUT", `/v1/workspaces/${workspaceId}/task-types/${encodeURIComponent(key)}/draft`, body),
+  discardDraft: (workspaceId: string, key: string) =>
+    request<WorkspaceDetailDto>("DELETE", `/v1/workspaces/${workspaceId}/task-types/${encodeURIComponent(key)}/draft`),
+  publishTaskType: (workspaceId: string, key: string, note: string) =>
+    request<WorkspaceDetailDto>("POST", `/v1/workspaces/${workspaceId}/task-types/${encodeURIComponent(key)}/publish`, { note }),
+  taskTypeVersions: (workspaceId: string, key: string) =>
+    request<TaskTypeVersionDto[]>("GET", `/v1/workspaces/${workspaceId}/task-types/${encodeURIComponent(key)}/versions`),
+  taskTypeVersion: (workspaceId: string, key: string, version: number) =>
+    request<TaskTypeVersionDetailDto>("GET", `/v1/workspaces/${workspaceId}/task-types/${encodeURIComponent(key)}/versions/${version}`),
+  restoreVersion: (workspaceId: string, key: string, version: number) =>
+    request<WorkspaceDetailDto>("POST", `/v1/workspaces/${workspaceId}/task-types/${encodeURIComponent(key)}/versions/${version}/restore`, {}),
   deleteTaskType: (workspaceId: string, key: string) =>
     request<WorkspaceDetailDto>(
       "DELETE",

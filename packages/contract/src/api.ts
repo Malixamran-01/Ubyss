@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { CostSource } from "./call";
+import type { TaskTypeRunSettings } from "./production";
 import type {
   Decider,
   InputField,
@@ -29,8 +30,8 @@ export interface ModuleDto {
 export interface ConfigFieldDto {
   key: string;
   label: string;
-  /** choices: tick any of `options`; sent and stored as the ticked values, comma-separated. */
-  type: "string" | "url" | "secret" | "number" | "choices";
+  /** choices: tick any of `options`; sent and stored as the ticked values, comma-separated. select: pick one. */
+  type: "string" | "url" | "secret" | "number" | "choices" | "select";
   required: boolean;
   placeholder?: string;
   help?: string;
@@ -50,6 +51,8 @@ export type ConnectionStatus =
 
 export interface ConnectionDto {
   callsPerMinute?: number | null;
+  /** Set when only the people and workspaces it is shared with may use it (MVP item 49). */
+  sharing?: { access: "restricted"; count: number };
   /** The ports this connection provides. For a dock, what its module said in the last test. */
   ports: PortRef[];
   /** Remote, sidecar and bridge docks: the module behind the dock, from the last test. */
@@ -89,6 +92,10 @@ export interface ConnectionDto {
    * person starts use it, and only they can sign it in.
    */
   personal?: { userId: string; name: string };
+  /** A starter connection the server keeps (MVP item 40): the organisation's allowance on all of them, and what is spent. */
+  starter?: { allowanceUsd: number; spentUsd: number };
+  /** Saved credentials its secret fields point at. */
+  credentials?: { id: string; name: string }[];
 }
 
 /** The shelves of the plugin catalogue. */
@@ -228,11 +235,42 @@ export interface TaskTypeDto {
   id: string;
   key: string;
   name: string;
+  /** One level of folders and free tags (MVP item 28). "" is no folder. */
+  folder: string;
+  tags: string[];
+  /** Offered as a tool at the workspace's MCP address (MVP item 33). */
+  mcp: boolean;
   description: string;
   inputFields: InputField[];
   steps: Step[];
   /** The whole definition, with its output step and editor layout. */
   workflow: WorkflowDefinition;
+  /** The published version tasks run (MVP item 23). */
+  version: number;
+  /** Limits, retention and minutes saved (Phase 7). */
+  runs: TaskTypeRunSettings;
+  /** Changes saved in the editor but not yet published, and what stops publishing them. */
+  draft: (TaskTypeInput & { problems: string[]; savedAt: string }) | null;
+}
+
+/** One published version of a task type. */
+export interface TaskTypeVersionDto {
+  version: number;
+  key: string;
+  name: string;
+  note: string;
+  publishedAt: string;
+  /** Who published it, when known. */
+  by: string | null;
+  steps: number;
+}
+
+export interface TaskTypeVersionDetailDto {
+  version: number;
+  note: string;
+  publishedAt: string;
+  by: string | null;
+  taskType: TaskTypeInput;
 }
 
 /** A task type another workflow can call as a sub-task. */
@@ -275,6 +313,9 @@ export interface RoleInput {
 }
 
 export interface WorkspaceDto {
+  /** One level of folders and free tags, for finding it in a long list (MVP item 28). "" is no folder. */
+  folder: string;
+  tags: string[];
   /** Two-digit preset or the revision of a workspace image. */
   avatar?: string | null;
   plannerEnabled: boolean;
@@ -455,6 +496,12 @@ export interface RunSummaryDto {
   resumes?: number;
   /** The person who started it; absent when a schedule, webhook, channel or event did. Its approvals wait on them. */
   createdBy?: { id: string; name: string };
+  /** A test run from the editor: it ran the draft, and pinned outputs stood in for some steps. */
+  test?: true;
+  /** Queued behind a limit on tasks running at once: the organisation's or its task type's (MVP item 43). */
+  held?: { by: "organisation" | "task type"; since: string };
+  /** Its contents were removed by its task type's retention (MVP item 44); cost and timings stay. */
+  prunedAt?: string;
 }
 
 export interface RunDetailDto extends RunSummaryDto {
@@ -1089,9 +1136,92 @@ export interface TriggerOptions {
   maxPerHour?: number;
   /** Hold an event when two almost the same (ids, times and numbers aside) started tasks in the last hour. On by default. */
   holdRepeats?: boolean;
+  /** Form triggers: the title and the pages around the fields. */
+  form?: FormSettings;
+  /** Chat triggers: the chat's title, greeting, the sites that may embed it, and who answers. */
+  chat?: ChatSettings;
 }
 
-export type TriggerKind = "schedule" | "webhook" | "event";
+export type TriggerKind = "schedule" | "webhook" | "event" | "system" | "form" | "chat";
+
+/** An embeddable chat (MVP item 30). Each message starts a task, or a role answers it directly. */
+export interface ChatSettings {
+  title: string;
+  /** The first message, from the chat. */
+  greeting?: string;
+  /** Sites that may show the chat in a frame, like https://example.com. Empty: only its own page. */
+  origins: string[];
+  /** Answer with this model role directly, keeping the conversation, instead of starting a task. */
+  roleKey?: string;
+}
+
+export interface PublicChatDto {
+  title: string;
+  greeting: string;
+}
+
+export interface ChatMessageDto {
+  id: string;
+  role: "user" | "assistant";
+  text: string;
+  status: "pending" | "done" | "failed";
+  at: string;
+}
+
+/** A hosted form (MVP item 29): the task type's brief fields, split into pages by each field's `page`. */
+export interface FormSettings {
+  title: string;
+  /** Markdown above the first page. */
+  intro?: string;
+  /** Markdown on the page shown after sending. */
+  finish?: string;
+  /** Instead of the finish page, go to this address. */
+  redirect?: string;
+}
+
+/** What a public form page needs, and nothing else about the workspace. */
+export interface PublicFormDto {
+  title: string;
+  intro: string;
+  fields: InputField[];
+  pages: number;
+}
+
+/** What an ask step's reply page shows (MVP item 31). */
+export interface AskView {
+  question: string;
+  reply: "text" | "choice" | "form";
+  choices: string[];
+  fields: InputField[];
+  workspace: string;
+  deadline: string;
+  /** Already answered, or past its deadline: the page says so and takes nothing. */
+  closed: "answered" | "expired" | null;
+}
+
+export interface FormSentDto {
+  finish: string;
+  redirect: string | null;
+}
+
+/**
+ * What Ubyss itself reports, for "system" triggers (MVP item 34). A task that fails can start an error workflow;
+ * a task that a task.failed trigger started never sets off that trigger again.
+ */
+export const SYSTEM_EVENTS = [
+  {
+    type: "task.failed",
+    label: "A task failed",
+    sample: { workspaceId: "", task: { id: "", title: "Weekly report", taskType: "weekly-report", link: "/tasks/…" }, error: "The model refused", step: "draft" },
+  },
+  {
+    type: "task_type.published",
+    label: "A task type was published",
+    sample: { workspaceId: "", taskType: { key: "weekly-report", name: "Weekly report", version: 3 }, by: "Asha" },
+  },
+  { type: "ubyss.started", label: "Ubyss started", sample: { startedAt: "2026-12-22T09:00:00.000Z", version: "" } },
+] as const;
+export type SystemEventType = (typeof SYSTEM_EVENTS)[number]["type"];
 
 export interface TriggerDto {
   id: string;
@@ -1163,7 +1293,7 @@ export interface TriggerSourceDto {
   connectionId: string;
   connectionName: string;
   moduleName: string;
-  receiveMode: "webhook" | "poll";
+  receiveMode: "webhook" | "poll" | "channel";
   eventTypes: { type: string; label: string; description?: string; sample: unknown }[];
   /** Where the other system sends events (webhook sources), for people who manage connections. */
   hookUrl: string | null;
@@ -1760,10 +1890,30 @@ export const variableInputSchema = z.object({
 export type VariableInput = z.infer<typeof variableInputSchema>;
 
 /** Sample data for trying a code step: the brief and the step outputs (as text) of the task type's latest task. */
+/** Where a workspace or task type is filed (MVP item 28). */
+export interface PlaceInput {
+  folder: string;
+  tags: string[];
+}
+
+/** A template in the gallery (MVP item 27). */
+export interface GalleryEntryDto {
+  key: string;
+  name: string;
+  summary: string;
+  tags: string[];
+  steps: number;
+  roles: string[];
+}
+
 export interface CodeSampleDto {
   input: Record<string, string>;
   steps: Record<string, string>;
-  from: { runId: string; title: string; at: string } | null;
+  /** What each step was given when it ran (its rendered prompt, request or arguments), by step key. */
+  stepInputs?: Record<string, unknown>;
+  from: { runId: string; title: string; at: string; status?: string } | null;
+  /** The step the task failed at, when it failed. */
+  failed?: { stepKey: string; error: string };
 }
 export interface CodeTryBody {
   code: string;

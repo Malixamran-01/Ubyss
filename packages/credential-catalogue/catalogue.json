@@ -1,0 +1,6563 @@
+{
+ "license": "CC0-1.0",
+ "sources": {
+  "apisGuru": {
+   "name": "APIs.guru openapi-directory",
+   "url": "https://github.com/APIs-guru/openapi-directory",
+   "license": "CC0-1.0"
+  },
+  "simpleIcons": {
+   "name": "simple-icons",
+   "version": "16.41.0",
+   "url": "https://github.com/simple-icons/simple-icons",
+   "license": "CC0-1.0"
+  }
+ },
+ "count": 329,
+ "services": [
+  {
+   "id": "1-000-000-recipe-and-grocery-list",
+   "name": "1,000,000+ Recipe and Grocery List",
+   "kind": "header",
+   "hosts": [
+    "bigoven.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "X-BigOven-API-Key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "bigoven.com",
+    "spec": "http://api2.bigoven.com/swagger/docs/partner"
+   }
+  },
+  {
+   "id": "1password",
+   "name": "1Password",
+   "kind": "key",
+   "hosts": [
+    "1password.com",
+    "1password.ca",
+    "1password.eu"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization",
+    "prefix": "Bearer "
+   },
+   "icon": {
+    "slug": "1password",
+    "color": "#145FE4"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "1password.com:events",
+    "spec": "https://i.1password.com/media/1password-events-reporting/1password-events-api.yaml"
+   }
+  },
+  {
+   "id": "account-and-transaction",
+   "name": "Account and Transaction",
+   "kind": "header",
+   "hosts": [
+    "nbg.gr"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Client-Id"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "nbg.gr",
+    "spec": "https://developer.nbg.gr/api.gateway/publicportal/sites/default/files/2020-09/NBGSwagger-account-and_transaction_api_specification_uk-v3.1.5-swagger%20%284%29.yaml"
+   }
+  },
+  {
+   "id": "account-and-transaction-oauth",
+   "name": "Account and Transaction OAuth app",
+   "kind": "oauth-app",
+   "hosts": [
+    "nbg.gr"
+   ],
+   "oauth": {
+    "flow": "authorizationCode",
+    "authorizationUrl": "https://my.nbg.gr/identity/connect/authorize",
+    "tokenUrl": "https://my.nbg.gr/identity/connect/token",
+    "scopes": [
+     "accounts offline_access",
+     "sandbox-uk-account-info-api-v1 offline_access"
+    ]
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "nbg.gr",
+    "spec": "https://developer.nbg.gr/api.gateway/publicportal/sites/default/files/2020-09/NBGSwagger-account-and_transaction_api_specification_uk-v3.1.5-swagger%20%284%29.yaml"
+   }
+  },
+  {
+   "id": "adafruit",
+   "name": "Adafruit",
+   "kind": "key",
+   "hosts": [
+    "adafruit.com"
+   ],
+   "sentAs": {
+    "in": "query",
+    "name": "X-AIO-Key"
+   },
+   "icon": {
+    "slug": "adafruit",
+    "color": "#000000"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "adafruit.com",
+    "spec": "https://raw.githubusercontent.com/adafruit/io-api/gh-pages/v2.json"
+   }
+  },
+  {
+   "id": "adyen",
+   "name": "Adyen",
+   "kind": "header",
+   "hosts": [
+    "adyen.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "X-API-Key"
+   },
+   "icon": {
+    "slug": "adyen",
+    "color": "#0ABF53"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "adyen.com:FundService",
+    "spec": "https://raw.githubusercontent.com/Adyen/adyen-openapi/main/json/FundService-v6.json"
+   }
+  },
+  {
+   "id": "aggregators",
+   "name": "Aggregators",
+   "kind": "header",
+   "hosts": [
+    "zeno.fm"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "x-zeno-api-key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "zeno.fm",
+    "spec": "https://api.zeno.fm/v3/api-docs"
+   }
+  },
+  {
+   "id": "aiception-interactive",
+   "name": "AIception Interactive",
+   "kind": "basic",
+   "hosts": [
+    "aiception.com"
+   ],
+   "source": {
+    "from": "apis.guru",
+    "api": "aiception.com",
+    "spec": "https://aiception.com/static/swagger.json"
+   }
+  },
+  {
+   "id": "airports",
+   "name": "Airports",
+   "kind": "key",
+   "hosts": [
+    "transavia.com"
+   ],
+   "sentAs": {
+    "in": "query",
+    "name": "subscription-key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "transavia.com",
+    "spec": "https://developer.transavia.com/docs/services/58d8bca5a9e6241bac7e89d8/export?DocumentFormat=Swagger"
+   }
+  },
+  {
+   "id": "amazon-web-services",
+   "name": "Amazon Web Services",
+   "kind": "key",
+   "hosts": [
+    "amazonaws.com",
+    "amazonaws.com.cn"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "amazonaws.com:apigateway",
+    "spec": "https://raw.githubusercontent.com/aws/aws-sdk-js/master/apis/apigateway-2015-07-09.normal.json"
+   }
+  },
+  {
+   "id": "apacta",
+   "name": "Apacta",
+   "kind": "key",
+   "hosts": [
+    "apacta.com"
+   ],
+   "sentAs": {
+    "in": "query",
+    "name": "api_token"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "apacta.com",
+    "spec": "http://apidoc.apacta.com/swagger.yaml"
+   }
+  },
+  {
+   "id": "api-setu",
+   "name": "API Setu",
+   "kind": "header",
+   "hosts": [
+    "apisetu.gov.in"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "X-APISETU-APIKEY"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "apisetu.gov.in:cisce",
+    "spec": "https://apisetu.gov.in/api_specification_v8/cisce.yaml"
+   }
+  },
+  {
+   "id": "api-ebay-com-oauth",
+   "name": "api.ebay.com OAuth app",
+   "kind": "oauth-app",
+   "hosts": [
+    "ebay.com"
+   ],
+   "oauth": {
+    "flow": "authorizationCode",
+    "authorizationUrl": "https://auth.ebay.com/oauth2/authorize",
+    "tokenUrl": "https://api.ebay.com/identity/v1/oauth2/token",
+    "scopes": [
+     "https://api.ebay.com/oauth/api_scope/sell.account",
+     "https://api.ebay.com/oauth/api_scope/sell.account.readonly"
+    ]
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "api.ebay.com:sell-account",
+    "spec": "https://developer.ebay.com/api-docs/master/sell/account/openapi/3/sell_account_v1_oas3.json"
+   }
+  },
+  {
+   "id": "api-video",
+   "name": "api.video",
+   "kind": "key",
+   "hosts": [
+    "api.video"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization",
+    "prefix": "Bearer "
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "api.video",
+    "spec": "https://docs.api.video/openapi/5f0d4679158b8d006ea6f068"
+   }
+  },
+  {
+   "id": "api2pdf-pdf-generation-powered-by-aws-lambda",
+   "name": "Api2Pdf - PDF Generation, Powered by AWS Lambda",
+   "kind": "key",
+   "hosts": [
+    "api2pdf.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "api2pdf.com",
+    "spec": "https://app.swaggerhub.com/apiproxy/schema/file/api2pdf/api2pdf/1.0.0/swagger.json"
+   }
+  },
+  {
+   "id": "apidapp",
+   "name": "ApiDapp",
+   "kind": "header",
+   "hosts": [
+    "apidapp.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "X-Api-Key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "apidapp.com",
+    "spec": "https://apidapp.s3.amazonaws.com/ApiDapp-Start-swagger-7/ApiDapp-Start-swagger+(7).json"
+   }
+  },
+  {
+   "id": "apideck",
+   "name": "Apideck",
+   "kind": "key",
+   "hosts": [
+    "apideck.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "apideck.com:ats",
+    "spec": "https://raw.githubusercontent.com/apideck-libraries/openapi-specs/master/ats.yml"
+   }
+  },
+  {
+   "id": "apimatic",
+   "name": "APIMATIC",
+   "kind": "key",
+   "hosts": [
+    "apimatic.io"
+   ],
+   "sentAs": {
+    "in": "query",
+    "name": "apikey"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "apimatic.io",
+    "spec": "https://raw.githubusercontent.com/Mermade/open_api_specifications/master/APIMATIC%20API%20Transformer/swagger.json"
+   }
+  },
+  {
+   "id": "apiz-oauth",
+   "name": "Apiz OAuth app",
+   "kind": "oauth-app",
+   "hosts": [
+    "ebay.com"
+   ],
+   "oauth": {
+    "flow": "authorizationCode",
+    "authorizationUrl": "https://auth.ebay.com/oauth2/authorize",
+    "tokenUrl": "https://api.ebay.com/identity/v1/oauth2/token",
+    "scopes": [
+     "https://api.ebay.com/oauth/api_scope/commerce.identity.address.readonly",
+     "https://api.ebay.com/oauth/api_scope/commerce.identity.email.readonly",
+     "https://api.ebay.com/oauth/api_scope/commerce.identity.name.readonly",
+     "https://api.ebay.com/oauth/api_scope/commerce.identity.phone.readonly",
+     "https://api.ebay.com/oauth/api_scope/commerce.identity.readonly",
+     "https://api.ebay.com/oauth/api_scope/commerce.identity.status.readonly"
+    ]
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "apiz.ebay.com:commerce-identity",
+    "spec": "https://developer.ebay.com/api-docs/master/commerce/identity/openapi/3/commerce_identity_v1_oas3.json"
+   }
+  },
+  {
+   "id": "app-center-client",
+   "name": "App Center Client",
+   "kind": "header",
+   "hosts": [
+    "appcenter.ms"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "X-API-Token"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "appcenter.ms",
+    "spec": "https://api.appcenter.ms/preview/swagger.json"
+   }
+  },
+  {
+   "id": "apple",
+   "name": "Apple",
+   "kind": "key",
+   "hosts": [
+    "apple.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization",
+    "prefix": "Bearer "
+   },
+   "icon": {
+    "slug": "apple",
+    "color": "#000000"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "apple.com:app-store-connect"
+   }
+  },
+  {
+   "id": "appveyor",
+   "name": "AppVeyor",
+   "kind": "key",
+   "hosts": [
+    "appveyor.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization"
+   },
+   "icon": {
+    "slug": "appveyor",
+    "color": "#00B3E0"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "appveyor.com",
+    "spec": "https://raw.githubusercontent.com/kevinoid/appveyor-swagger/master/swagger.yaml"
+   }
+  },
+  {
+   "id": "appwrite",
+   "name": "Appwrite",
+   "kind": "header",
+   "hosts": [
+    "appwrite.io"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "X-Appwrite-JWT"
+   },
+   "icon": {
+    "slug": "appwrite",
+    "color": "#FD366E"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "appwrite.io:client",
+    "spec": "https://appwrite.io/specs/open-api3?platform=client"
+   }
+  },
+  {
+   "id": "art19-content",
+   "name": "ART19 Content",
+   "kind": "key",
+   "hosts": [
+    "art19.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "art19.com",
+    "spec": "https://art19.com/swagger_json/external/content.json"
+   }
+  },
+  {
+   "id": "article-rewriter-and-article-extractor",
+   "name": "Article Rewriter and Article Extractor",
+   "kind": "key",
+   "hosts": [
+    "spinbot.net"
+   ],
+   "sentAs": {
+    "in": "query",
+    "name": "key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "spinbot.net",
+    "spec": "http://spinbot.net/spinbot_api_swagger.yaml"
+   }
+  },
+  {
+   "id": "asana",
+   "name": "Asana",
+   "kind": "key",
+   "hosts": [
+    "asana.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization",
+    "prefix": "Bearer "
+   },
+   "icon": {
+    "slug": "asana",
+    "color": "#F06A6A"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "asana.com",
+    "spec": "https://raw.githubusercontent.com/Asana/developer-docs/master/defs/asana_oas.yaml"
+   }
+  },
+  {
+   "id": "asana-oauth",
+   "name": "Asana OAuth app",
+   "kind": "oauth-app",
+   "hosts": [
+    "asana.com"
+   ],
+   "oauth": {
+    "flow": "authorizationCode",
+    "authorizationUrl": "https://app.asana.com/-/oauth_authorize",
+    "tokenUrl": "https://app.asana.com/-/oauth_token",
+    "scopes": [
+     "default",
+     "email",
+     "openid",
+     "profile"
+    ]
+   },
+   "icon": {
+    "slug": "asana",
+    "color": "#F06A6A"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "asana.com",
+    "spec": "https://raw.githubusercontent.com/Asana/developer-docs/master/defs/asana_oas.yaml"
+   }
+  },
+  {
+   "id": "asynchronous-speech-to-text",
+   "name": "Asynchronous Speech-To-Text",
+   "kind": "key",
+   "hosts": [
+    "rev.ai"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization",
+    "prefix": "Bearer "
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "rev.ai",
+    "spec": "http://api.rev.ai/openapi/v1/documentation.yaml"
+   }
+  },
+  {
+   "id": "authentiq-connect",
+   "name": "Authentiq Connect",
+   "kind": "key",
+   "hosts": [
+    "authentiq.io"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "authentiq.io",
+    "spec": "https://raw.githubusercontent.com/AuthentiqID/authentiq-docs/master/docs/swagger/provider.yaml"
+   }
+  },
+  {
+   "id": "authentiq-connect-oauth",
+   "name": "Authentiq Connect OAuth app",
+   "kind": "oauth-app",
+   "hosts": [
+    "authentiq.io"
+   ],
+   "oauth": {
+    "flow": "authorizationCode",
+    "authorizationUrl": "https://connect.authentiq.io/authorize",
+    "tokenUrl": "https://connect.authentiq.io/token",
+    "scopes": [
+     "address",
+     "aq:location",
+     "aq:name",
+     "aq:push",
+     "email",
+     "oidc",
+     "phone"
+    ]
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "authentiq.io",
+    "spec": "https://raw.githubusercontent.com/AuthentiqID/authentiq-docs/master/docs/swagger/provider.yaml"
+   }
+  },
+  {
+   "id": "authorized-partner",
+   "name": "Authorized Partner",
+   "kind": "key",
+   "hosts": [
+    "digitallocker.gov.in"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization",
+    "prefix": "Bearer "
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "digitallocker.gov.in:authpartner",
+    "spec": "https://apisetu.gov.in/api_specification_v8/authpartner.yaml"
+   }
+  },
+  {
+   "id": "authorized-partner-oauth",
+   "name": "Authorized Partner OAuth app",
+   "kind": "oauth-app",
+   "hosts": [
+    "digitallocker.gov.in"
+   ],
+   "oauth": {
+    "flow": "authorizationCode",
+    "authorizationUrl": "https://betaapi.digitallocker.gov.in/public/oauth2/1/authorize",
+    "tokenUrl": "https://betaapi.digitallocker.gov.in/public/oauth2/1/token",
+    "scopes": []
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "digitallocker.gov.in:authpartner",
+    "spec": "https://apisetu.gov.in/api_specification_v8/authpartner.yaml"
+   }
+  },
+  {
+   "id": "automata-market-intelligence",
+   "name": "Automata Market Intelligence",
+   "kind": "header",
+   "hosts": [
+    "byautomata.io"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "x-api-key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "byautomata.io",
+    "spec": "https://s3.amazonaws.com/api.specs.byautomata.io/automata_api.json"
+   }
+  },
+  {
+   "id": "aviationdata-systems-airports",
+   "name": "AviationData.Systems Airports",
+   "kind": "basic",
+   "hosts": [
+    "aviationdata.systems"
+   ],
+   "source": {
+    "from": "apis.guru",
+    "api": "aviationdata.systems",
+    "spec": "http://api.aviationdata.systems//swagger/docs/v1"
+   }
+  },
+  {
+   "id": "background-removal",
+   "name": "Background Removal",
+   "kind": "header",
+   "hosts": [
+    "remove.bg"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "X-API-Key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "remove.bg",
+    "spec": "https://www.remove.bg/api/swagger.yaml"
+   }
+  },
+  {
+   "id": "bbc-iplayer-business-layer",
+   "name": "BBC iPlayer Business Layer",
+   "kind": "key",
+   "hosts": [
+    "bbci.co.uk"
+   ],
+   "sentAs": {
+    "in": "query",
+    "name": "api_key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "bbci.co.uk",
+    "spec": "https://raw.githubusercontent.com/Mermade/bbcparse/master/iblApi/openapi.yaml"
+   }
+  },
+  {
+   "id": "bbc-nitro",
+   "name": "BBC Nitro",
+   "kind": "key",
+   "hosts": [
+    "bbc.com"
+   ],
+   "sentAs": {
+    "in": "query",
+    "name": "api_key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "bbc.com",
+    "spec": "http://programmes.api.bbc.com/nitro/api"
+   }
+  },
+  {
+   "id": "beezup-merchant",
+   "name": "BeezUP Merchant",
+   "kind": "header",
+   "hosts": [
+    "beezup.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Ocp-Apim-Subscription-Key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "beezup.com",
+    "spec": "https://api-docs.beezup.com/swagger.json"
+   }
+  },
+  {
+   "id": "billbee",
+   "name": "Billbee",
+   "kind": "header",
+   "hosts": [
+    "billbee.io"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "X-Billbee-Api-Key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "billbee.io",
+    "spec": "https://app.billbee.io/swagger/docs/v1"
+   }
+  },
+  {
+   "id": "billingo",
+   "name": "Billingo",
+   "kind": "header",
+   "hosts": [
+    "billingo.hu"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "X-API-KEY"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "billingo.hu",
+    "spec": "https://api.swaggerhub.com/apis/Billingo/Billingo/3.0.7"
+   }
+  },
+  {
+   "id": "bitbucket",
+   "name": "Bitbucket",
+   "kind": "key",
+   "hosts": [
+    "bitbucket.org"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization"
+   },
+   "icon": {
+    "slug": "bitbucket",
+    "color": "#0052CC"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "bitbucket.org",
+    "spec": "https://bitbucket.org/api/swagger.json"
+   }
+  },
+  {
+   "id": "bitbucket-oauth",
+   "name": "Bitbucket OAuth app",
+   "kind": "oauth-app",
+   "hosts": [
+    "bitbucket.org"
+   ],
+   "oauth": {
+    "flow": "authorizationCode",
+    "authorizationUrl": "https://bitbucket.org/site/oauth2/authorize",
+    "tokenUrl": "https://bitbucket.org/site/oauth2/access_token",
+    "scopes": [
+     "account",
+     "account:write",
+     "email",
+     "issue",
+     "issue:write",
+     "pipeline",
+     "pipeline:variable",
+     "pipeline:write",
+     "project",
+     "project:admin",
+     "pullrequest",
+     "pullrequest:write",
+     "repository",
+     "repository:admin",
+     "repository:delete",
+     "repository:write",
+     "runner",
+     "runner:write",
+     "snippet",
+     "snippet:write",
+     "team",
+     "team:write",
+     "webhook",
+     "wiki"
+    ]
+   },
+   "icon": {
+    "slug": "bitbucket",
+    "color": "#0052CC"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "bitbucket.org",
+    "spec": "https://bitbucket.org/api/swagger.json"
+   }
+  },
+  {
+   "id": "blazemeter",
+   "name": "Blazemeter",
+   "kind": "key",
+   "hosts": [
+    "blazemeter.com"
+   ],
+   "sentAs": {
+    "in": "query",
+    "name": "api_key"
+   },
+   "icon": {
+    "slug": "blazemeter",
+    "color": "#CA2133"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "blazemeter.com",
+    "spec": "https://a.blazemeter.com/api/v4/explorer/resources.json"
+   }
+  },
+  {
+   "id": "botify",
+   "name": "Botify",
+   "kind": "key",
+   "hosts": [
+    "botify.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "botify.com",
+    "spec": "https://raw.githubusercontent.com/botify-labs/botify-sdk-js/master/swagger.json"
+   }
+  },
+  {
+   "id": "box-oauth",
+   "name": "Box OAuth app",
+   "kind": "oauth-app",
+   "hosts": [
+    "box.com"
+   ],
+   "oauth": {
+    "flow": "authorizationCode",
+    "authorizationUrl": "https://account.box.com/api/oauth2/authorize",
+    "tokenUrl": "https://api.box.com/oauth2/token",
+    "scopes": [
+     "manage_app_users",
+     "manage_data_retention",
+     "manage_enterprise_properties",
+     "manage_groups",
+     "manage_legal_hold",
+     "manage_managed_users",
+     "manage_webhook",
+     "root_readonly",
+     "root_readwrite"
+    ]
+   },
+   "icon": {
+    "slug": "box",
+    "color": "#0061D5"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "box.com",
+    "spec": "https://opensource.box.com/box-openapi/openapi.json"
+   }
+  },
+  {
+   "id": "brandlovers-marketplace",
+   "name": "BrandLovers Marketplace",
+   "kind": "key",
+   "hosts": [
+    "brandlovers.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "brandlovers.com",
+    "spec": "https://raw.githubusercontent.com/brandlovers/marketplace-api-documentation/master/brandlovers-marketplace-api-v1.json"
+   }
+  },
+  {
+   "id": "browshot",
+   "name": "Browshot",
+   "kind": "key",
+   "hosts": [
+    "browshot.com"
+   ],
+   "sentAs": {
+    "in": "query",
+    "name": "key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "browshot.com",
+    "spec": "https://raw.githubusercontent.com/juliensobrier/browshot-api-spec/master/browshot.yaml"
+   }
+  },
+  {
+   "id": "bufferapp-oauth",
+   "name": "Bufferapp OAuth app",
+   "kind": "oauth-app",
+   "hosts": [
+    "bufferapp.com"
+   ],
+   "oauth": {
+    "flow": "authorizationCode",
+    "authorizationUrl": "https://bufferapp.com/oauth2/authorize",
+    "tokenUrl": "https://api.bufferapp.com/1/oauth2/token.json",
+    "scopes": []
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "bufferapp.com",
+    "spec": "https://raw.githubusercontent.com/APIs-guru/unofficial_openapi_specs/master/bufferapp.com/1/swagger.yaml"
+   }
+  },
+  {
+   "id": "bulk-whois",
+   "name": "Bulk WHOIS",
+   "kind": "header",
+   "hosts": [
+    "apispot.io"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "X-API-KEY"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "apispot.io:whois",
+    "spec": "https://apispot.io/static/whois.yml"
+   }
+  },
+  {
+   "id": "bulksms-json",
+   "name": "BulkSMS JSON",
+   "kind": "basic",
+   "hosts": [
+    "bulksms.com"
+   ],
+   "source": {
+    "from": "apis.guru",
+    "api": "bulksms.com",
+    "spec": "http://developer.bulksms.com/json/v1/swagger.yaml"
+   }
+  },
+  {
+   "id": "bungie",
+   "name": "Bungie",
+   "kind": "header",
+   "hosts": [
+    "bungie.net"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "X-API-Key"
+   },
+   "icon": {
+    "slug": "bungie",
+    "color": "#0075BB"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "bungie.net",
+    "spec": "https://raw.githubusercontent.com/Bungie-net/api/master/openapi-2.json"
+   }
+  },
+  {
+   "id": "bungie-oauth",
+   "name": "Bungie OAuth app",
+   "kind": "oauth-app",
+   "hosts": [
+    "bungie.net"
+   ],
+   "oauth": {
+    "flow": "authorizationCode",
+    "authorizationUrl": "https://www.bungie.net/en/OAuth/Authorize",
+    "tokenUrl": "https://www.bungie.net/Platform/App/OAuth/token/",
+    "scopes": [
+     "AdminGroups",
+     "AdvancedWriteActions",
+     "BnetWrite",
+     "DestinyUnlockValueQuery",
+     "EditUserData",
+     "MoveEquipDestinyItems",
+     "PartnerOfferGrant",
+     "ReadAndApplyTokens",
+     "ReadBasicUserProfile",
+     "ReadDestinyInventoryAndVault",
+     "ReadDestinyVendorsAndAdvisors",
+     "ReadGroups",
+     "ReadUserData",
+     "UserPiiRead",
+     "WriteGroups"
+    ]
+   },
+   "icon": {
+    "slug": "bungie",
+    "color": "#0075BB"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "bungie.net",
+    "spec": "https://raw.githubusercontent.com/Bungie-net/api/master/openapi-2.json"
+   }
+  },
+  {
+   "id": "call-control",
+   "name": "Call Control",
+   "kind": "header",
+   "hosts": [
+    "callcontrol.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "apiKey"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "callcontrol.com",
+    "spec": "https://www.callcontrol.com/js/swagger/swagger.json"
+   }
+  },
+  {
+   "id": "callfire",
+   "name": "CallFire",
+   "kind": "basic",
+   "hosts": [
+    "callfire.com"
+   ],
+   "source": {
+    "from": "apis.guru",
+    "api": "callfire.com",
+    "spec": "https://www.callfire.com/v2/api-docs/swagger.json"
+   }
+  },
+  {
+   "id": "calorieninjas",
+   "name": "CalorieNinjas",
+   "kind": "header",
+   "hosts": [
+    "calorieninjas.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "api_key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "calorieninjas.com",
+    "spec": "https://www.calorieninjas.com/openapi.json"
+   }
+  },
+  {
+   "id": "carbondoomsday",
+   "name": "CarbonDoomsDay",
+   "kind": "basic",
+   "hosts": [
+    "carbondoomsday.com"
+   ],
+   "source": {
+    "from": "apis.guru",
+    "api": "carbondoomsday.com",
+    "spec": "https://api.carbondoomsday.com/?format=openapi"
+   }
+  },
+  {
+   "id": "cenit-io",
+   "name": "Cenit IO",
+   "kind": "header",
+   "hosts": [
+    "cenit.io"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "X-User-Access-Key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "cenit.io",
+    "spec": "https://cenit-io.github.io/openapi/swagger.json"
+   }
+  },
+  {
+   "id": "channel-4",
+   "name": "Channel 4",
+   "kind": "key",
+   "hosts": [
+    "channel4.com"
+   ],
+   "sentAs": {
+    "in": "query",
+    "name": "apikey"
+   },
+   "icon": {
+    "slug": "channel4",
+    "color": "#AAFF89"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "channel4.com",
+    "spec": "https://raw.githubusercontent.com/Mermade/openC4/master/c4Api/swagger.json"
+   }
+  },
+  {
+   "id": "checks",
+   "name": "Checks",
+   "kind": "header",
+   "hosts": [
+    "truora.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Truora-API-Key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "truora.com",
+    "spec": "https://docs.truora.com/openapi.json"
+   }
+  },
+  {
+   "id": "chomp-food-database",
+   "name": "Chomp Food Database",
+   "kind": "key",
+   "hosts": [
+    "chompthis.com"
+   ],
+   "sentAs": {
+    "in": "query",
+    "name": "api_key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "chompthis.com",
+    "spec": "https://raw.githubusercontent.com/chompfoods/examples/master/chomp-Chomp-1.0.0-oas3-swagger.json"
+   }
+  },
+  {
+   "id": "circleci",
+   "name": "CircleCI",
+   "kind": "key",
+   "hosts": [
+    "circleci.com"
+   ],
+   "sentAs": {
+    "in": "query",
+    "name": "circle-token"
+   },
+   "icon": {
+    "slug": "circleci",
+    "color": "#343434"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "circleci.com",
+    "spec": "https://raw.githubusercontent.com/kamikazechaser/spec-circleci/master/swagger.yml"
+   }
+  },
+  {
+   "id": "city-context",
+   "name": "City Context",
+   "kind": "key",
+   "hosts": [
+    "citycontext.com"
+   ],
+   "sentAs": {
+    "in": "query",
+    "name": "user_key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "citycontext.com",
+    "spec": "https://www.citycontext.com/swagger/spec.json"
+   }
+  },
+  {
+   "id": "clickmeter",
+   "name": "ClickMeter",
+   "kind": "header",
+   "hosts": [
+    "clickmeter.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "X-Clickmeter-AuthKey"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "clickmeter.com",
+    "spec": "http://api.v2.clickmeter.com.s3.amazonaws.com/docs/api-docs-v2.json"
+   }
+  },
+  {
+   "id": "clicksend",
+   "name": "ClickSend",
+   "kind": "basic",
+   "hosts": [
+    "clicksend.com"
+   ],
+   "source": {
+    "from": "apis.guru",
+    "api": "clicksend.com",
+    "spec": "https://clicksend.docs.apiary.io/api-description-document"
+   }
+  },
+  {
+   "id": "climate-fieldview-platform",
+   "name": "Climate FieldView Platform",
+   "kind": "header",
+   "hosts": [
+    "climate.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "X-Api-Key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "climate.com",
+    "spec": "https://dev.fieldview.com/openapi/platform.yaml"
+   }
+  },
+  {
+   "id": "climate-fieldview-platform-oauth",
+   "name": "Climate FieldView Platform OAuth app",
+   "kind": "oauth-app",
+   "hosts": [
+    "climate.com"
+   ],
+   "oauth": {
+    "flow": "authorizationCode",
+    "authorizationUrl": "https://climate.com/static/app-login/",
+    "tokenUrl": "https://api.climate.com/api/oauth/token",
+    "scopes": [
+     "asApplied:read",
+     "asApplied:write",
+     "asHarvested:read",
+     "asHarvested:write",
+     "asPlanted:read",
+     "asPlanted:write",
+     "avroAgronomicData:read",
+     "boundaries:write",
+     "customerInsights:read",
+     "diagnostics:read",
+     "exports:read",
+     "farmOrganizations:read",
+     "fields:read",
+     "fields:write",
+     "imagery:write",
+     "operations:read",
+     "plantingActivitySummary:read",
+     "platform",
+     "resourceOwners:read",
+     "rx:write",
+     "scouting:read",
+     "soil:write",
+     "standCount:write",
+     "weedCount:write"
+    ]
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "climate.com",
+    "spec": "https://dev.fieldview.com/openapi/platform.yaml"
+   }
+  },
+  {
+   "id": "cloud-rf",
+   "name": "Cloud-RF",
+   "kind": "header",
+   "hosts": [
+    "cloudrf.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "cloudrf.com",
+    "spec": "https://api.cloudrf.com/swagger-ui/Cloud-RF_API2.0.yaml"
+   }
+  },
+  {
+   "id": "co-win-certificate",
+   "name": "Co-WIN Certificate",
+   "kind": "key",
+   "hosts": [
+    "gov.cin"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "cowin.gov.cin:cowincert",
+    "spec": "https://apisetu.gov.in/api_specification_v8/cowincert.yaml"
+   }
+  },
+  {
+   "id": "co-win-certificate-oauth",
+   "name": "Co-WIN Certificate OAuth app",
+   "kind": "oauth-app",
+   "hosts": [
+    "gov.cin",
+    "xiv.in",
+    "cowin.gov.in"
+   ],
+   "oauth": {
+    "flow": "authorizationCode",
+    "authorizationUrl": "https://divoc.cowin.gov.in/realms/divoc/protocol/openid-connect/auth",
+    "tokenUrl": "https://divoc.xiv.in/auth/realms/divoc/protocol/openid-connect/token",
+    "scopes": [
+     "read:cert"
+    ]
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "cowin.gov.cin:cowincert",
+    "spec": "https://apisetu.gov.in/api_specification_v8/cowincert.yaml"
+   }
+  },
+  {
+   "id": "codat",
+   "name": "Codat",
+   "kind": "key",
+   "hosts": [
+    "codat.io"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "codat.io:assess",
+    "spec": "https://raw.githubusercontent.com/codatio/oas/main/json/Codat-Assess.json"
+   }
+  },
+  {
+   "id": "codescan",
+   "name": "CodeScan",
+   "kind": "basic",
+   "hosts": [
+    "code-scan.com"
+   ],
+   "source": {
+    "from": "apis.guru",
+    "api": "code-scan.com",
+    "spec": "https://www.code-scan.com/api.swagger.yaml"
+   }
+  },
+  {
+   "id": "college-football-data",
+   "name": "College Football Data",
+   "kind": "key",
+   "hosts": [
+    "collegefootballdata.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "collegefootballdata.com",
+    "spec": "https://api.collegefootballdata.com/api-docs.json"
+   }
+  },
+  {
+   "id": "configcat-public-management",
+   "name": "ConfigCat Public Management",
+   "kind": "basic",
+   "hosts": [
+    "configcat.com"
+   ],
+   "source": {
+    "from": "apis.guru",
+    "api": "configcat.com",
+    "spec": "https://api.configcat.com/docs/v1/swagger.json"
+   }
+  },
+  {
+   "id": "contentgroove",
+   "name": "ContentGroove",
+   "kind": "key",
+   "hosts": [
+    "contentgroove.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "contentgroove.com",
+    "spec": "https://api.contentgroove.com/api-docs/v1/openapi.json"
+   }
+  },
+  {
+   "id": "contract-p",
+   "name": "Contract-p",
+   "kind": "key",
+   "hosts": [
+    "contract-p.fit"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "contract-p.fit",
+    "spec": "https://cfportal.contract-p.fit/swagger.json"
+   }
+  },
+  {
+   "id": "control",
+   "name": "Control",
+   "kind": "key",
+   "hosts": [
+    "ably.net"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization",
+    "prefix": "Bearer "
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "ably.net:control",
+    "spec": "https://raw.githubusercontent.com/ably/open-specs/main/definitions/control-v1.yaml"
+   }
+  },
+  {
+   "id": "core",
+   "name": "CORE",
+   "kind": "key",
+   "hosts": [
+    "core.ac.uk"
+   ],
+   "sentAs": {
+    "in": "query",
+    "name": "apiKey"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "core.ac.uk",
+    "spec": "http://core.ac.uk/api-v2/doc"
+   }
+  },
+  {
+   "id": "crossbrowsertesting-com-screenshot-comparisons",
+   "name": "Crossbrowsertesting.com Screenshot Comparisons",
+   "kind": "basic",
+   "hosts": [
+    "crossbrowsertesting.com"
+   ],
+   "source": {
+    "from": "apis.guru",
+    "api": "crossbrowsertesting.com",
+    "spec": "https://crossbrowsertesting.com/apidocs/definitions/screenshot-comparisons.json"
+   }
+  },
+  {
+   "id": "d7sms",
+   "name": "D7SMS",
+   "kind": "basic",
+   "hosts": [
+    "d7networks.com"
+   ],
+   "source": {
+    "from": "apis.guru",
+    "api": "d7networks.com",
+    "spec": "https://api.swaggerhub.com/apis/Direct7Networks/D7SMS/1.0.2"
+   }
+  },
+  {
+   "id": "daniweb-connect-oauth",
+   "name": "DaniWeb Connect OAuth app",
+   "kind": "oauth-app",
+   "hosts": [
+    "daniweb.com"
+   ],
+   "oauth": {
+    "flow": "authorizationCode",
+    "authorizationUrl": "https://www.daniweb.com/connect/oauth/auth",
+    "tokenUrl": "https://www.daniweb.com/connect/oauth/access_token",
+    "scopes": [
+     "basic",
+     "conversations_read",
+     "conversations_write",
+     "groups_read",
+     "groups_write",
+     "profile_read",
+     "profile_write"
+    ]
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "daniweb.com",
+    "spec": "https://www.daniweb.com/connect/developers/swagger"
+   }
+  },
+  {
+   "id": "data-oauth",
+   "name": "Data OAuth app",
+   "kind": "oauth-app",
+   "hosts": [
+    "clever.com"
+   ],
+   "oauth": {
+    "flow": "authorizationCode",
+    "authorizationUrl": "https://clever.com/oauth/authorize",
+    "tokenUrl": "https://clever.com/oauth/tokens",
+    "scopes": []
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "clever.com",
+    "spec": "https://raw.githubusercontent.com/Clever/swagger-api/master/v1.2.yml"
+   }
+  },
+  {
+   "id": "data-gov",
+   "name": "data.gov",
+   "kind": "key",
+   "hosts": [
+    "data.gov"
+   ],
+   "sentAs": {
+    "in": "query",
+    "name": "api_key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "data.gov",
+    "spec": "http://regulationsgov.github.io/developers/api-docs.json"
+   }
+  },
+  {
+   "id": "dataflow-kit-web-scraper",
+   "name": "Dataflow Kit Web Scraper",
+   "kind": "key",
+   "hosts": [
+    "dataflowkit.com"
+   ],
+   "sentAs": {
+    "in": "query",
+    "name": "api_key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "dataflowkit.com",
+    "spec": "https://api.dataflowkit.com/v1/swagger.yaml"
+   }
+  },
+  {
+   "id": "debian-code-search",
+   "name": "Debian Code Search",
+   "kind": "header",
+   "hosts": [
+    "debian.net"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "x-dcs-apikey"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "codesearch.debian.net",
+    "spec": "https://codesearch.debian.net/openapi.yaml"
+   }
+  },
+  {
+   "id": "deep-art-effects",
+   "name": "Deep Art Effects",
+   "kind": "key",
+   "hosts": [
+    "deeparteffects.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "deeparteffects.com",
+    "spec": "http://docs.deeparteffects.com/swagger.json"
+   }
+  },
+  {
+   "id": "deutsche-bahn",
+   "name": "Deutsche Bahn",
+   "kind": "key",
+   "hosts": [
+    "deutschebahn.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization"
+   },
+   "icon": {
+    "slug": "deutschebahn",
+    "color": "#F01414"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "deutschebahn.com:fasta",
+    "spec": "https://developer.deutschebahn.com/store/api-docs/DBOpenData/FaSta-Station_Facilities_Status/v2"
+   }
+  },
+  {
+   "id": "digitalnz",
+   "name": "DigitalNZ",
+   "kind": "key",
+   "hosts": [
+    "digitalnz.org"
+   ],
+   "sentAs": {
+    "in": "query",
+    "name": "api_key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "digitalnz.org",
+    "spec": "https://api.swaggerhub.com/apis/DigitalNZ/Records/3"
+   }
+  },
+  {
+   "id": "digitalocean",
+   "name": "DigitalOcean",
+   "kind": "key",
+   "hosts": [
+    "digitalocean.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization",
+    "prefix": "Bearer "
+   },
+   "icon": {
+    "slug": "digitalocean",
+    "color": "#0080FF"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "digitalocean.com",
+    "spec": "https://raw.githubusercontent.com/digitalocean/openapi/main/specification/DigitalOcean-public.v2.yaml"
+   }
+  },
+  {
+   "id": "dlx",
+   "name": "DLx",
+   "kind": "key",
+   "hosts": [
+    "digitallinguistics.io"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "digitallinguistics.io",
+    "spec": "https://raw.githubusercontent.com/digitallinguistics/api/master/public/swagger/swagger.json"
+   }
+  },
+  {
+   "id": "docker",
+   "name": "Docker",
+   "kind": "key",
+   "hosts": [
+    "docker.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization",
+    "prefix": "Bearer "
+   },
+   "icon": {
+    "slug": "docker",
+    "color": "#6172FF"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "docker.com:dvp",
+    "spec": "https://raw.githubusercontent.com/docker/docs/main/docker-hub/api/dvp.yaml"
+   }
+  },
+  {
+   "id": "doqs-dev-pdf-filling",
+   "name": "doqs.dev | PDF filling",
+   "kind": "header",
+   "hosts": [
+    "doqs.dev"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "x-api-key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "doqs.dev",
+    "spec": "https://api.doqs.dev/v1/openapi.json"
+   }
+  },
+  {
+   "id": "drchrono-oauth",
+   "name": "Drchrono OAuth app",
+   "kind": "oauth-app",
+   "hosts": [
+    "drchrono.com"
+   ],
+   "oauth": {
+    "flow": "authorizationCode",
+    "authorizationUrl": "https://drchrono.com/o/authorize/",
+    "tokenUrl": "https://drchrono.com/o/token/",
+    "scopes": [
+     "billing:patient-payment:read",
+     "billing:patient-payment:write",
+     "billing:read",
+     "billing:write",
+     "calendar:read",
+     "calendar:write",
+     "clinical:read",
+     "clinical:write",
+     "labs:read",
+     "labs:write",
+     "messages:read",
+     "messages:write",
+     "patients:read",
+     "patients:summary:read",
+     "patients:summary:write",
+     "patients:write",
+     "settings:read",
+     "settings:write",
+     "tasks:read",
+     "tasks:write",
+     "user:read",
+     "user:write"
+    ]
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "drchrono.com",
+    "spec": "https://drchrono.com/openapi-schema"
+   }
+  },
+  {
+   "id": "dropx",
+   "name": "DropX",
+   "kind": "header",
+   "hosts": [
+    "dropx.io"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "access_token"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "dropx.io",
+    "spec": "http://dropx.io/dropx-swagger.yaml"
+   }
+  },
+  {
+   "id": "ebay-oauth",
+   "name": "eBay OAuth app",
+   "kind": "oauth-app",
+   "hosts": [
+    "ebay.com"
+   ],
+   "oauth": {
+    "flow": "clientCredentials",
+    "tokenUrl": "https://api.ebay.com/identity/v1/oauth2/token",
+    "scopes": [
+     "https://api.ebay.com/oauth/api_scope/buy.deal"
+    ]
+   },
+   "icon": {
+    "slug": "ebay",
+    "color": "#E53238"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "ebay.com:buy-deal",
+    "spec": "https://developer.ebay.com/api-docs/master/buy/deal/openapi/3/buy_deal_v1_oas3.json"
+   }
+  },
+  {
+   "id": "email-activity",
+   "name": "Email Activity",
+   "kind": "key",
+   "hosts": [
+    "sendgrid.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "sendgrid.com",
+    "spec": "https://raw.githubusercontent.com/sendgrid/sendgrid-oai/main/oai.json"
+   }
+  },
+  {
+   "id": "emailverify",
+   "name": "EmailVerify",
+   "kind": "key",
+   "hosts": [
+    "paypi.dev"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization",
+    "prefix": "Bearer "
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "paypi.dev",
+    "spec": "https://paypi-default-images.s3.eu-west-1.amazonaws.com/openapi.yaml"
+   }
+  },
+  {
+   "id": "enode-oauth",
+   "name": "Enode OAuth app",
+   "kind": "oauth-app",
+   "hosts": [
+    "enode.io"
+   ],
+   "oauth": {
+    "flow": "authorizationCode",
+    "authorizationUrl": "https://link.test.enode.io/oauth2/auth",
+    "tokenUrl": "https://link.test.enode.io/oauth2/token",
+    "scopes": [
+     "all",
+     "charger:charge_state",
+     "charger:information",
+     "charging_location",
+     "control:charger:charging",
+     "control:vehicle:charging",
+     "vehicle:charge_state",
+     "vehicle:information",
+     "vehicle:location",
+     "vehicle:odometer",
+     "vehicle:smart_charging_policy"
+    ]
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "enode.io",
+    "spec": "https://docs.enode.io/OpenAPI-Enode-v1.3.10.json"
+   }
+  },
+  {
+   "id": "entertainment-express",
+   "name": "Entertainment Express",
+   "kind": "key",
+   "hosts": [
+    "iva-api.com"
+   ],
+   "sentAs": {
+    "in": "query",
+    "name": "subscription-Key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "iva-api.com",
+    "spec": "https://ee.iva-api.com/specs/openapi"
+   }
+  },
+  {
+   "id": "envoice",
+   "name": "Envoice",
+   "kind": "header",
+   "hosts": [
+    "envoice.in"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "x-auth-key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "envoice.in",
+    "spec": "https://www.envoice.in/docs/api/v1/specification"
+   }
+  },
+  {
+   "id": "etherpad",
+   "name": "Etherpad",
+   "kind": "key",
+   "hosts": [
+    "mro.name"
+   ],
+   "sentAs": {
+    "in": "query",
+    "name": "apikey"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "etherpad.local",
+    "spec": "https://pads.mro.name/api/openapi.json"
+   }
+  },
+  {
+   "id": "etmdb-oauth",
+   "name": "EtMDB OAuth app",
+   "kind": "oauth-app",
+   "hosts": [
+    "etmdb.com"
+   ],
+   "oauth": {
+    "flow": "authorizationCode",
+    "authorizationUrl": "https://etmdb.com/api/oauth/authorize/",
+    "tokenUrl": "https://etmdb.com/api/oauth/token/",
+    "scopes": [
+     "admin",
+     "groups",
+     "read",
+     "write"
+    ]
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "etmdb.com",
+    "spec": "https://etmdb.com/api/docs/endpoints/?format=openapi"
+   }
+  },
+  {
+   "id": "ex-libris",
+   "name": "Ex Libris",
+   "kind": "key",
+   "hosts": [
+    "exlibrisgroup.com"
+   ],
+   "sentAs": {
+    "in": "query",
+    "name": "apikey"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "exlibrisgroup.com:tasklists",
+    "spec": "https://developers.exlibrisgroup.com/wp-content/uploads/alma/openapi/tasklists.yaml"
+   }
+  },
+  {
+   "id": "extpose",
+   "name": "Extpose",
+   "kind": "header",
+   "hosts": [
+    "extpose.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "X-API-Key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "extpose.com",
+    "spec": "https://extpose.com/openapi.yaml"
+   }
+  },
+  {
+   "id": "faretrotter-travel",
+   "name": "Faretrotter Travel",
+   "kind": "header",
+   "hosts": [
+    "faretrotter.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "ApiKeyAuth"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "faretrotter.com",
+    "spec": "https://raw.githubusercontent.com/Faretrotter/api/master/docs/oas20.yaml"
+   }
+  },
+  {
+   "id": "figshare-oauth",
+   "name": "figshare OAuth app",
+   "kind": "oauth-app",
+   "hosts": [
+    "figshare.com"
+   ],
+   "oauth": {
+    "flow": "authorizationCode",
+    "authorizationUrl": "https://figshare.com/account/applications/authorize",
+    "tokenUrl": "https://api.figshare.com/v2/token",
+    "scopes": [
+     "all"
+    ]
+   },
+   "icon": {
+    "slug": "figshare",
+    "color": "#556472"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "figshare.com",
+    "spec": "http://docs.figshare.com/swagger.json"
+   }
+  },
+  {
+   "id": "files",
+   "name": "Files",
+   "kind": "header",
+   "hosts": [
+    "files.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "X-FilesAPI-Key"
+   },
+   "icon": {
+    "slug": "files",
+    "color": "#4285F4"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "files.com",
+    "spec": "https://app.files.com/api/rest/v1/swagger_doc.json"
+   }
+  },
+  {
+   "id": "fire-financial-services-business",
+   "name": "Fire Financial Services Business",
+   "kind": "key",
+   "hosts": [
+    "fire.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization",
+    "prefix": "Bearer "
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "fire.com",
+    "spec": "https://raw.githubusercontent.com/firefinancialservices/fire-business-api-openapi/master/fire-business-api-v1.yaml"
+   }
+  },
+  {
+   "id": "firebase-cloud-messaging-oauth",
+   "name": "Firebase Cloud Messaging OAuth app",
+   "kind": "oauth-app",
+   "hosts": [
+    "googleapis.com",
+    "google.com"
+   ],
+   "oauth": {
+    "flow": "authorizationCode",
+    "authorizationUrl": "https://accounts.google.com/o/oauth2/auth",
+    "tokenUrl": "https://accounts.google.com/o/oauth2/token",
+    "scopes": [
+     "https://www.googleapis.com/auth/cloud-platform",
+     "https://www.googleapis.com/auth/firebase.messaging"
+    ]
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "javatpoint.com",
+    "spec": "https://fcm.googleapis.com/$discovery/rest?version=v1"
+   }
+  },
+  {
+   "id": "flat-oauth",
+   "name": "Flat OAuth app",
+   "kind": "oauth-app",
+   "hosts": [
+    "flat.io"
+   ],
+   "oauth": {
+    "flow": "authorizationCode",
+    "authorizationUrl": "https://flat.io/auth/oauth",
+    "tokenUrl": "https://api.flat.io/oauth/access_token",
+    "scopes": [
+     "account.education_profile",
+     "account.email",
+     "account.public_profile",
+     "collections",
+     "collections.add_scores",
+     "collections.readonly",
+     "edu.admin",
+     "edu.admin.lti",
+     "edu.admin.lti.readonly",
+     "edu.admin.users",
+     "edu.admin.users.readonly",
+     "edu.assignments",
+     "edu.assignments.readonly",
+     "edu.classes",
+     "edu.classes.readonly",
+     "scores",
+     "scores.readonly",
+     "scores.social"
+    ]
+   },
+   "icon": {
+    "slug": "flat",
+    "color": "#3481FE"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "flat.io",
+    "spec": "https://raw.githubusercontent.com/FlatIO/api-reference/master/spec/swagger.yaml"
+   }
+  },
+  {
+   "id": "forem",
+   "name": "Forem",
+   "kind": "header",
+   "hosts": [
+    "dev.to"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "api-key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "dev.to",
+    "spec": "https://raw.githubusercontent.com/forem/forem/main/swagger/v1/api_v1.json"
+   }
+  },
+  {
+   "id": "formapi",
+   "name": "Formapi",
+   "kind": "basic",
+   "hosts": [
+    "docspring.com"
+   ],
+   "source": {
+    "from": "apis.guru",
+    "api": "formapi.io",
+    "spec": "https://docspring.com/api-docs/v1/swagger.json"
+   }
+  },
+  {
+   "id": "frankie-financial",
+   "name": "Frankie Financial",
+   "kind": "header",
+   "hosts": [
+    "frankiefinancial.io"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "api_key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "frankiefinancial.io",
+    "spec": "https://app.swaggerhub.com/apiproxy/registry/FrankieFinancial/kycutility/1.5.3"
+   }
+  },
+  {
+   "id": "fulfillment-com-apiv2",
+   "name": "Fulfillment.com APIv2",
+   "kind": "header",
+   "hosts": [
+    "fulfillment.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "x-api-key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "fulfillment.com",
+    "spec": "https://fulfillment.github.io/api/openapi.json"
+   }
+  },
+  {
+   "id": "fungenerators",
+   "name": "Fungenerators",
+   "kind": "header",
+   "hosts": [
+    "fungenerators.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "X-Fungenerators-Api-Secret"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "fungenerators.com:random-facts",
+    "spec": "https://fungenerators.com/yaml/facts.yaml"
+   }
+  },
+  {
+   "id": "funtranslations",
+   "name": "Funtranslations",
+   "kind": "header",
+   "hosts": [
+    "funtranslations.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "X-Funtranslations-Api-Secret"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "funtranslations.com:index",
+    "spec": "http://api.funtranslations.com/yaml/funtranslations.yaml"
+   }
+  },
+  {
+   "id": "furkot-trips-oauth",
+   "name": "Furkot Trips OAuth app",
+   "kind": "oauth-app",
+   "hosts": [
+    "furkot.com"
+   ],
+   "oauth": {
+    "flow": "authorizationCode",
+    "authorizationUrl": "https://trips.furkot.com/oauth/authorize",
+    "tokenUrl": "https://trips.furkot.com/pub/api/access_token",
+    "scopes": [
+     "read:trips"
+    ]
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "furkot.com",
+    "spec": "https://help.furkot.com/widgets/furkot-api.yaml"
+   }
+  },
+  {
+   "id": "gamesparks-game-details",
+   "name": "GameSparks Game Details",
+   "kind": "header",
+   "hosts": [
+    "gamesparks.net"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "accessToken"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "gamesparks.net:game-details",
+    "spec": "https://config2.gamesparks.net/restv2/admin/api/schema"
+   }
+  },
+  {
+   "id": "geneea-natural-language-processing",
+   "name": "Geneea Natural Language Processing",
+   "kind": "key",
+   "hosts": [
+    "geneea.com"
+   ],
+   "sentAs": {
+    "in": "query",
+    "name": "user_key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "geneea.com",
+    "spec": "https://api.geneea.com/api-docs?group=s1"
+   }
+  },
+  {
+   "id": "geodesystems",
+   "name": "Geodesystems",
+   "kind": "basic",
+   "hosts": [
+    "geodesystems.com"
+   ],
+   "source": {
+    "from": "apis.guru",
+    "api": "geodesystems.com",
+    "spec": "https://geodesystems.com/repository/swagger/api-docs"
+   }
+  },
+  {
+   "id": "gerermesaffaires-oauth",
+   "name": "GererMesAffaires OAuth app",
+   "kind": "oauth-app",
+   "hosts": [
+    "gerermesaffaires.com"
+   ],
+   "oauth": {
+    "flow": "authorizationCode",
+    "authorizationUrl": "https://sandbox.gerermesaffaires.com/openid/v1/authorize",
+    "tokenUrl": "https://sandbox.gerermesaffaires.com/openid/v1/token",
+    "scopes": [
+     "box",
+     "collaborator",
+     "hub",
+     "owner"
+    ]
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "gerermesaffaires.com",
+    "spec": "https://api.gerermesaffaires.com/wp-content/uploads/2022/09/GmaAPI-GererMesAffairesAPI-1.0.6-swagger.json"
+   }
+  },
+  {
+   "id": "giphy",
+   "name": "GIPHY",
+   "kind": "key",
+   "hosts": [
+    "giphy.com"
+   ],
+   "sentAs": {
+    "in": "query",
+    "name": "api_key"
+   },
+   "icon": {
+    "slug": "giphy",
+    "color": "#FF6666"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "giphy.com",
+    "spec": "https://raw.githubusercontent.com/faragorn/open-api-specs/master/specs/giphy_api/1.0/index.yml"
+   }
+  },
+  {
+   "id": "gisgraphy-webservices",
+   "name": "Gisgraphy webservices",
+   "kind": "key",
+   "hosts": [
+    "gisgraphy.com"
+   ],
+   "sentAs": {
+    "in": "query",
+    "name": "api_key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "gisgraphy.com",
+    "spec": "http://www.gisgraphy.com/documentation/gisgraphy-swagger.json"
+   }
+  },
+  {
+   "id": "gitlab",
+   "name": "GitLab",
+   "kind": "key",
+   "hosts": [
+    "gitlab.com"
+   ],
+   "sentAs": {
+    "in": "query",
+    "name": "private_token"
+   },
+   "icon": {
+    "slug": "gitlab",
+    "color": "#FC6D26"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "gitlab.com",
+    "spec": "https://axil.gitlab.io/swaggerapi/static/swagger.json"
+   }
+  },
+  {
+   "id": "globalwinescore",
+   "name": "GlobalWineScore",
+   "kind": "key",
+   "hosts": [
+    "globalwinescore.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "globalwinescore.com",
+    "spec": "https://globalwinescore.docs.apiary.io/api-description-document"
+   }
+  },
+  {
+   "id": "go-upc-barcode-lookup",
+   "name": "Go-UPC Barcode-Lookup",
+   "kind": "key",
+   "hosts": [
+    "go-upc.com"
+   ],
+   "sentAs": {
+    "in": "query",
+    "name": "key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "go-upc.com",
+    "spec": "https://gist.githubusercontent.com/blizzrdof77/c3aa75284830179b44acc1aebd236e1a/raw/437d7bbb822f069efd700f1081a55f421bb3453d/go-upc-barcode-api-definition.yaml"
+   }
+  },
+  {
+   "id": "goog-io-unoffical-google-search",
+   "name": "goog.io | Unoffical Google Search",
+   "kind": "header",
+   "hosts": [
+    "goog.io"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "apikey"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "goog.io",
+    "spec": "https://goog.io/openapi.json"
+   }
+  },
+  {
+   "id": "google-apis-oauth",
+   "name": "Google APIs OAuth app",
+   "kind": "oauth-app",
+   "hosts": [
+    "googleapis.com",
+    "google.com"
+   ],
+   "oauth": {
+    "flow": "authorizationCode",
+    "authorizationUrl": "https://accounts.google.com/o/oauth2/auth",
+    "tokenUrl": "https://accounts.google.com/o/oauth2/token",
+    "scopes": [
+     "https://www.googleapis.com/auth/cloud-platform"
+    ]
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "googleapis.com:apigateway",
+    "spec": "https://apigateway.googleapis.com/$discovery/rest?version=v1alpha2"
+   }
+  },
+  {
+   "id": "google-pay-passes-oauth",
+   "name": "Google Pay Passes OAuth app",
+   "kind": "oauth-app",
+   "hosts": [
+    "googleapis.com",
+    "google.com"
+   ],
+   "oauth": {
+    "flow": "authorizationCode",
+    "authorizationUrl": "https://accounts.google.com/o/oauth2/auth",
+    "tokenUrl": "https://accounts.google.com/o/oauth2/token",
+    "scopes": [
+     "https://www.googleapis.com/auth/wallet_object.issuer"
+    ]
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "walletobjects.googleapis.com:pay-passes",
+    "spec": "https://walletobjects.googleapis.com/$discovery/rest?version=v1"
+   }
+  },
+  {
+   "id": "gov",
+   "name": "Gov",
+   "kind": "header",
+   "hosts": [
+    "bc.ca"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "apikey"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "gov.bc.ca:geocoder",
+    "spec": "https://raw.githubusercontent.com/bcgov/api-specs/master/geocoder/geocoder-combined.json"
+   }
+  },
+  {
+   "id": "gov-uk-pay",
+   "name": "GOV.UK Pay",
+   "kind": "key",
+   "hosts": [
+    "service.gov.uk"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "payments.service.gov.uk:payments",
+    "spec": "https://raw.githubusercontent.com/alphagov/pay-publicapi/master/swagger/swagger.json"
+   }
+  },
+  {
+   "id": "graphhopper-directions",
+   "name": "GraphHopper Directions",
+   "kind": "key",
+   "hosts": [
+    "graphhopper.com"
+   ],
+   "sentAs": {
+    "in": "query",
+    "name": "key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "graphhopper.com",
+    "spec": "https://docs.graphhopper.com/openapi.json"
+   }
+  },
+  {
+   "id": "haloapi",
+   "name": "Haloapi",
+   "kind": "key",
+   "hosts": [
+    "haloapi.com"
+   ],
+   "sentAs": {
+    "in": "query",
+    "name": "subscription-key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "haloapi.com:ugc",
+    "spec": "https://developer.haloapi.com/docs/services/58acde2921091812784ce8c3/export?DocumentFormat=Swagger"
+   }
+  },
+  {
+   "id": "here",
+   "name": "HERE",
+   "kind": "key",
+   "hosts": [
+    "here.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization",
+    "prefix": "Bearer "
+   },
+   "icon": {
+    "slug": "here",
+    "color": "#00AFAA"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "here.com:tracking",
+    "spec": "https://developer.here.com/documentation/tracking/swagger/swagger.json"
+   }
+  },
+  {
+   "id": "hubhopper-partner-integration",
+   "name": "Hubhopper Partner Integration",
+   "kind": "header",
+   "hosts": [
+    "hubhopper.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "x-api-key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "hubhopper.com",
+    "spec": "https://docs.hubhopper.com/api/integrations/partner/swagger.yaml"
+   }
+  },
+  {
+   "id": "hubspot",
+   "name": "HubSpot",
+   "kind": "key",
+   "hosts": [
+    "hubapi.com"
+   ],
+   "sentAs": {
+    "in": "query",
+    "name": "hapikey"
+   },
+   "icon": {
+    "slug": "hubspot",
+    "color": "#FF7A59"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "hubapi.com:files",
+    "spec": "https://api.hubspot.com/api-catalog-public/v1/apis/files/v3/files"
+   }
+  },
+  {
+   "id": "hubspot-oauth",
+   "name": "HubSpot OAuth app",
+   "kind": "oauth-app",
+   "hosts": [
+    "hubapi.com",
+    "hubspot.com"
+   ],
+   "oauth": {
+    "flow": "authorizationCode",
+    "authorizationUrl": "https://app.hubspot.com/oauth/authorize",
+    "tokenUrl": "https://api.hubapi.com/oauth/v1/token",
+    "scopes": [
+     "files",
+     "files.ui_hidden.read"
+    ]
+   },
+   "icon": {
+    "slug": "hubspot",
+    "color": "#FF7A59"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "hubapi.com:files",
+    "spec": "https://api.hubspot.com/api-catalog-public/v1/apis/files/v3/files"
+   }
+  },
+  {
+   "id": "ibanapi",
+   "name": "IBANAPI",
+   "kind": "key",
+   "hosts": [
+    "ibanapi.com"
+   ],
+   "sentAs": {
+    "in": "query",
+    "name": "api_key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "ibanapi.com",
+    "spec": "https://api.ibanapi.com/docs/api-docs.json"
+   }
+  },
+  {
+   "id": "ibkr-3rd-party",
+   "name": "IBKR 3rd Party",
+   "kind": "header",
+   "hosts": [
+    "interactivebrokers.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "portal"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "interactivebrokers.com",
+    "spec": "https://www.interactivebrokers.co.uk/webtradingapi/swagger.yaml"
+   }
+  },
+  {
+   "id": "id4i",
+   "name": "ID4i",
+   "kind": "key",
+   "hosts": [
+    "id4i.de"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "id4i.de",
+    "spec": "https://backend.id4i.de/docs/swagger.json"
+   }
+  },
+  {
+   "id": "illumidesk",
+   "name": "IllumiDesk",
+   "kind": "key",
+   "hosts": [
+    "illumidesk.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "illumidesk.com",
+    "spec": "https://raw.githubusercontent.com/3Blades/openapi/master/tbs_swagger.yml"
+   }
+  },
+  {
+   "id": "impala-hotel-booking",
+   "name": "Impala Hotel Booking",
+   "kind": "key",
+   "hosts": [
+    "impala.travel"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization",
+    "prefix": "Bearer "
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "impala.travel:hotels",
+    "spec": "https://docs.impala.travel/api/v1/projects/impala/booking-api/nodes/spec/openapi.seller.yaml?branch=v1.003"
+   }
+  },
+  {
+   "id": "import",
+   "name": "Import",
+   "kind": "key",
+   "hosts": [
+    "import.io"
+   ],
+   "sentAs": {
+    "in": "query",
+    "name": "_apikey"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "import.io:data",
+    "spec": "http://api.docs.import.io/data/swagger.json"
+   }
+  },
+  {
+   "id": "increase",
+   "name": "Increase",
+   "kind": "key",
+   "hosts": [
+    "increase.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization",
+    "prefix": "Bearer "
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "increase.com",
+    "spec": "https://increase.com/openapi.json"
+   }
+  },
+  {
+   "id": "instagram",
+   "name": "Instagram",
+   "kind": "key",
+   "hosts": [
+    "instagram.com"
+   ],
+   "sentAs": {
+    "in": "query",
+    "name": "access_token"
+   },
+   "icon": {
+    "slug": "instagram",
+    "color": "#FF0069"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "instagram.com",
+    "spec": "https://raw.githubusercontent.com/darklynx/swagger-api-collection/master/api/yaml/instagram.yaml"
+   }
+  },
+  {
+   "id": "intel",
+   "name": "Intel",
+   "kind": "header",
+   "hosts": [
+    "intel.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "client_id"
+   },
+   "icon": {
+    "slug": "intel",
+    "color": "#0071C5"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "intel.com:product-catalogue",
+    "spec": "https://productapi.intel.com/swagger.json"
+   }
+  },
+  {
+   "id": "ioe-iot",
+   "name": "IoE² IoT",
+   "kind": "key",
+   "hosts": [
+    "ijenko.net"
+   ],
+   "sentAs": {
+    "in": "query",
+    "name": "token"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "ijenko.net",
+    "spec": "http://developers.ijenko.com/swagger.json"
+   }
+  },
+  {
+   "id": "iqualify-management",
+   "name": "iQualify Management",
+   "kind": "key",
+   "hosts": [
+    "iqualify.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "iqualify.com",
+    "spec": "https://api.iqualify.com/v1/management.json"
+   }
+  },
+  {
+   "id": "isbndb",
+   "name": "ISBNdb",
+   "kind": "header",
+   "hosts": [
+    "isbndb.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "x-api-key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "isbndb.com",
+    "spec": "https://isbndb.com/modules/isbndb_api_docs/swagger.json"
+   }
+  },
+  {
+   "id": "jirafe-events-oauth",
+   "name": "Jirafe Events OAuth app",
+   "kind": "oauth-app",
+   "hosts": [
+    "jirafe.com"
+   ],
+   "oauth": {
+    "flow": "authorizationCode",
+    "authorizationUrl": "https://account.jirafe.com/oauth2/auth_token",
+    "tokenUrl": "https://account.jirafe.com/oauth2/code",
+    "scopes": [
+     "write"
+    ]
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "jirafe.com",
+    "spec": "https://event.jirafe.com/api-docs"
+   }
+  },
+  {
+   "id": "jokes-one",
+   "name": "Jokes One",
+   "kind": "header",
+   "hosts": [
+    "jokes.one"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "X-JokesOne-Api-Secret"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "jokes.one",
+    "spec": "https://api.jokes.one/yaml/jokes.one.yaml"
+   }
+  },
+  {
+   "id": "just-eat-uk",
+   "name": "Just Eat UK",
+   "kind": "key",
+   "hosts": [
+    "just-eat.io"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization",
+    "prefix": "Bearer "
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "just-eat.co.uk",
+    "spec": "https://uk.api.just-eat.io/docs/openapi.json"
+   }
+  },
+  {
+   "id": "koomalooma-partner",
+   "name": "koomalooma Partner",
+   "kind": "header",
+   "hosts": [
+    "koomalooma.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "X-KoomaLooma-JWT"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "koomalooma.com",
+    "spec": "https://api.koomalooma.com/oas"
+   }
+  },
+  {
+   "id": "kumpeapps",
+   "name": "KumpeApps",
+   "kind": "header",
+   "hosts": [
+    "kumpeapps.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "X-Auth"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "kumpeapps.com",
+    "spec": "https://api.kumpeapps.com/python/swagger/swagger.yaml"
+   }
+  },
+  {
+   "id": "kyc",
+   "name": "KYC",
+   "kind": "header",
+   "hosts": [
+    "kompany.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "user_key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "brex.io",
+    "spec": "https://api.brex.io/docs/api-docs.json"
+   }
+  },
+  {
+   "id": "labs64-netlicensing",
+   "name": "Labs64 NetLicensing",
+   "kind": "basic",
+   "hosts": [
+    "netlicensing.io"
+   ],
+   "source": {
+    "from": "apis.guru",
+    "api": "netlicensing.io",
+    "spec": "http://io.labs64.com/NetLicensing-API/v2.x/netlicensing.json"
+   }
+  },
+  {
+   "id": "lambdatest-screenshots",
+   "name": "LambdaTest Screenshots",
+   "kind": "basic",
+   "hosts": [
+    "lambdatest.com"
+   ],
+   "source": {
+    "from": "apis.guru",
+    "api": "lambdatest.com",
+    "spec": "https://screenshot-public-api.s3.amazonaws.com/openapi.yaml"
+   }
+  },
+  {
+   "id": "launchdarkly",
+   "name": "LaunchDarkly",
+   "kind": "key",
+   "hosts": [
+    "launchdarkly.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "launchdarkly.com",
+    "spec": "https://launchdarkly.github.io/ld-openapi/openapi.json"
+   }
+  },
+  {
+   "id": "letmc",
+   "name": "Letmc",
+   "kind": "header",
+   "hosts": [
+    "letmc.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "ApiKey"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "letmc.com:basic-tier",
+    "spec": "https://live-api.letmc.com/swagger/docs/v2-basic-tier"
+   }
+  },
+  {
+   "id": "lgtm",
+   "name": "LGTM",
+   "kind": "key",
+   "hosts": [
+    "lgtm.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization",
+    "prefix": "Bearer "
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "lgtm.com",
+    "spec": "https://lgtm.com/api/v1.0/openapi"
+   }
+  },
+  {
+   "id": "link-fish",
+   "name": "link.fish",
+   "kind": "basic",
+   "hosts": [
+    "link.fish"
+   ],
+   "source": {
+    "from": "apis.guru",
+    "api": "link.fish",
+    "spec": "https://api.link.fish/swagger.yaml"
+   }
+  },
+  {
+   "id": "linode",
+   "name": "Linode",
+   "kind": "key",
+   "hosts": [
+    "linode.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization",
+    "prefix": "Bearer "
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "linode.com",
+    "spec": "https://www.linode.com/docs/api/openapi.yaml"
+   }
+  },
+  {
+   "id": "linode-oauth",
+   "name": "Linode OAuth app",
+   "kind": "oauth-app",
+   "hosts": [
+    "linode.com"
+   ],
+   "oauth": {
+    "flow": "authorizationCode",
+    "authorizationUrl": "https://login.linode.com/oauth/authorize",
+    "tokenUrl": "https://login.linode.com/oauth/token",
+    "scopes": [
+     "account:read_only",
+     "account:read_write",
+     "databases:read_only",
+     "databases:read_write",
+     "domains:read_only",
+     "domains:read_write",
+     "events:read_only",
+     "events:read_write",
+     "firewall:read_only",
+     "firewall:read_write",
+     "images:read_only",
+     "images:read_write",
+     "ips:read",
+     "ips:read_only",
+     "ips:read_write",
+     "linodes:read_only",
+     "linodes:read_write",
+     "lke:read_only",
+     "lke:read_write",
+     "longview:read_only",
+     "longview:read_write",
+     "nodebalancers:read_only",
+     "nodebalancers:read_write",
+     "object_storage:read_only",
+     "object_storage:read_write",
+     "stackscripts:read_only",
+     "stackscripts:read_write",
+     "volumes:read_only",
+     "volumes:read_write"
+    ]
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "linode.com",
+    "spec": "https://www.linode.com/docs/api/openapi.yaml"
+   }
+  },
+  {
+   "id": "linqr",
+   "name": "LinQR",
+   "kind": "header",
+   "hosts": [
+    "byvalue.org"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Byvalue-Token"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "linqr.app",
+    "spec": "https://linqr.app/openapi/openapi.json"
+   }
+  },
+  {
+   "id": "logoraisr",
+   "name": "Logoraisr",
+   "kind": "key",
+   "hosts": [
+    "logoraisr.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "logoraisr.com",
+    "spec": "https://docs.logoraisr.com/swagger.json"
+   }
+  },
+  {
+   "id": "lotadata",
+   "name": "LotaData",
+   "kind": "key",
+   "hosts": [
+    "lotadata.com"
+   ],
+   "sentAs": {
+    "in": "query",
+    "name": "api_key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "lotadata.com",
+    "spec": "https://developers.lotadata.com/swagger/spec/apiv2.json"
+   }
+  },
+  {
+   "id": "lucidtech-oauth",
+   "name": "Lucidtech OAuth app",
+   "kind": "oauth-app",
+   "hosts": [
+    "lucidtech.ai"
+   ],
+   "oauth": {
+    "flow": "clientCredentials",
+    "tokenUrl": "https://auth.lucidtech.ai/oauth2/token",
+    "scopes": [
+     "api.lucidtech.ai/appclients:read",
+     "api.lucidtech.ai/appclients:write",
+     "api.lucidtech.ai/assets:read",
+     "api.lucidtech.ai/assets:write",
+     "api.lucidtech.ai/databundles:read",
+     "api.lucidtech.ai/databundles:write",
+     "api.lucidtech.ai/datasets:read",
+     "api.lucidtech.ai/datasets:write",
+     "api.lucidtech.ai/deploymentenvironments:read",
+     "api.lucidtech.ai/documents:read",
+     "api.lucidtech.ai/documents:write",
+     "api.lucidtech.ai/logs:read",
+     "api.lucidtech.ai/models:read",
+     "api.lucidtech.ai/models:write",
+     "api.lucidtech.ai/organizations:read",
+     "api.lucidtech.ai/organizations:write",
+     "api.lucidtech.ai/paymentmethods:read",
+     "api.lucidtech.ai/paymentmethods:write",
+     "api.lucidtech.ai/plans:read",
+     "api.lucidtech.ai/predictions:read",
+     "api.lucidtech.ai/predictions:write",
+     "api.lucidtech.ai/profiles:read",
+     "api.lucidtech.ai/profiles:write",
+     "api.lucidtech.ai/secrets:read",
+     "api.lucidtech.ai/secrets:write",
+     "api.lucidtech.ai/trainings:read",
+     "api.lucidtech.ai/trainings:write",
+     "api.lucidtech.ai/transitions.executions.heartbeats:write",
+     "api.lucidtech.ai/transitions.executions:read",
+     "api.lucidtech.ai/transitions.executions:write",
+     "api.lucidtech.ai/transitions:read",
+     "api.lucidtech.ai/transitions:write",
+     "api.lucidtech.ai/users:read",
+     "api.lucidtech.ai/users:write",
+     "api.lucidtech.ai/workflows.executions:read",
+     "api.lucidtech.ai/workflows.executions:write",
+     "api.lucidtech.ai/workflows:read",
+     "api.lucidtech.ai/workflows:write"
+    ]
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "webflow.com",
+    "spec": "https://raw.githubusercontent.com/LucidtechAI/cradl-docs/master/static/oas.yaml"
+   }
+  },
+  {
+   "id": "lufthansa-oauth",
+   "name": "Lufthansa OAuth app",
+   "kind": "oauth-app",
+   "hosts": [
+    "lufthansa.com"
+   ],
+   "oauth": {
+    "flow": "authorizationCode",
+    "authorizationUrl": "https://api.lufthansa.com/v1/oauth/token",
+    "tokenUrl": "https://api.lufthansa.com/v1/oauth/token",
+    "scopes": [
+     "read:LH Open API"
+    ]
+   },
+   "icon": {
+    "slug": "lufthansa",
+    "color": "#05164D"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "lufthansa.com:public",
+    "spec": "https://raw.githubusercontent.com/LufthansaOpenAPI/Swagger/master/LH_public_API_swagger_2_0.json"
+   }
+  },
+  {
+   "id": "lumminary",
+   "name": "Lumminary",
+   "kind": "key",
+   "hosts": [
+    "lumminary.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "lumminary.com",
+    "spec": "https://api.lumminary.com/docs/swagger.json"
+   }
+  },
+  {
+   "id": "lyft-oauth",
+   "name": "Lyft OAuth app",
+   "kind": "oauth-app",
+   "hosts": [
+    "lyft.com"
+   ],
+   "oauth": {
+    "flow": "authorizationCode",
+    "authorizationUrl": "https://api.lyft.com/oauth/authorize",
+    "tokenUrl": "https://api.lyft.com/oauth/token",
+    "scopes": [
+     "profile",
+     "public",
+     "rides.read",
+     "rides.request"
+    ]
+   },
+   "icon": {
+    "slug": "lyft",
+    "color": "#FF00BF"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "lyft.com",
+    "spec": "https://api.lyft.com/v1/spec"
+   }
+  },
+  {
+   "id": "mailscript",
+   "name": "Mailscript",
+   "kind": "key",
+   "hosts": [
+    "mailscript.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization",
+    "prefix": "Bearer "
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "mailscript.com",
+    "spec": "http://api.mailscript.com/v2/swagger"
+   }
+  },
+  {
+   "id": "mailsquad",
+   "name": "Mailsquad",
+   "kind": "key",
+   "hosts": [
+    "inboxroute.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "inboxroute.com",
+    "spec": "https://api.inboxroute.com/api/api-docs"
+   }
+  },
+  {
+   "id": "marketcheck",
+   "name": "Marketcheck",
+   "kind": "basic",
+   "hosts": [
+    "apigee.net"
+   ],
+   "source": {
+    "from": "apis.guru",
+    "api": "apigee.net:marketcheck-cars",
+    "spec": "https://new-verticals-dot-marketcheck-gcp.uc.r.appspot.com/api-docs"
+   }
+  },
+  {
+   "id": "mastodon",
+   "name": "Mastodon",
+   "kind": "key",
+   "hosts": [
+    "mastodon.social"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization",
+    "prefix": "Bearer "
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "mastodon.local",
+    "spec": "https://raw.githubusercontent.com/oneslash/mastodon/feat/add-open-api-spec/api-specification.yml"
+   }
+  },
+  {
+   "id": "meraki-dashboard",
+   "name": "Meraki Dashboard",
+   "kind": "header",
+   "hosts": [
+    "meraki.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "X-Cisco-Meraki-API-Key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "meraki.com",
+    "spec": "https://api.meraki.com/api/v0/openapiSpec"
+   }
+  },
+  {
+   "id": "microsoft",
+   "name": "Microsoft",
+   "kind": "header",
+   "hosts": [
+    "microsoft.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Ocp-Apim-Subscription-Key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "microsoft.com:cognitiveservices-WebSearch",
+    "spec": "https://raw.githubusercontent.com/Azure/azure-rest-api-specs/master/specification/cognitiveservices/data-plane/WebSearch/stable/v1.0/WebSearch.json"
+   }
+  },
+  {
+   "id": "mineskin",
+   "name": "MineSkin",
+   "kind": "key",
+   "hosts": [
+    "mineskin.org"
+   ],
+   "sentAs": {
+    "in": "query",
+    "name": "key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "mineskin.org",
+    "spec": "https://api.mineskin.org/openapi.yml"
+   }
+  },
+  {
+   "id": "mist",
+   "name": "Mist",
+   "kind": "key",
+   "hosts": [
+    "mist.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "mist.com",
+    "spec": "https://raw.githubusercontent.com/tmunzer/mist_openapi/main/mist.openapi.yml"
+   }
+  },
+  {
+   "id": "mon-voyage-pas-cher",
+   "name": "Mon-voyage-pas-cher",
+   "kind": "header",
+   "hosts": [
+    "mon-voyage-pas-cher.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "x-api-key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "mon-voyage-pas-cher.com",
+    "spec": "https://www.mon-voyage-pas-cher.com/assets/documentation/swagger.yaml"
+   }
+  },
+  {
+   "id": "motaword",
+   "name": "MotaWord",
+   "kind": "basic",
+   "hosts": [
+    "motaword.com"
+   ],
+   "source": {
+    "from": "apis.guru",
+    "api": "motaword.com",
+    "spec": "https://api.motaword.com/swagger"
+   }
+  },
+  {
+   "id": "musixmatch",
+   "name": "Musixmatch",
+   "kind": "key",
+   "hosts": [
+    "musixmatch.com"
+   ],
+   "sentAs": {
+    "in": "query",
+    "name": "apikey"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "musixmatch.com",
+    "spec": "https://raw.githubusercontent.com/musixmatch/musixmatch-sdk/master/swagger/swagger.yaml"
+   }
+  },
+  {
+   "id": "namsor",
+   "name": "NamSor",
+   "kind": "header",
+   "hosts": [
+    "namsor.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "X-API-KEY"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "namsor.com",
+    "spec": "https://v2.namsor.com/NamSorAPIv2/api2/openapi.json"
+   }
+  },
+  {
+   "id": "nasa",
+   "name": "NASA",
+   "kind": "key",
+   "hosts": [
+    "nasa.gov"
+   ],
+   "sentAs": {
+    "in": "query",
+    "name": "api_key"
+   },
+   "icon": {
+    "slug": "nasa",
+    "color": "#E03C31"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "nasa.gov:apod",
+    "spec": "https://raw.githubusercontent.com/nasa/api-docs/gh-pages/assets/json/APOD"
+   }
+  },
+  {
+   "id": "ndhm-india-health-id",
+   "name": "NDHM (India health ID)",
+   "kind": "key",
+   "hosts": [
+    "ndhm.gov.in"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "ndhm.gov.in:ndhm-healthid",
+    "spec": "https://apisetu.gov.in/api_specification_v8/ndhm-healthid.yaml"
+   }
+  },
+  {
+   "id": "neblio",
+   "name": "Neblio",
+   "kind": "basic",
+   "hosts": [
+    "nebl.io"
+   ],
+   "source": {
+    "from": "apis.guru",
+    "api": "nebl.io",
+    "spec": "https://raw.githubusercontent.com/NeblioTeam/neblio-api-swagger-docs/master/swagger.yaml"
+   }
+  },
+  {
+   "id": "netatmo-oauth",
+   "name": "Netatmo OAuth app",
+   "kind": "oauth-app",
+   "hosts": [
+    "netatmo.net"
+   ],
+   "oauth": {
+    "flow": "authorizationCode",
+    "authorizationUrl": "https://api.netatmo.net/oauth2/authorize",
+    "tokenUrl": "https://api.netatmo.net/oauth2/token",
+    "scopes": [
+     "access_camera",
+     "read_camera",
+     "read_homecoach",
+     "read_station",
+     "read_thermostat",
+     "write_camera",
+     "write_thermostat"
+    ]
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "netatmo.net",
+    "spec": "https://raw.githubusercontent.com/cbornet/netatmo-swagger-decl/master/spec/swagger.yaml"
+   }
+  },
+  {
+   "id": "netbox",
+   "name": "NetBox",
+   "kind": "key",
+   "hosts": [
+    "netbox.dev"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "netbox.dev",
+    "spec": "https://demo.netbox.dev/api/docs/?format=openapi"
+   }
+  },
+  {
+   "id": "neutrino",
+   "name": "Neutrino",
+   "kind": "header",
+   "hosts": [
+    "neutrinoapi.net"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "api-key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "neutrinoapi.net",
+    "spec": "https://www.neutrinoapi.com/api/swagger.json"
+   }
+  },
+  {
+   "id": "nextauth",
+   "name": "nextAuth",
+   "kind": "header",
+   "hosts": [
+    "nextauth.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "X-apikey"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "n-auth.com",
+    "spec": "https://api.docs.nextauth.com/api/swagger.json"
+   }
+  },
+  {
+   "id": "nfusion-solutions-market-data",
+   "name": "nFusion Solutions Market Data",
+   "kind": "key",
+   "hosts": [
+    "nfusionsolutions.biz"
+   ],
+   "sentAs": {
+    "in": "query",
+    "name": "token"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "nfusionsolutions.biz",
+    "spec": "https://api.nfusionsolutions.biz/swagger/1/swagger.json"
+   }
+  },
+  {
+   "id": "nordigen-account-information-services",
+   "name": "Nordigen Account Information Services",
+   "kind": "key",
+   "hosts": [
+    "nordigen.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization",
+    "prefix": "Bearer "
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "nordigen.com",
+    "spec": "https://ob.nordigen.com/api/swagger.json"
+   }
+  },
+  {
+   "id": "npr-oauth",
+   "name": "NPR OAuth app",
+   "kind": "oauth-app",
+   "hosts": [
+    "npr.org"
+   ],
+   "oauth": {
+    "flow": "authorizationCode",
+    "authorizationUrl": "https://authorization.api.npr.org/v2/authorize",
+    "tokenUrl": "https://authorization.api.npr.org/v2/token",
+    "scopes": [
+     "identity.readonly",
+     "identity.write",
+     "listening.readonly",
+     "listening.write",
+     "localactivation"
+    ]
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "npr.org:identity",
+    "spec": "https://identity.api.npr.org/v2/swagger.json"
+   }
+  },
+  {
+   "id": "numbers",
+   "name": "Numbers",
+   "kind": "header",
+   "hosts": [
+    "math.tools"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "X-Mathtools-Api-Secret"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "math.tools",
+    "spec": "https://api.math.tools/yaml/math.tools.numbers.openapi.yaml"
+   }
+  },
+  {
+   "id": "nytimes",
+   "name": "Nytimes",
+   "kind": "key",
+   "hosts": [
+    "nytimes.com"
+   ],
+   "sentAs": {
+    "in": "query",
+    "name": "api-key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "nytimes.com:books_api",
+    "spec": "https://raw.githubusercontent.com/nytimes/public_api_specs/master/books_api/books_api.json"
+   }
+  },
+  {
+   "id": "ocrapi",
+   "name": "ocrapi",
+   "kind": "header",
+   "hosts": [
+    "cloudmersive.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Apikey"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "cloudmersive.com:ocr",
+    "spec": "https://api.cloudmersive.com/ocr/docs/v1/swagger"
+   }
+  },
+  {
+   "id": "onsched-oauth",
+   "name": "OnSched OAuth app",
+   "kind": "oauth-app",
+   "hosts": [
+    "onsched.com"
+   ],
+   "oauth": {
+    "flow": "clientCredentials",
+    "tokenUrl": "https://sandbox-identity.onsched.com/connect/token",
+    "scopes": [
+     "OnSchedApi",
+     "distance"
+    ]
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "onsched.com:utility",
+    "spec": "https://sandbox-api.onsched.com/swagger/utility/swagger.json"
+   }
+  },
+  {
+   "id": "open-banking-uk-oauth",
+   "name": "Open Banking UK OAuth app",
+   "kind": "oauth-app",
+   "hosts": [
+    "openbanking.org.uk"
+   ],
+   "oauth": {
+    "flow": "clientCredentials",
+    "tokenUrl": "https://authserver.example/token",
+    "scopes": [
+     "accounts",
+     "fundsconfirmations",
+     "payments"
+    ]
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "openbanking.org.uk:event-notifications-openapi",
+    "spec": "https://raw.githubusercontent.com/OpenBankingUK/read-write-api-specs/master/dist/openapi/event-notifications-openapi.yaml"
+   }
+  },
+  {
+   "id": "openapi",
+   "name": "Openapi",
+   "kind": "key",
+   "hosts": [
+    "openapi.space"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "openapi.space",
+    "spec": "https://openapi.space/api/v1/swagger.json"
+   }
+  },
+  {
+   "id": "openchannel-market",
+   "name": "OpenChannel Market",
+   "kind": "basic",
+   "hosts": [
+    "openchannel.io"
+   ],
+   "source": {
+    "from": "apis.guru",
+    "api": "openchannel.io:market",
+    "spec": "https://api.swaggerhub.com/apis/OpenChannel/Market-API/2.0.24"
+   }
+  },
+  {
+   "id": "opendatasoft",
+   "name": "opendatasoft",
+   "kind": "key",
+   "hosts": [
+    "opendatasoft.com"
+   ],
+   "sentAs": {
+    "in": "query",
+    "name": "apikey"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "opendatasoft.com",
+    "spec": "http://public.opendatasoft.com/api/v2/swagger.json"
+   }
+  },
+  {
+   "id": "openfigi",
+   "name": "OpenFIGI",
+   "kind": "header",
+   "hosts": [
+    "openfigi.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "X-OPENFIGI-APIKEY"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "openfigi.com",
+    "spec": "https://api.openfigi.com/schema"
+   }
+  },
+  {
+   "id": "openindex-retrieval-plugin",
+   "name": "OpenIndex Retrieval Plugin",
+   "kind": "key",
+   "hosts": [
+    "openindex.ai"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization",
+    "prefix": "Bearer "
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "openindex.ai",
+    "spec": "https://retriever.openindex.ai/.well-known/openapi.yaml"
+   }
+  },
+  {
+   "id": "orbit",
+   "name": "Orbit",
+   "kind": "key",
+   "hosts": [
+    "orbit.love"
+   ],
+   "sentAs": {
+    "in": "query",
+    "name": "api_key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "orbit.love",
+    "spec": "https://app.orbit.love/api-docs/v1/swagger.json"
+   }
+  },
+  {
+   "id": "orghunter",
+   "name": "OrgHunter",
+   "kind": "key",
+   "hosts": [
+    "orghunter.com"
+   ],
+   "sentAs": {
+    "in": "query",
+    "name": "user_key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "orghunter.com",
+    "spec": "https://orghunter.3scale.net/swagger/spec.json"
+   }
+  },
+  {
+   "id": "otoroshi-admin",
+   "name": "Otoroshi Admin",
+   "kind": "basic",
+   "hosts": [
+    "oto.tools"
+   ],
+   "source": {
+    "from": "apis.guru",
+    "api": "maif.local:otoroshi",
+    "spec": "https://raw.githubusercontent.com/MAIF/otoroshi/master/docs/manual/code/swagger.json"
+   }
+  },
+  {
+   "id": "owler",
+   "name": "Owler",
+   "kind": "header",
+   "hosts": [
+    "owler.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "user_key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "owler.com",
+    "spec": "https://developers.owler.com/swagger/spec.json"
+   }
+  },
+  {
+   "id": "pandascore",
+   "name": "PandaScore",
+   "kind": "key",
+   "hosts": [
+    "pandascore.co"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization",
+    "prefix": "Bearer "
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "pandascore.co"
+   }
+  },
+  {
+   "id": "pandorabots-aiaas",
+   "name": "Pandorabots AIaaS",
+   "kind": "key",
+   "hosts": [
+    "pandorabots.com"
+   ],
+   "sentAs": {
+    "in": "query",
+    "name": "user_key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "pandorabots.com",
+    "spec": "https://developer.pandorabots.com/swagger/spec.json"
+   }
+  },
+  {
+   "id": "paylocity-oauth",
+   "name": "Paylocity OAuth app",
+   "kind": "oauth-app",
+   "hosts": [
+    "paylocity.com"
+   ],
+   "oauth": {
+    "flow": "clientCredentials",
+    "tokenUrl": "https://api.paylocity.com/IdentityServer/connect/token",
+    "scopes": [
+     "WebLinkAPI"
+    ]
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "paylocity.com",
+    "spec": "https://api.paylocity.com/api/v2/openapi"
+   }
+  },
+  {
+   "id": "pdf-blocks",
+   "name": "PDF Blocks",
+   "kind": "header",
+   "hosts": [
+    "pdfblocks.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "X-Api-Key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "pdfblocks.com",
+    "spec": "https://www.pdfblocks.com/assets/specs/pdfblocks.openapi.yaml"
+   }
+  },
+  {
+   "id": "pdf-generator",
+   "name": "PDF Generator",
+   "kind": "key",
+   "hosts": [
+    "pdfgeneratorapi.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization",
+    "prefix": "Bearer "
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "pdfgeneratorapi.com",
+    "spec": "https://docs.pdfgeneratorapi.com/api-docs.json?_c=1590697087"
+   }
+  },
+  {
+   "id": "pendo-feedback",
+   "name": "Pendo Feedback",
+   "kind": "key",
+   "hosts": [
+    "pendo.io"
+   ],
+   "sentAs": {
+    "in": "query",
+    "name": "auth-token"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "pendo.io",
+    "spec": "http://apidoc.receptive.io/receptive.swagger.json"
+   }
+  },
+  {
+   "id": "personio",
+   "name": "Personio",
+   "kind": "key",
+   "hosts": [
+    "personio.de"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization"
+   },
+   "icon": {
+    "slug": "personio",
+    "color": "#000000"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "personio.de:personnel",
+    "spec": "https://raw.githubusercontent.com/personio/api-docs/master/personio-personnel-data-api.yaml"
+   }
+  },
+  {
+   "id": "pims",
+   "name": "Pims",
+   "kind": "basic",
+   "hosts": [
+    "pims.io"
+   ],
+   "source": {
+    "from": "apis.guru",
+    "api": "pims.io",
+    "spec": "https://cdn.pims.io/api/swagger.json"
+   }
+  },
+  {
+   "id": "pinecone",
+   "name": "Pinecone",
+   "kind": "header",
+   "hosts": [
+    "pinecone.io"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Api-Key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "pinecone.io",
+    "spec": "https://raw.githubusercontent.com/sigpwned/pinecone-openapi-spec/main/openapi.yml"
+   }
+  },
+  {
+   "id": "plaid",
+   "name": "Plaid",
+   "kind": "header",
+   "hosts": [
+    "plaid.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "PLAID-CLIENT-ID"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "plaid.com",
+    "spec": "https://raw.githubusercontent.com/plaid/plaid-openapi/master/2020-09-14.yml"
+   }
+  },
+  {
+   "id": "platform",
+   "name": "Platform",
+   "kind": "key",
+   "hosts": [
+    "ably.io"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization",
+    "prefix": "Bearer "
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "ably.io:platform",
+    "spec": "https://raw.githubusercontent.com/ably/open-specs/main/definitions/platform-v1.yaml"
+   }
+  },
+  {
+   "id": "pocketsmith",
+   "name": "PocketSmith",
+   "kind": "header",
+   "hosts": [
+    "pocketsmith.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "X-Developer-Key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "pocketsmith.com",
+    "spec": "https://raw.githubusercontent.com/pocketsmith/api/master/openapi.json"
+   }
+  },
+  {
+   "id": "pocketsmith-oauth",
+   "name": "PocketSmith OAuth app",
+   "kind": "oauth-app",
+   "hosts": [
+    "pocketsmith.com"
+   ],
+   "oauth": {
+    "flow": "authorizationCode",
+    "authorizationUrl": "https://my.pocketsmith.com/oauth/authorize",
+    "tokenUrl": "https://api.pocketsmith.com/v2/oauth/access_token",
+    "scopes": [
+     "accounts.read",
+     "accounts.write",
+     "attachments.read",
+     "attachments.write",
+     "categories.read",
+     "categories.write",
+     "events.read",
+     "events.write",
+     "transactions.read",
+     "transactions.write",
+     "user.read",
+     "user.write"
+    ]
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "pocketsmith.com",
+    "spec": "https://raw.githubusercontent.com/pocketsmith/api/master/openapi.json"
+   }
+  },
+  {
+   "id": "polygon",
+   "name": "Polygon",
+   "kind": "key",
+   "hosts": [
+    "polygon.io"
+   ],
+   "sentAs": {
+    "in": "query",
+    "name": "apiKey"
+   },
+   "icon": {
+    "slug": "polygon",
+    "color": "#7B3FE4"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "polygon.io",
+    "spec": "https://polygon.io/docs/swagger.json"
+   }
+  },
+  {
+   "id": "portfolio-optimizer",
+   "name": "Portfolio Optimizer",
+   "kind": "header",
+   "hosts": [
+    "portfoliooptimizer.io"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "X-API-Key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "portfoliooptimizer.io",
+    "spec": "https://docs.portfoliooptimizer.io/openapi/portfoliooptimizer.yaml"
+   }
+  },
+  {
+   "id": "powertools-developer",
+   "name": "PowerTools Developer",
+   "kind": "header",
+   "hosts": [
+    "apptigent.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "X-IBM-Client-Id"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "apptigent.com",
+    "spec": "https://portal.apptigent.com/sites/portal.apptigent.com/files/v3-powertools-developer-2021-1-01.json"
+   }
+  },
+  {
+   "id": "probely-developers",
+   "name": "Probely Developers",
+   "kind": "key",
+   "hosts": [
+    "probely.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization",
+    "prefix": "Bearer "
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "probely.com",
+    "spec": "https://developers.probely.com/openapi.yaml"
+   }
+  },
+  {
+   "id": "product-library-oauth",
+   "name": "Product Library OAuth app",
+   "kind": "oauth-app",
+   "hosts": [
+    "izettle.com",
+    "zettle.com"
+   ],
+   "oauth": {
+    "flow": "authorizationCode",
+    "authorizationUrl": "https://oauth.zettle.com/authorize",
+    "tokenUrl": "https://oauth.zettle.com/token",
+    "scopes": [
+     "READ:PRODUCT",
+     "WRITE:PRODUCT"
+    ]
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "izettle.com:products",
+    "spec": "https://products.izettle.com/openapi.json"
+   }
+  },
+  {
+   "id": "psycholinguistic-text-analytics",
+   "name": "Psycholinguistic Text Analytics",
+   "kind": "header",
+   "hosts": [
+    "symanto.net"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "x-api-key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "symanto.net",
+    "spec": "https://api.symanto.net/docs/v1/openapi.json"
+   }
+  },
+  {
+   "id": "qualpay-payment-gateway",
+   "name": "Qualpay Payment Gateway",
+   "kind": "basic",
+   "hosts": [
+    "qualpay.com"
+   ],
+   "source": {
+    "from": "apis.guru",
+    "api": "qualpay.com",
+    "spec": "https://api-test.qualpay.com/pg/doc"
+   }
+  },
+  {
+   "id": "qualtrics",
+   "name": "Qualtrics",
+   "kind": "header",
+   "hosts": [
+    "qualtrics.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "X-API-TOKEN"
+   },
+   "icon": {
+    "slug": "qualtrics",
+    "color": "#00B4EF"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "qualtrics.com",
+    "spec": "https://raw.githubusercontent.com/microsoft/powerplatform-qualtrics-api/main/Qualtrics%20Connector%20Spec%20-%20Swagger%202.0.json"
+   }
+  },
+  {
+   "id": "rapidapi",
+   "name": "Rapidapi",
+   "kind": "header",
+   "hosts": [
+    "rapidapi.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "ADVICEment API Key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "rapidapi.com:dynamicdocs",
+    "spec": "https://advicement.io/open_api_spec/dynamicdocs.json"
+   }
+  },
+  {
+   "id": "readme",
+   "name": "ReadMe",
+   "kind": "basic",
+   "hosts": [
+    "readme.io"
+   ],
+   "icon": {
+    "slug": "readme",
+    "color": "#018EF5"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "readme.io",
+    "spec": "https://raw.githubusercontent.com/readmeio/oas/master/packages/examples/3.0/json/readme.json"
+   }
+  },
+  {
+   "id": "rebilly",
+   "name": "Rebilly",
+   "kind": "key",
+   "hosts": [
+    "rebilly.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization",
+    "prefix": "Bearer "
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "rebilly.com",
+    "spec": "https://api-reference.rebilly.com/openapi.json"
+   }
+  },
+  {
+   "id": "red-hat",
+   "name": "Red Hat",
+   "kind": "basic",
+   "hosts": [
+    "redhat.com"
+   ],
+   "icon": {
+    "slug": "redhat",
+    "color": "#EE0000"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "redhat.com:catalog_inventory",
+    "spec": "https://raw.githubusercontent.com/RedHatInsights/catalog_inventory-api/master/public/doc/openapi-3-v1.0.json"
+   }
+  },
+  {
+   "id": "redirection",
+   "name": "Redirection",
+   "kind": "key",
+   "hosts": [
+    "redirection.io"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "redirection.io",
+    "spec": "https://api.redirection.io/docs.json"
+   }
+  },
+  {
+   "id": "request-baskets",
+   "name": "Request Baskets",
+   "kind": "key",
+   "hosts": [
+    "rbaskets.in"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "rbaskets.in",
+    "spec": "https://raw.githubusercontent.com/darklynx/request-baskets/master/doc/api-swagger.yaml"
+   }
+  },
+  {
+   "id": "reverb-oauth",
+   "name": "reverb OAuth app",
+   "kind": "oauth-app",
+   "hosts": [
+    "reverb.com"
+   ],
+   "oauth": {
+    "flow": "clientCredentials",
+    "tokenUrl": "https://reverb.com/oauth/token",
+    "scopes": [
+     "public",
+     "read_feedback",
+     "read_listings",
+     "read_lists",
+     "read_messages",
+     "read_offers",
+     "read_orders",
+     "read_payouts",
+     "read_profile",
+     "write_feedback",
+     "write_listings",
+     "write_listings_for_others",
+     "write_lists",
+     "write_messages",
+     "write_offers",
+     "write_orders",
+     "write_profile",
+     "write_reviews"
+    ]
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "reverb.com",
+    "spec": "https://s3.amazonaws.com/swagger.reverb.com/swagger.json"
+   }
+  },
+  {
+   "id": "ritc",
+   "name": "Ritc",
+   "kind": "key",
+   "hosts": [
+    "ritc.io"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "ritc.io",
+    "spec": "http://www.ritc.io/openapi/ritc.swagger.json"
+   }
+  },
+  {
+   "id": "rotten-tomatoes",
+   "name": "Rotten Tomatoes",
+   "kind": "key",
+   "hosts": [
+    "rottentomatoes.com"
+   ],
+   "sentAs": {
+    "in": "query",
+    "name": "apikey"
+   },
+   "icon": {
+    "slug": "rottentomatoes",
+    "color": "#FA320A"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "rottentomatoes.com",
+    "spec": "https://raw.githubusercontent.com/Mermade/openapi_specifications/master/mashery/api.rottentomatoes.com/Rotten-Tomatoes/1.0/swagger.json"
+   }
+  },
+  {
+   "id": "rumble",
+   "name": "Rumble",
+   "kind": "key",
+   "hosts": [
+    "rumble.run"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization",
+    "prefix": "Bearer "
+   },
+   "icon": {
+    "slug": "rumble",
+    "color": "#85C742"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "rumble.run",
+    "spec": "https://raw.githubusercontent.com/RumbleDiscovery/rumble-api/main/rumble-api.yml"
+   }
+  },
+  {
+   "id": "runscope-oauth",
+   "name": "Runscope OAuth app",
+   "kind": "oauth-app",
+   "hosts": [
+    "runscope.com"
+   ],
+   "oauth": {
+    "flow": "authorizationCode",
+    "authorizationUrl": "https://www.runscope.com/signin/oauth/authorize",
+    "tokenUrl": "https://www.runscope.com/signin/oauth/access_token",
+    "scopes": [
+     "account:email",
+     "api:read",
+     "bucket:auth_token",
+     "bucket:write",
+     "message:write",
+     "team:read",
+     "test:read",
+     "test:write"
+    ]
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "runscope.com",
+    "spec": "https://raw.githubusercontent.com/Runscope/runscope-api-examples/master/schemas/runscope-swagger-v2.json"
+   }
+  },
+  {
+   "id": "salesloft-platform-oauth",
+   "name": "SalesLoft Platform OAuth app",
+   "kind": "oauth-app",
+   "hosts": [
+    "salesloft.com"
+   ],
+   "oauth": {
+    "flow": "clientCredentials",
+    "tokenUrl": "https://accounts.salesloft.com/oauth/token",
+    "scopes": []
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "salesloft.com",
+    "spec": "https://developers.salesloft.com/v2_api_def.json"
+   }
+  },
+  {
+   "id": "sandbox",
+   "name": "Sandbox",
+   "kind": "header",
+   "hosts": [
+    "getsandbox.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "API_Key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "getsandbox.com",
+    "spec": "https://getsandbox.com/lib/js/vendor/swagger/swagger.json"
+   }
+  },
+  {
+   "id": "sheerseo",
+   "name": "SheerSEO",
+   "kind": "key",
+   "hosts": [
+    "sheerseo.com"
+   ],
+   "sentAs": {
+    "in": "query",
+    "name": "apiKey"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "sheerseo.com",
+    "spec": "https://www.sheerseo.com/api/swagger.yaml"
+   }
+  },
+  {
+   "id": "shipengine",
+   "name": "ShipEngine",
+   "kind": "header",
+   "hosts": [
+    "shipengine.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "API-Key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "shipengine.com",
+    "spec": "https://raw.githubusercontent.com/ShipEngine/shipengine-openapi/master/openapi.yaml"
+   }
+  },
+  {
+   "id": "shorten",
+   "name": "Shorten.",
+   "kind": "header",
+   "hosts": [
+    "shorten.rest"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "x-api-key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "shorten.rest",
+    "spec": "https://docs.shorten.rest/swagger.json"
+   }
+  },
+  {
+   "id": "shotstack",
+   "name": "Shotstack",
+   "kind": "header",
+   "hosts": [
+    "shotstack.io"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "x-api-key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "shotstack.io",
+    "spec": "https://raw.githubusercontent.com/shotstack/oas-api-definition/main/api.oas3.yaml"
+   }
+  },
+  {
+   "id": "shutterstock",
+   "name": "Shutterstock",
+   "kind": "basic",
+   "hosts": [
+    "shutterstock.com"
+   ],
+   "source": {
+    "from": "apis.guru",
+    "api": "shutterstock.com",
+    "spec": "https://api-explorer.shutterstock.com/openapi.json"
+   }
+  },
+  {
+   "id": "shutterstock-oauth",
+   "name": "Shutterstock OAuth app",
+   "kind": "oauth-app",
+   "hosts": [
+    "shutterstock.com"
+   ],
+   "oauth": {
+    "flow": "authorizationCode",
+    "authorizationUrl": "https://accounts.shutterstock.com/oauth/authorize",
+    "tokenUrl": "https://api.shutterstock.com/v2/oauth/access_token",
+    "scopes": [
+     "collections.edit",
+     "collections.view",
+     "licenses.create",
+     "licenses.view",
+     "purchases.view",
+     "user.view"
+    ]
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "shutterstock.com",
+    "spec": "https://api-explorer.shutterstock.com/openapi.json"
+   }
+  },
+  {
+   "id": "signl4-oauth",
+   "name": "SIGNL4 OAuth app",
+   "kind": "oauth-app",
+   "hosts": [
+    "signl4.com"
+   ],
+   "oauth": {
+    "flow": "authorizationCode",
+    "authorizationUrl": "https://connect.signl4.com/identity/connect/authorize",
+    "tokenUrl": "https://connect.signl4.com/identity/connect/token",
+    "scopes": [
+     "offline_access",
+     "public_api_read",
+     "public_api_write"
+    ]
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "signl4.com",
+    "spec": "https://connect.signl4.com/api/docs/v1/swagger.json"
+   }
+  },
+  {
+   "id": "simplyrets",
+   "name": "SimplyRETS",
+   "kind": "basic",
+   "hosts": [
+    "simplyrets.com"
+   ],
+   "source": {
+    "from": "apis.guru",
+    "api": "simplyrets.com",
+    "spec": "https://docs.simplyrets.com/api/assets/resources.json"
+   }
+  },
+  {
+   "id": "sinao",
+   "name": "Sinao",
+   "kind": "key",
+   "hosts": [
+    "sinao.app",
+    "sinao.dev"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization",
+    "prefix": "Bearer "
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "sinao.app",
+    "spec": "https://api.sinao.app/v1/swagger.yaml"
+   }
+  },
+  {
+   "id": "slack-oauth",
+   "name": "Slack OAuth app",
+   "kind": "oauth-app",
+   "hosts": [
+    "slack.com"
+   ],
+   "oauth": {
+    "flow": "authorizationCode",
+    "authorizationUrl": "https://slack.com/oauth/authorize",
+    "tokenUrl": "https://slack.com/api/oauth.access",
+    "scopes": [
+     "admin",
+     "admin.apps:read",
+     "admin.apps:write",
+     "admin.conversations:read",
+     "admin.conversations:write",
+     "admin.invites:read",
+     "admin.invites:write",
+     "admin.teams:read",
+     "admin.teams:write",
+     "admin.usergroups:read",
+     "admin.usergroups:write",
+     "admin.users:read",
+     "admin.users:write",
+     "authorizations:read",
+     "bot",
+     "calls:read",
+     "calls:write",
+     "channels:history",
+     "channels:manage",
+     "channels:read",
+     "channels:write",
+     "chat:write",
+     "chat:write:bot",
+     "chat:write:user",
+     "conversations:history",
+     "conversations:read",
+     "conversations:write",
+     "dnd:read",
+     "dnd:write",
+     "emoji:read",
+     "files:read",
+     "files:write:user",
+     "groups:history",
+     "groups:read",
+     "groups:write",
+     "identity.basic",
+     "im:history",
+     "im:read",
+     "im:write",
+     "links:write",
+     "mpim:history",
+     "mpim:read",
+     "mpim:write",
+     "none",
+     "pins:read",
+     "pins:write",
+     "reactions:read",
+     "reactions:write",
+     "reminders:read",
+     "reminders:write",
+     "remote_files:read",
+     "remote_files:share",
+     "remote_files:write",
+     "rtm:stream",
+     "search:read",
+     "stars:read",
+     "stars:write",
+     "team:read",
+     "tokens.basic",
+     "usergroups:read",
+     "usergroups:write",
+     "users.profile:read",
+     "users.profile:write",
+     "users:read",
+     "users:read.email",
+     "users:write",
+     "workflow.steps:execute"
+    ]
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "slack.com",
+    "spec": "https://raw.githubusercontent.com/slackapi/slack-api-specs/master/web-api/slack_web_openapi_v2.json"
+   }
+  },
+  {
+   "id": "smart-me",
+   "name": "smart-me",
+   "kind": "basic",
+   "hosts": [
+    "smart-me.com"
+   ],
+   "source": {
+    "from": "apis.guru",
+    "api": "smart-me.com",
+    "spec": "https://smart-me.com/swagger/docs/v1"
+   }
+  },
+  {
+   "id": "sms77",
+   "name": "Sms77",
+   "kind": "header",
+   "hosts": [
+    "sms77.io"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "X-API-Key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "sms77.io",
+    "spec": "https://raw.githubusercontent.com/sms77io/api-schemes/master/json/openapi.json"
+   }
+  },
+  {
+   "id": "solar-vps",
+   "name": "Solar VPS",
+   "kind": "key",
+   "hosts": [
+    "solarvps.com"
+   ],
+   "sentAs": {
+    "in": "query",
+    "name": "api_key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "solarvps.com",
+    "spec": "http://api.ss.solarvps.com/api-docs"
+   }
+  },
+  {
+   "id": "soundcloud",
+   "name": "SoundCloud",
+   "kind": "key",
+   "hosts": [
+    "soundcloud.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization"
+   },
+   "icon": {
+    "slug": "soundcloud",
+    "color": "#FF5500"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "soundcloud.com",
+    "spec": "https://gist.githubusercontent.com/MikeRalphson/a9eb3040cb611121b568844958564849/raw/d0996b827b9eb2ae4fa946b9aacf02b03dc3d933/openapi.json"
+   }
+  },
+  {
+   "id": "spinitron",
+   "name": "Spinitron",
+   "kind": "key",
+   "hosts": [
+    "spinitron.com"
+   ],
+   "sentAs": {
+    "in": "query",
+    "name": "access-token"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "spinitron.com",
+    "spec": "https://raw.githubusercontent.com/spinitron/v2api/master/spinitron.yaml"
+   }
+  },
+  {
+   "id": "spoonacular",
+   "name": "spoonacular",
+   "kind": "header",
+   "hosts": [
+    "spoonacular.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "x-api-key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "spoonacular.com",
+    "spec": "https://spoonacular.com/application/frontend/downloads/spoonacular-openapi-3.json"
+   }
+  },
+  {
+   "id": "sportsdata",
+   "name": "Sportsdata",
+   "kind": "key",
+   "hosts": [
+    "sportsdata.io"
+   ],
+   "sentAs": {
+    "in": "query",
+    "name": "key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "sportsdata.io:golf-v2",
+    "spec": "https://fantasydata.com/downloads/swagger/golf-v2.json"
+   }
+  },
+  {
+   "id": "spotify-oauth",
+   "name": "Spotify OAuth app",
+   "kind": "oauth-app",
+   "hosts": [
+    "spotify.com"
+   ],
+   "oauth": {
+    "flow": "authorizationCode",
+    "authorizationUrl": "https://accounts.spotify.com/authorize",
+    "tokenUrl": "https://accounts.spotify.com/api/token",
+    "scopes": [
+     "app-remote-control",
+     "playlist-modify-private",
+     "playlist-modify-public",
+     "playlist-read-collaborative",
+     "playlist-read-private",
+     "streaming",
+     "ugc-image-upload",
+     "user-follow-modify",
+     "user-follow-read",
+     "user-library-modify",
+     "user-library-read",
+     "user-modify-playback-state",
+     "user-read-currently-playing",
+     "user-read-email",
+     "user-read-playback-position",
+     "user-read-playback-state",
+     "user-read-private",
+     "user-read-recently-played",
+     "user-top-read"
+    ]
+   },
+   "icon": {
+    "slug": "spotify",
+    "color": "#1ED760"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "spotify.com",
+    "spec": "https://developer.spotify.com/_data/documentation/web-api/reference/open-api-schema.yml"
+   }
+  },
+  {
+   "id": "square-connect",
+   "name": "Square Connect",
+   "kind": "key",
+   "hosts": [
+    "squareup.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "squareup.com",
+    "spec": "https://raw.githubusercontent.com/square/connect-api-specification/master/api.json"
+   }
+  },
+  {
+   "id": "square-connect-oauth",
+   "name": "Square Connect OAuth app",
+   "kind": "oauth-app",
+   "hosts": [
+    "squareup.com"
+   ],
+   "oauth": {
+    "flow": "authorizationCode",
+    "authorizationUrl": "https://connect.squareup.com/oauth2/authorize",
+    "tokenUrl": "https://connect.squareup.com/oauth2/token",
+    "scopes": [
+     "APPOINTMENTS_BUSINESS_SETTINGS_READ",
+     "APPOINTMENTS_READ",
+     "APPOINTMENTS_WRITE",
+     "BANK_ACCOUNTS_READ",
+     "CASH_DRAWER_READ",
+     "CUSTOMERS_READ",
+     "CUSTOMERS_WRITE",
+     "DEVICE_CREDENTIAL_MANAGEMENT",
+     "DISPUTES_READ",
+     "DISPUTES_WRITE",
+     "EMPLOYEES_READ",
+     "EMPLOYEES_WRITE",
+     "GIFTCARDS_READ",
+     "GIFTCARDS_WRITE",
+     "INVENTORY_READ",
+     "INVENTORY_WRITE",
+     "INVOICES_READ",
+     "INVOICES_WRITE",
+     "ITEMS_READ",
+     "ITEMS_WRITE",
+     "LOYALTY_READ",
+     "LOYALTY_WRITE",
+     "MERCHANT_PROFILE_READ",
+     "MERCHANT_PROFILE_WRITE",
+     "ONLINE_STORE_SITE_READ",
+     "ONLINE_STORE_SNIPPETS_READ",
+     "ONLINE_STORE_SNIPPETS_WRITE",
+     "ORDERS_READ",
+     "ORDERS_WRITE",
+     "PAYMENTS_READ",
+     "PAYMENTS_WRITE",
+     "PAYMENTS_WRITE_ADDITIONAL_RECIPIENTS",
+     "PAYMENTS_WRITE_IN_PERSON",
+     "PAYMENTS_WRITE_SHARED_ONFILE",
+     "SETTLEMENTS_READ",
+     "SUBSCRIPTIONS_READ",
+     "SUBSCRIPTIONS_WRITE",
+     "TIMECARDS_READ",
+     "TIMECARDS_SETTINGS_READ",
+     "TIMECARDS_SETTINGS_WRITE",
+     "TIMECARDS_WRITE"
+    ]
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "squareup.com",
+    "spec": "https://raw.githubusercontent.com/square/connect-api-specification/master/api.json"
+   }
+  },
+  {
+   "id": "statsocial",
+   "name": "StatSocial",
+   "kind": "header",
+   "hosts": [
+    "statsocial.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "api_key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "statsocial.com",
+    "spec": "https://docs.statsocial.com/wp-content/themes/twentyfifteen/json/swagger.json"
+   }
+  },
+  {
+   "id": "stellastra",
+   "name": "Stellastra",
+   "kind": "basic",
+   "hosts": [
+    "stellastra.com"
+   ],
+   "source": {
+    "from": "apis.guru",
+    "api": "stellastra.com",
+    "spec": "https://stellastra.com/stellastra.json"
+   }
+  },
+  {
+   "id": "stoplight",
+   "name": "Stoplight",
+   "kind": "key",
+   "hosts": [
+    "stoplight.io"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "stoplight.io",
+    "spec": "https://api.stoplight.io/v1/versions/wDcMCTKXwn8X4ynL9/export/oas.json"
+   }
+  },
+  {
+   "id": "storecove",
+   "name": "Storecove",
+   "kind": "key",
+   "hosts": [
+    "storecove.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "storecove.com",
+    "spec": "https://www.storecove.com/api/v2/openapi.json"
+   }
+  },
+  {
+   "id": "storm-glass-marine-weather",
+   "name": "Storm Glass Marine Weather",
+   "kind": "header",
+   "hosts": [
+    "stormglass.io"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authentication-Token"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "stormglass.io",
+    "spec": "https://www.stormglass.io/specifications/api-specifications.yaml"
+   }
+  },
+  {
+   "id": "stream-chat",
+   "name": "Stream Chat",
+   "kind": "key",
+   "hosts": [
+    "stream-io-api.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "stream-io-api.com",
+    "spec": "https://stream-openapi.s3.us-east-1.amazonaws.com/chat/openapi-latest.yaml"
+   }
+  },
+  {
+   "id": "stripe",
+   "name": "Stripe",
+   "kind": "key",
+   "hosts": [
+    "stripe.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization",
+    "prefix": "Bearer "
+   },
+   "icon": {
+    "slug": "stripe",
+    "color": "#635BFF"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "stripe.com",
+    "spec": "https://raw.githubusercontent.com/stripe/openapi/master/openapi/spec3.yaml"
+   }
+  },
+  {
+   "id": "swagger-api2cart",
+   "name": "Swagger API2Cart",
+   "kind": "header",
+   "hosts": [
+    "api2cart.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "x-api-key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "api2cart.com",
+    "spec": "https://app.api2cart.com/default/index/swagger-json"
+   }
+  },
+  {
+   "id": "swaggerhub-registry",
+   "name": "SwaggerHub Registry",
+   "kind": "key",
+   "hosts": [
+    "swaggerhub.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "swaggerhub.com",
+    "spec": "https://api.swaggerhub.com/apis/swagger-hub/registry-api/1.0.66"
+   }
+  },
+  {
+   "id": "swiss-nextgen-banking",
+   "name": "Swiss NextGen Banking",
+   "kind": "key",
+   "hosts": [
+    "openbankingproject.ch"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization",
+    "prefix": "Bearer "
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "openbankingproject.ch",
+    "spec": "https://raw.githubusercontent.com/openbankingproject-ch/obp-apis/master/swiss-ng-api.yaml"
+   }
+  },
+  {
+   "id": "taxamo",
+   "name": "Taxamo",
+   "kind": "header",
+   "hosts": [
+    "taxamo.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Token"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "taxamo.com",
+    "spec": "https://api.taxamo.com/swagger"
+   }
+  },
+  {
+   "id": "telnyx",
+   "name": "Telnyx",
+   "kind": "key",
+   "hosts": [
+    "telnyx.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization",
+    "prefix": "Bearer "
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "telnyx.com",
+    "spec": "https://raw.githubusercontent.com/team-telnyx/openapi/master/openapi/spec3.yml"
+   }
+  },
+  {
+   "id": "text-analytics-sentiment-analysis",
+   "name": "Text Analytics & Sentiment Analysis",
+   "kind": "key",
+   "hosts": [
+    "text2data.org"
+   ],
+   "sentAs": {
+    "in": "query",
+    "name": "PrivateKey"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "text2data.org",
+    "spec": "http://api.text2data.org/swagger/docs/v3.4"
+   }
+  },
+  {
+   "id": "the-blue-alliance",
+   "name": "The Blue Alliance",
+   "kind": "header",
+   "hosts": [
+    "thebluealliance.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "X-TBA-Auth-Key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "thebluealliance.com",
+    "spec": "https://www.thebluealliance.com/swagger/api_v3.json"
+   }
+  },
+  {
+   "id": "the-jira-cloud-platform",
+   "name": "The Jira Cloud platform",
+   "kind": "basic",
+   "hosts": [
+    "atlassian.net"
+   ],
+   "source": {
+    "from": "apis.guru",
+    "api": "atlassian.com:jira",
+    "spec": "https://developer.atlassian.com/cloud/jira/platform/swagger-v3.v3.json"
+   }
+  },
+  {
+   "id": "the-jira-cloud-platform-oauth",
+   "name": "The Jira Cloud platform OAuth app",
+   "kind": "oauth-app",
+   "hosts": [
+    "atlassian.net",
+    "atlassian.com"
+   ],
+   "oauth": {
+    "flow": "authorizationCode",
+    "authorizationUrl": "https://auth.atlassian.com/authorize",
+    "tokenUrl": "https://auth.atlassian.com/oauth/token",
+    "scopes": [
+     "delete:async-task:jira",
+     "delete:attachment:jira",
+     "delete:avatar:jira",
+     "delete:comment.property:jira",
+     "delete:comment:jira",
+     "delete:dashboard.property:jira",
+     "delete:dashboard:jira",
+     "delete:field-configuration-scheme:jira",
+     "delete:field-configuration:jira",
+     "delete:field.option:jira",
+     "delete:field:jira",
+     "delete:filter.column:jira",
+     "delete:filter:jira",
+     "delete:group:jira",
+     "delete:issue-link-type:jira",
+     "delete:issue-link:jira",
+     "delete:issue-type-scheme:jira",
+     "delete:issue-type-screen-scheme:jira",
+     "delete:issue-type.property:jira",
+     "delete:issue-type:jira",
+     "delete:issue-worklog.property:jira",
+     "delete:issue-worklog:jira",
+     "delete:issue.property:jira",
+     "delete:issue.remote-link:jira",
+     "delete:issue:jira",
+     "delete:permission-scheme:jira",
+     "delete:permission:jira",
+     "delete:project-category:jira",
+     "delete:project-role:jira",
+     "delete:project-version:jira",
+     "delete:project.avatar:jira",
+     "delete:project.component:jira",
+     "delete:project.property:jira",
+     "delete:project:jira",
+     "delete:screen-scheme:jira",
+     "delete:screen-tab:jira",
+     "delete:screen:jira",
+     "delete:screenable-field:jira",
+     "delete:user-configuration:jira",
+     "delete:user.property:jira",
+     "delete:webhook:jira",
+     "delete:workflow-scheme:jira",
+     "delete:workflow.property:jira",
+     "delete:workflow:jira",
+     "manage:jira-configuration",
+     "manage:jira-project",
+     "manage:jira-webhook",
+     "read:application-role:jira",
+     "read:attachment:jira",
+     "read:audit-log:jira",
+     "read:avatar:jira",
+     "read:comment.property:jira",
+     "read:comment:jira",
+     "read:custom-field-contextual-configuration:jira",
+     "read:dashboard.property:jira",
+     "read:dashboard:jira",
+     "read:field-configuration-scheme:jira",
+     "read:field-configuration:jira",
+     "read:field.default-value:jira",
+     "read:field.option:jira",
+     "read:field.options:jira",
+     "read:field:jira",
+     "read:filter.column:jira",
+     "read:filter.default-share-scope:jira",
+     "read:filter:jira",
+     "read:group:jira",
+     "read:instance-configuration:jira",
+     "read:issue-details:jira",
+     "read:issue-event:jira",
+     "read:issue-field-values:jira",
+     "read:issue-link-type:jira",
+     "read:issue-link:jira",
+     "read:issue-meta:jira",
+     "read:issue-security-level:jira",
+     "read:issue-security-scheme:jira",
+     "read:issue-status:jira",
+     "read:issue-type-hierarchy:jira",
+     "read:issue-type-scheme:jira",
+     "read:issue-type-screen-scheme:jira",
+     "read:issue-type.property:jira",
+     "read:issue-type:jira",
+     "read:issue-worklog.property:jira",
+     "read:issue-worklog:jira",
+     "read:issue.changelog:jira",
+     "read:issue.property:jira",
+     "read:issue.remote-link:jira",
+     "read:issue.time-tracking:jira",
+     "read:issue.transition:jira",
+     "read:issue.vote:jira",
+     "read:issue.votes:jira",
+     "read:issue.watcher:jira",
+     "read:issue:jira",
+     "read:jira-expressions:jira",
+     "read:jira-user",
+     "read:jira-work",
+     "read:jql:jira",
+     "read:label:jira",
+     "read:license:jira",
+     "read:notification-scheme:jira",
+     "read:permission-scheme:jira",
+     "read:permission:jira",
+     "read:priority:jira",
+     "read:project-category:jira",
+     "read:project-role:jira",
+     "read:project-type:jira",
+     "read:project-version:jira",
+     "read:project.avatar:jira",
+     "read:project.component:jira",
+     "read:project.email:jira",
+     "read:project.feature:jira",
+     "read:project.property:jira",
+     "read:project:jira",
+     "read:resolution:jira",
+     "read:role:jira",
+     "read:screen-field:jira",
+     "read:screen-scheme:jira",
+     "read:screen-tab:jira",
+     "read:screen:jira",
+     "read:screenable-field:jira",
+     "read:status:jira",
+     "read:user-configuration:jira",
+     "read:user.columns:jira",
+     "read:user.property:jira",
+     "read:user:jira",
+     "read:webhook:jira",
+     "read:workflow-scheme:jira",
+     "read:workflow.property:jira",
+     "read:workflow:jira",
+     "send:notification:jira",
+     "validate:jql:jira",
+     "write:attachment:jira",
+     "write:avatar:jira",
+     "write:comment.property:jira",
+     "write:comment:jira",
+     "write:custom-field-contextual-configuration:jira",
+     "write:dashboard.property:jira",
+     "write:dashboard:jira",
+     "write:field-configuration-scheme:jira",
+     "write:field-configuration:jira",
+     "write:field.default-value:jira",
+     "write:field.option:jira",
+     "write:field:jira",
+     "write:filter.column:jira",
+     "write:filter.default-share-scope:jira",
+     "write:filter:jira",
+     "write:group:jira",
+     "write:instance-configuration:jira",
+     "write:issue-link-type:jira",
+     "write:issue-link:jira",
+     "write:issue-type-scheme:jira",
+     "write:issue-type-screen-scheme:jira",
+     "write:issue-type.property:jira",
+     "write:issue-type:jira",
+     "write:issue-worklog.property:jira",
+     "write:issue-worklog:jira",
+     "write:issue.property:jira",
+     "write:issue.remote-link:jira",
+     "write:issue.time-tracking:jira",
+     "write:issue.vote:jira",
+     "write:issue.watcher:jira",
+     "write:issue:jira",
+     "write:jira-work",
+     "write:permission-scheme:jira",
+     "write:permission:jira",
+     "write:project-category:jira",
+     "write:project-role:jira",
+     "write:project-version:jira",
+     "write:project.avatar:jira",
+     "write:project.component:jira",
+     "write:project.email:jira",
+     "write:project.feature:jira",
+     "write:project.property:jira",
+     "write:project:jira",
+     "write:screen-scheme:jira",
+     "write:screen-tab:jira",
+     "write:screen:jira",
+     "write:screenable-field:jira",
+     "write:user-configuration:jira",
+     "write:user.property:jira",
+     "write:webhook:jira",
+     "write:workflow-scheme:jira",
+     "write:workflow.property:jira",
+     "write:workflow:jira"
+    ]
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "atlassian.com:jira",
+    "spec": "https://developer.atlassian.com/cloud/jira/platform/swagger-v3.v3.json"
+   }
+  },
+  {
+   "id": "the-sms-works",
+   "name": "The SMS Works",
+   "kind": "key",
+   "hosts": [
+    "thesmsworks.co.uk"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "thesmsworks.co.uk",
+    "spec": "https://api.thesmsworks.co.uk/api/swagger/swagger.yaml"
+   }
+  },
+  {
+   "id": "the-surevoip",
+   "name": "The SureVoIP",
+   "kind": "basic",
+   "hosts": [
+    "surevoip.co.uk"
+   ],
+   "source": {
+    "from": "apis.guru",
+    "api": "surevoip.co.uk",
+    "spec": "https://raw.githubusercontent.com/SureVoIP/API-Specification/master/openapi/openapi.yaml"
+   }
+  },
+  {
+   "id": "the-surevoip-oauth",
+   "name": "The SureVoIP OAuth app",
+   "kind": "oauth-app",
+   "hosts": [
+    "surevoip.co.uk"
+   ],
+   "oauth": {
+    "flow": "authorizationCode",
+    "authorizationUrl": "https://authz.surevoip.co.uk/oauth2/auth",
+    "tokenUrl": "https://authz.surevoip.co.uk/oauth2/token",
+    "scopes": [
+     "offline",
+     "offline_access",
+     "openid"
+    ]
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "surevoip.co.uk",
+    "spec": "https://raw.githubusercontent.com/SureVoIP/API-Specification/master/openapi/openapi.yaml"
+   }
+  },
+  {
+   "id": "they-said-so-quotes",
+   "name": "They Said So Quotes",
+   "kind": "header",
+   "hosts": [
+    "quotes.rest"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "X-TheySaidSo-Api-Secret"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "quotes.rest",
+    "spec": "http://quotes.rest/yaml/theysaidso.quotes.openapi.yaml?v1.1"
+   }
+  },
+  {
+   "id": "tomtom",
+   "name": "TomTom",
+   "kind": "key",
+   "hosts": [
+    "tomtom.com"
+   ],
+   "sentAs": {
+    "in": "query",
+    "name": "key"
+   },
+   "icon": {
+    "slug": "tomtom",
+    "color": "#DF1B12"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "tomtom.com:maps",
+    "spec": "https://developer.tomtom.com/system/files/swagger_models/maps_api_0.yaml"
+   }
+  },
+  {
+   "id": "traccar",
+   "name": "Traccar",
+   "kind": "basic",
+   "hosts": [
+    "traccar.org"
+   ],
+   "icon": {
+    "slug": "traccar",
+    "color": "#000000"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "traccar.org",
+    "spec": "https://raw.githubusercontent.com/tananaev/traccar/master/swagger.json"
+   }
+  },
+  {
+   "id": "tradematic-cloud",
+   "name": "Tradematic Cloud",
+   "kind": "header",
+   "hosts": [
+    "tradematic.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "X-API-Key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "tradematic.com",
+    "spec": "https://tradematic.cloud/sdk/swagger.yaml"
+   }
+  },
+  {
+   "id": "transport-for-london-unified",
+   "name": "Transport for London Unified",
+   "kind": "key",
+   "hosts": [
+    "tfl.gov.uk"
+   ],
+   "sentAs": {
+    "in": "query",
+    "name": "app_key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "tfl.gov.uk",
+    "spec": "https://api.tfl.gov.uk/swagger/docs/v1"
+   }
+  },
+  {
+   "id": "trash-nothing",
+   "name": "trash nothing",
+   "kind": "key",
+   "hosts": [
+    "trashnothing.com"
+   ],
+   "sentAs": {
+    "in": "query",
+    "name": "api_key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "trashnothing.com",
+    "spec": "http://trashnothing.com/api/trashnothing-openapi.yaml"
+   }
+  },
+  {
+   "id": "trash-nothing-oauth",
+   "name": "trash nothing OAuth app",
+   "kind": "oauth-app",
+   "hosts": [
+    "trashnothing.com"
+   ],
+   "oauth": {
+    "flow": "authorizationCode",
+    "authorizationUrl": "https://trashnothing.com/oauth2/authorize",
+    "tokenUrl": "https://trashnothing.com/oauth2/token",
+    "scopes": [
+     "basic"
+    ]
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "trashnothing.com",
+    "spec": "http://trashnothing.com/api/trashnothing-openapi.yaml"
+   }
+  },
+  {
+   "id": "trello",
+   "name": "Trello",
+   "kind": "key",
+   "hosts": [
+    "trello.com"
+   ],
+   "sentAs": {
+    "in": "query",
+    "name": "key"
+   },
+   "icon": {
+    "slug": "trello",
+    "color": "#0052CC"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "trello.com",
+    "spec": "https://raw.githubusercontent.com/APIs-guru/unofficial_openapi_specs/master/trello.com/1.0/swagger.yaml"
+   }
+  },
+  {
+   "id": "turbine-labs",
+   "name": "Turbine Labs",
+   "kind": "key",
+   "hosts": [
+    "turbinelabs.io"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "turbinelabs.io",
+    "spec": "https://raw.githubusercontent.com/turbinelabs/api/master/swagger.yml"
+   }
+  },
+  {
+   "id": "tv",
+   "name": "TV",
+   "kind": "header",
+   "hosts": [
+    "pressassociation.io"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "apikey"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "pressassociation.io",
+    "spec": "https://raw.githubusercontent.com/PressAssociation/tv-api-v2-development-kit/master/swagger.yaml"
+   }
+  },
+  {
+   "id": "tvmaze-user",
+   "name": "TVmaze user",
+   "kind": "basic",
+   "hosts": [
+    "tvmaze.com"
+   ],
+   "source": {
+    "from": "apis.guru",
+    "api": "tvmaze.com",
+    "spec": "http://static.tvmaze.com/apidoc/v1.yaml"
+   }
+  },
+  {
+   "id": "twilio",
+   "name": "Twilio",
+   "kind": "basic",
+   "hosts": [
+    "twilio.com"
+   ],
+   "source": {
+    "from": "apis.guru",
+    "api": "twilio.com:api",
+    "spec": "https://raw.githubusercontent.com/twilio/twilio-oai/main/spec/json/twilio_api_v2010.json"
+   }
+  },
+  {
+   "id": "unicourt-enterprise",
+   "name": "UniCourt Enterprise",
+   "kind": "key",
+   "hosts": [
+    "unicourt.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization",
+    "prefix": "Bearer "
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "unicourt.com",
+    "spec": "https://docs.unicourt.com/enterpriseapi/download/UniCourt-Enterprise-API-Spec.yaml"
+   }
+  },
+  {
+   "id": "up",
+   "name": "Up",
+   "kind": "key",
+   "hosts": [
+    "up.com.au"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization",
+    "prefix": "Bearer "
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "up.com.au",
+    "spec": "https://raw.githubusercontent.com/up-banking/api/master/v1/openapi.json"
+   }
+  },
+  {
+   "id": "urlbox",
+   "name": "Urlbox",
+   "kind": "key",
+   "hosts": [
+    "urlbox.io"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization",
+    "prefix": "Bearer "
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "urlbox.io",
+    "spec": "https://www.urlbox.io/.well-known/open-api.yaml"
+   }
+  },
+  {
+   "id": "va",
+   "name": "Va",
+   "kind": "header",
+   "hosts": [
+    "va.gov"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "apikey"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "va.gov:forms",
+    "spec": "https://api.va.gov/services/va_forms/docs/v0/api"
+   }
+  },
+  {
+   "id": "vat",
+   "name": "VAT",
+   "kind": "header",
+   "hosts": [
+    "vatapi.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "apikey"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "vatapi.com",
+    "spec": "https://vatapi.com/api-docs.json"
+   }
+  },
+  {
+   "id": "vectara",
+   "name": "Vectara",
+   "kind": "header",
+   "hosts": [
+    "vectara.io"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "x-api-key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "vectara.io",
+    "spec": "https://docs.vectara.com/vectara-oas.yaml"
+   }
+  },
+  {
+   "id": "vectara-oauth",
+   "name": "Vectara OAuth app",
+   "kind": "oauth-app",
+   "hosts": [
+    "vectara.io"
+   ],
+   "oauth": {
+    "flow": "clientCredentials",
+    "tokenUrl": "https://vectara-prod-YOUR_VECTARA_CUSTOMER_ID.auth.us-west-2.amazoncognito.com/oauth2/token",
+    "scopes": []
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "vectara.io",
+    "spec": "https://docs.vectara.com/vectara-oas.yaml"
+   }
+  },
+  {
+   "id": "velo-payments",
+   "name": "Velo Payments",
+   "kind": "basic",
+   "hosts": [
+    "velopayments.com"
+   ],
+   "source": {
+    "from": "apis.guru",
+    "api": "velopayments.com",
+    "spec": "https://raw.githubusercontent.com/velopaymentsapi/VeloOpenApi/master/spec/openapi.yaml"
+   }
+  },
+  {
+   "id": "velo-payments-oauth",
+   "name": "Velo Payments OAuth app",
+   "kind": "oauth-app",
+   "hosts": [
+    "velopayments.com"
+   ],
+   "oauth": {
+    "flow": "clientCredentials",
+    "tokenUrl": "https://api.sandbox.velopayments.com/v1/login",
+    "scopes": [
+     " "
+    ]
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "velopayments.com",
+    "spec": "https://raw.githubusercontent.com/velopaymentsapi/VeloOpenApi/master/spec/openapi.yaml"
+   }
+  },
+  {
+   "id": "vercel",
+   "name": "Vercel",
+   "kind": "key",
+   "hosts": [
+    "vercel.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization",
+    "prefix": "Bearer "
+   },
+   "icon": {
+    "slug": "vercel",
+    "color": "#000000"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "vercel.com",
+    "spec": "https://openapi.vercel.sh"
+   }
+  },
+  {
+   "id": "vercel-oauth",
+   "name": "Vercel OAuth app",
+   "kind": "oauth-app",
+   "hosts": [
+    "vercel.com"
+   ],
+   "oauth": {
+    "flow": "authorizationCode",
+    "authorizationUrl": "https://api.vercel.com/oauth/authorize",
+    "tokenUrl": "https://api.vercel.com/oauth/access_token",
+    "scopes": []
+   },
+   "icon": {
+    "slug": "vercel",
+    "color": "#000000"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "vercel.com",
+    "spec": "https://openapi.vercel.sh"
+   }
+  },
+  {
+   "id": "viator",
+   "name": "Viator",
+   "kind": "key",
+   "hosts": [
+    "viator.com"
+   ],
+   "sentAs": {
+    "in": "query",
+    "name": "apiKey"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "viator.com"
+   }
+  },
+  {
+   "id": "vimeo",
+   "name": "Vimeo",
+   "kind": "key",
+   "hosts": [
+    "vimeo.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization",
+    "prefix": "Bearer "
+   },
+   "icon": {
+    "slug": "vimeo",
+    "color": "#1AB7EA"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "vimeo.com",
+    "spec": "https://raw.githubusercontent.com/vimeo/openapi/master/api.yaml"
+   }
+  },
+  {
+   "id": "visiblethread",
+   "name": "VisibleThread",
+   "kind": "header",
+   "hosts": [
+    "visiblethread.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "apiKey"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "visiblethread.com",
+    "spec": "https://api.visiblethread.com/example/vt.yaml"
+   }
+  },
+  {
+   "id": "vonage",
+   "name": "Vonage",
+   "kind": "key",
+   "hosts": [
+    "vonage.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization",
+    "prefix": "Bearer "
+   },
+   "icon": {
+    "slug": "vonage",
+    "color": "#000000"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "vonage.com:user",
+    "spec": "https://raw.githubusercontent.com/nexmo/api-specification/master/definitions/vonage-business-cloud/user.yml"
+   }
+  },
+  {
+   "id": "vonage-nexmo",
+   "name": "Vonage (Nexmo)",
+   "kind": "basic",
+   "hosts": [
+    "nexmo.com"
+   ],
+   "source": {
+    "from": "apis.guru",
+    "api": "nexmo.com:audit",
+    "spec": "https://raw.githubusercontent.com/nexmo/api-specification/master/definitions/audit.yml"
+   }
+  },
+  {
+   "id": "vsonline",
+   "name": "VSOnline",
+   "kind": "key",
+   "hosts": [
+    "visualstudio.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization",
+    "prefix": "Bearer "
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "visualstudio.com",
+    "spec": "https://online.visualstudio.com/api/v1/swagger"
+   }
+  },
+  {
+   "id": "vtex",
+   "name": "VTEX",
+   "kind": "header",
+   "hosts": [
+    "vtex.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "X-VTEX-API-AppKey"
+   },
+   "icon": {
+    "slug": "vtex",
+    "color": "#ED125F"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "vtex.local:Pricing-API",
+    "spec": "https://raw.githubusercontent.com/vtex/openapi-schemas/master/VTEX - Pricing API.json"
+   }
+  },
+  {
+   "id": "webscraping",
+   "name": "Webscraping",
+   "kind": "key",
+   "hosts": [
+    "webscraping.ai"
+   ],
+   "sentAs": {
+    "in": "query",
+    "name": "api_key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "webscraping.ai",
+    "spec": "https://webscraping.ai/openapi.yml"
+   }
+  },
+  {
+   "id": "who-hosts-this",
+   "name": "Who Hosts This",
+   "kind": "key",
+   "hosts": [
+    "who-hosts-this.com"
+   ],
+   "sentAs": {
+    "in": "query",
+    "name": "key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "who-hosts-this.com",
+    "spec": "https://www.who-hosts-this.com/APISpecification"
+   }
+  },
+  {
+   "id": "wikimedia",
+   "name": "Wikimedia",
+   "kind": "header",
+   "hosts": [
+    "wikimedia.org"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "cookie"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "wikimedia.org",
+    "spec": "https://wikimedia.org/api/rest_v1/?spec"
+   }
+  },
+  {
+   "id": "william-hill",
+   "name": "William Hill",
+   "kind": "header",
+   "hosts": [
+    "whapi.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "apiKey"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "whapi.com:locations",
+    "spec": "https://developer.williamhill.com/wh-docs/docs-sdks/locations/swagger/docs"
+   }
+  },
+  {
+   "id": "winsms",
+   "name": "WINSMS",
+   "kind": "key",
+   "hosts": [
+    "winsms.co.za"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "winsms.co.za",
+    "spec": "https://www.winsms.co.za/api/restdocs/swagger.json"
+   }
+  },
+  {
+   "id": "wmata",
+   "name": "Wmata",
+   "kind": "key",
+   "hosts": [
+    "wmata.com"
+   ],
+   "sentAs": {
+    "in": "query",
+    "name": "api_key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "wmata.com:incidents",
+    "spec": "https://developer.wmata.com/docs/services/54763641281d83086473f232/export?DocumentFormat=Swagger"
+   }
+  },
+  {
+   "id": "word-associations",
+   "name": "Word Associations",
+   "kind": "key",
+   "hosts": [
+    "wordassociations.net"
+   ],
+   "sentAs": {
+    "in": "query",
+    "name": "apikey"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "wordassociations.net",
+    "spec": "https://api.wordassociations.net/documentation/swagger.json"
+   }
+  },
+  {
+   "id": "wordnik",
+   "name": "Wordnik",
+   "kind": "key",
+   "hosts": [
+    "wordnik.com"
+   ],
+   "sentAs": {
+    "in": "query",
+    "name": "api_key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "wordnik.com",
+    "spec": "https://developer.wordnik.com/api-docs/swagger.json"
+   }
+  },
+  {
+   "id": "wowza-streaming-cloud",
+   "name": "Wowza Streaming Cloud",
+   "kind": "header",
+   "hosts": [
+    "wowza.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "wsc-access-key"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "wowza.com",
+    "spec": "https://sandbox.cloud.wowza.com/en/docs/api/v1"
+   }
+  },
+  {
+   "id": "x-twitter",
+   "name": "X (Twitter)",
+   "kind": "key",
+   "hosts": [
+    "twitter.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization",
+    "prefix": "Bearer "
+   },
+   "icon": {
+    "slug": "x",
+    "color": "#000000"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "twitter.com:current",
+    "spec": "https://api.twitter.com/2/openapi.json"
+   }
+  },
+  {
+   "id": "x-twitter-oauth",
+   "name": "X (Twitter) OAuth app",
+   "kind": "oauth-app",
+   "hosts": [
+    "twitter.com"
+   ],
+   "oauth": {
+    "flow": "authorizationCode",
+    "authorizationUrl": "https://api.twitter.com/2/oauth2/authorize",
+    "tokenUrl": "https://api.twitter.com/2/oauth2/token",
+    "scopes": [
+     "block.read",
+     "block.write",
+     "bookmark.read",
+     "bookmark.write",
+     "dm.read",
+     "dm.write",
+     "follows.read",
+     "follows.write",
+     "like.read",
+     "like.write",
+     "list.read",
+     "list.write",
+     "mute.read",
+     "mute.write",
+     "offline.access",
+     "space.read",
+     "tweet.moderate.write",
+     "tweet.read",
+     "tweet.write",
+     "users.read"
+    ]
+   },
+   "icon": {
+    "slug": "x",
+    "color": "#000000"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "twitter.com:current",
+    "spec": "https://api.twitter.com/2/openapi.json"
+   }
+  },
+  {
+   "id": "xero-oauth",
+   "name": "Xero OAuth app",
+   "kind": "oauth-app",
+   "hosts": [
+    "xero.com"
+   ],
+   "oauth": {
+    "flow": "authorizationCode",
+    "authorizationUrl": "https://login.xero.com/identity/connect/authorize",
+    "tokenUrl": "https://identity.xero.com/connect/token",
+    "scopes": [
+     "email",
+     "files",
+     "files.read",
+     "openid",
+     "profile"
+    ]
+   },
+   "icon": {
+    "slug": "xero",
+    "color": "#13B5EA"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "xero.com:xero_files",
+    "spec": "https://raw.githubusercontent.com/XeroAPI/Xero-OpenAPI/master/xero_files.yaml"
+   }
+  },
+  {
+   "id": "xtrf-home-portal",
+   "name": "XTRF Home Portal",
+   "kind": "header",
+   "hosts": [
+    "xtrf.eu"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "X-AUTH-ACCESS-TOKEN"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "xtrf.eu",
+    "spec": "https://presentation.s.xtrf.eu/home-api/openapi.json"
+   }
+  },
+  {
+   "id": "ynab",
+   "name": "YNAB",
+   "kind": "key",
+   "hosts": [
+    "youneedabudget.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "youneedabudget.com",
+    "spec": "https://api.youneedabudget.com/papi/spec-v1-swagger.json"
+   }
+  },
+  {
+   "id": "zapier",
+   "name": "Zapier",
+   "kind": "key",
+   "hosts": [
+    "zapier.com"
+   ],
+   "sentAs": {
+    "in": "query",
+    "name": "api_key"
+   },
+   "icon": {
+    "slug": "zapier",
+    "color": "#FF4F00"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "zapier.com:nla",
+    "spec": "https://nla.zapier.com/api/v1/openapi.json"
+   }
+  },
+  {
+   "id": "zeit",
+   "name": "ZEIT",
+   "kind": "key",
+   "hosts": [
+    "zeit.co"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization",
+    "prefix": "Bearer "
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "zeit.co",
+    "spec": "https://unpkg.com/@zeit/openapi"
+   }
+  },
+  {
+   "id": "zeit-oauth",
+   "name": "ZEIT OAuth app",
+   "kind": "oauth-app",
+   "hosts": [
+    "zeit.co"
+   ],
+   "oauth": {
+    "flow": "authorizationCode",
+    "authorizationUrl": "https://zeit.co/oauth/authorize",
+    "tokenUrl": "https://api.zeit.co/v2/oauth/access_token",
+    "scopes": []
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "zeit.co",
+    "spec": "https://unpkg.com/@zeit/openapi"
+   }
+  },
+  {
+   "id": "zoom",
+   "name": "Zoom",
+   "kind": "key",
+   "hosts": [
+    "zoom.us"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "Authorization"
+   },
+   "icon": {
+    "slug": "zoom",
+    "color": "#0B5CFF"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "zoom.us",
+    "spec": "https://marketplace.zoom.us/docs/api-reference/zoom-api/Zoom%20API.oas2.json"
+   }
+  },
+  {
+   "id": "zoom-oauth",
+   "name": "Zoom OAuth app",
+   "kind": "oauth-app",
+   "hosts": [
+    "zoom.us"
+   ],
+   "oauth": {
+    "flow": "authorizationCode",
+    "authorizationUrl": "https://zoom.us/oauth/authorize",
+    "tokenUrl": "https://zoom.us/oauth/token",
+    "scopes": []
+   },
+   "icon": {
+    "slug": "zoom",
+    "color": "#0B5CFF"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "zoom.us",
+    "spec": "https://marketplace.zoom.us/docs/api-reference/zoom-api/Zoom%20API.oas2.json"
+   }
+  },
+  {
+   "id": "zoomconnect",
+   "name": "Zoomconnect",
+   "kind": "header",
+   "hosts": [
+    "zoomconnect.com"
+   ],
+   "sentAs": {
+    "in": "header",
+    "name": "email"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "zoomconnect.com",
+    "spec": "https://www.zoomconnect.com/zoom/api-docs"
+   }
+  },
+  {
+   "id": "shop-pro-jp-oauth",
+   "name": "カラーミーショップアプリストア OAuth app",
+   "kind": "oauth-app",
+   "hosts": [
+    "shop-pro.jp"
+   ],
+   "oauth": {
+    "flow": "authorizationCode",
+    "authorizationUrl": "https://api.shop-pro.jp/oauth/authorize",
+    "tokenUrl": "https://api.shop-pro.jp/oauth/token",
+    "scopes": [
+     "read_inline_script_tags",
+     "read_script_tags",
+     "read_shop_script_tags",
+     "write_application_charge",
+     "write_inline_script_tags",
+     "write_script_tags",
+     "write_shop_script_tags"
+    ]
+   },
+   "icon": {
+    "slug": "afdian",
+    "color": "#946CE6"
+   },
+   "source": {
+    "from": "apis.guru",
+    "api": "shop-pro.jp",
+    "spec": "https://api.shop-pro.jp/appstore//v1/open_api.json"
+   }
+  }
+ ]
+}

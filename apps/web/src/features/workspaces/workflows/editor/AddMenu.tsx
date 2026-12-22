@@ -10,9 +10,9 @@ import { KIND_LOOK } from "./graph";
 type AddKind = StepKind | "http";
 const looks = { ...KIND_LOOK, http: { ...KIND_LOOK.tool, label: "HTTP request", short: "API", brief: "Calls a REST API", help: "Send JSON or form data, page through results or download a file." } };
 const GROUPS: { name: string; kinds: AddKind[] }[] = [
-  { name: "Work", kinds: ["role", "tool", "http", "lookup", "agent", "automation", "workspace", "image", "media", "text"] },
+  { name: "Work", kinds: ["role", "assistant", "tool", "http", "lookup", "vectors", "agent", "automation", "workspace", "image", "media", "text"] },
   { name: "Logic", kinds: ["branch", "classify", "merge", "code", "store", "wait", "respond", "stop"] },
-  { name: "People", kinds: ["approval"] },
+  { name: "People", kinds: ["approval", "ask"] },
 ];
 
 interface Place {
@@ -89,6 +89,8 @@ function AppTools({ app, query, onPick, onBack }: { app: ConnectionDto; query: s
 export function AddMenu({
   onAdd,
   onNote,
+  onGroup,
+  onPaste,
   after,
   apps = [],
   onAddApp,
@@ -98,6 +100,10 @@ export function AddMenu({
 }: {
   onAdd: (k: AddKind) => void;
   onNote: () => void;
+  /** A frame around a group of steps (MVP item 25). */
+  onGroup?: () => void;
+  /** Steps from the clipboard (MVP item 24). */
+  onPaste?: () => void;
   after: string | null;
   /** Connected apps with tools: MCP servers and REST APIs. */
   apps?: ConnectionDto[];
@@ -329,6 +335,35 @@ export function AddMenu({
               <Tile text="✎" palette="amber" mark="text" size={22} />
               Sticky note
             </button>
+            {onGroup ? (
+              <button
+                type="button"
+                data-add-item
+                onClick={() => {
+                  onGroup();
+                  close();
+                }}
+                className="flex w-full items-center gap-2.5 rounded-[10px] px-2 py-1.5 text-left text-[13px] font-medium hover:bg-sunken focus-visible:bg-sunken"
+              >
+                <Tile text="▢" palette="blue" mark="text" size={22} />
+                Group frame
+              </button>
+            ) : null}
+            {onPaste ? (
+              <button
+                type="button"
+                data-add-item
+                onClick={() => {
+                  onPaste();
+                  close();
+                }}
+                className="flex w-full items-center gap-2.5 rounded-[10px] px-2 py-1.5 text-left text-[13px] font-medium hover:bg-sunken focus-visible:bg-sunken"
+              >
+                <Tile text="⎘" palette="grey" mark="text" size={22} />
+                Paste steps
+                <kbd className="ml-auto font-mono text-[11px] text-muted">Ctrl V</kbd>
+              </button>
+            ) : null}
           </div>
         </div>
       ) : null}

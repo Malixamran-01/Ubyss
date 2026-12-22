@@ -30,6 +30,8 @@ export interface EngineWorker {
   /** Process due tasks until none are left (tests and drains). */
   drain(maxTasks?: number): Promise<number>;
   stop(): Promise<void>;
+  /** Runs this worker is advancing now. */
+  inflight(): number;
 }
 
 export interface WorkerOptions {
@@ -104,7 +106,7 @@ class PostgresWorker implements EngineWorker {
   private running = 0;
   private stopped = false;
   private timer: NodeJS.Timeout | undefined;
-  private readonly inflight = new Set<Promise<unknown>>();
+  private readonly pending = new Set<Promise<unknown>>();
 
   constructor(db: Db, handler: AdvanceHandler, opts: WorkerOptions) {
     this.db = db;
@@ -132,10 +134,10 @@ class PostgresWorker implements EngineWorker {
         if (!task) break;
         claimed = true;
         const p = this.process(task).finally(() => {
-          this.inflight.delete(p);
+          this.pending.delete(p);
           this.schedule(0);
         });
-        this.inflight.add(p);
+        this.pending.add(p);
       }
     } catch (err) {
       this.onError(err, "(claim)");
@@ -156,10 +158,14 @@ class PostgresWorker implements EngineWorker {
     return n;
   }
 
+  inflight(): number {
+    return this.running;
+  }
+
   async stop(): Promise<void> {
     this.stopped = true;
     clearTimeout(this.timer);
-    await Promise.allSettled([...this.inflight]);
+    await Promise.allSettled([...this.pending]);
   }
 
   private async claim(): Promise<{ id: string; runId: string; generation: number; claim: string } | null> {

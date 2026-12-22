@@ -65,6 +65,26 @@ Restore one (it asks before replacing the database):
 sh deploy/restore.sh backups/ubyss-20261218-031500.dump
 ```
 
+### Scaling out: API processes and workers
+
+One container does everything by default. For more load, run several API processes behind a load balancer and
+separate workers that advance tasks:
+
+```bash
+docker compose -f compose.yaml -f compose.scale.yaml up -d
+docker compose -f compose.yaml -f compose.scale.yaml up -d --scale worker=4
+```
+
+Add `-f compose.hosted.yaml` for HTTPS. They share Postgres and the data volume. The queue is a Postgres table that
+workers take tasks from with `SKIP LOCKED`, so nothing else is needed. One worker at a time also runs schedules,
+channel polling, sweeps and log streams, by a lease in Postgres; if it stops, another takes over within 30 seconds.
+A Local Bridge device connects to one API process, and steps on any worker reach it through that process.
+
+Limits on tasks running at once (per organisation in Settings > Operations, per task type in its Run settings) hold
+the rest in the queue. For monitoring, set `UBYSS_METRICS_TOKEN` and scrape `/metrics` with
+`Authorization: Bearer <token>`; Settings > Operations also streams the audit trail and task outcomes to a webhook,
+syslog or Sentry.
+
 ### With Node only (PGlite, no Postgres server)
 
 Needs Node 22 or newer. PGlite (Postgres compiled to WebAssembly) keeps the data in `./data`.
@@ -175,6 +195,19 @@ npm run dev:web
 | `UBYSS_OTLP_ENDPOINT` | none (off) | Send each finished task's trace to an OpenTelemetry collector, as OTLP/HTTP JSON to `<endpoint>/v1/traces` |
 | `UBYSS_OTLP_HEADERS` | none | Headers for the collector, as `name=value,name=value` |
 | `UBYSS_SIDECARS` | none (sidecars off) | Commands sidecar connections may start, exactly as typed, separated by `;`, or `*` for any. Starting processes on the server is the server admin's call |
+| `UBYSS_ROLE` | `all` | `api` serves the app and advances no task; `worker` advances tasks and runs the background loops (one leads at a time); `all` does both |
+| `UBYSS_WORKER_CONCURRENCY` | `8` | Tasks one process advances at once |
+| `UBYSS_METRICS_TOKEN` | none (`/metrics` off) | Bearer token for Prometheus at `/metrics`: runs, queue, failures and spend, the same from any process |
+| `UBYSS_RUN_RETENTION_DAYS` | none (kept) | Remove the contents of finished tasks after this many days, for task types without an age of their own. Cost, timings and steps stay |
+| `UBYSS_LOG_STREAM_PRIVATE_HOSTS` | none | Hosts on a private network that log streams may send to, comma-separated, or `*` |
+| `UBYSS_SECRET_STORE_PRIVATE_HOSTS` | none | Hosts on a private network that secret stores may be on (a Vault or 1Password Connect beside Ubyss), comma-separated, or `*` |
+| `UBYSS_SECRET_STORE_REFRESH` | `300` | Seconds before a value from a secret store is read again (30 at least) |
+| `UBYSS_BRAND_NAME` | `Ubyss` | The name the app shows: sign-in, sidebar, window titles |
+| `UBYSS_BRAND_LOGO` | the Ubyss mark | An https or `data:` URL, or a .png, .svg, .jpg or .webp file (256 KB at most) |
+| `UBYSS_BRAND_ACCENT` | navy | The accent as `#rrggbb`; its lighter and darker steps are worked out from it |
+| `UBYSS_BRAND_POWERED_BY` | on | `off` hides "Powered by Ubyss" under the sign-in card |
+| `UBYSS_EMBED_ORIGINS` | none (no framing) | Sites that may show the app in a frame, space- or comma-separated https origins |
+| `UBYSS_EMBED_SECRET` | none (off) | 32 characters or more. The embedding product's server signs sign-in links with it (see Embedding) |
 | `HOST`, `PORT` | `127.0.0.1`, `8787` | Listen address |
 
 Sign-in callbacks for providers are `<UBYSS_PUBLIC_URL>/v1/auth/oidc/<google|github|oidc>/callback`.
@@ -186,6 +219,38 @@ Passkeys are tied to the host name in `UBYSS_PUBLIC_URL`. If you change it, peop
 ### Scripts and agents
 
 Create an access token in **Settings → Access tokens**, pick its scopes, and send it as `Authorization: Bearer cnc_…`. A token can never do more than the role of the person who made it.
+
+### The command line
+
+`apps/cli/ubyss.mjs` is the `ubyss` command: Node 22, no dependencies, an access token. Run it with `node apps/cli/ubyss.mjs`, or `npm link -w apps/cli` to put `ubyss` on your path.
+
+```sh
+ubyss login --url https://ubyss.example.com --token cnc_…
+ubyss export "Research Brief" --out research.json
+ubyss import research.json --name "Research copy"
+ubyss run "Research Brief" research-brief --brief topic="Water" --wait
+ubyss check --fail-on high        # exits 1 at or above that level, for CI
+ubyss git status | git push -m "…" | git pull
+```
+
+`UBYSS_URL` and `UBYSS_TOKEN` override what `login` saved (`~/.ubyss/cli.json`).
+
+### Secret stores, Git and the security check
+
+Owners find these under **Settings**. A secret store lets any secret field read from your own vault: type
+`{{secret:<store>.<name>#<field>}}`, or pick the store from the **Saved** menu beside the field. Git keeps each
+shared workspace as `workspaces/<name>/workspace.json` and `task-types/<key>.json` in a branch; turn on
+**Read-only** on production so task types change only by pulling. Tokens need read and write access to the
+repository's contents.
+
+### Embedding and your own brand
+
+Set `UBYSS_BRAND_*` for the name, logo and accent, `UBYSS_EMBED_ORIGINS` for the sites that may frame the app,
+and `UBYSS_EMBED_SECRET` for one-click sign-in from your product. Your server makes an HS256 JWT with
+`{ email, name?, role?: "viewer" | "runner" | "editor", org?, iat, exp, jti }` (at most 10 minutes, each used once)
+and opens `<UBYSS_PUBLIC_URL>/v1/auth/embed?token=<jwt>&to=/inbox` in the frame. Over https the session cookie is
+`SameSite=None; Partitioned`, so it works inside another site. A new person joins with the role named (runner by
+default, never owner).
 
 ## Check it
 

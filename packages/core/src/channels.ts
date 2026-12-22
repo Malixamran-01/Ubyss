@@ -623,7 +623,11 @@ export class Channels {
     await this.db.query(`update channels set last_received_at = now() where id = $1`, [channelId]);
   }
 
+  /** Every message and button press, also handed to event triggers on the connection (MVP item 32). Set once wired. */
+  onEvent?: (orgId: string, connectionId: string, event: ChannelEvent) => Promise<void>;
+
   private async handle(orgId: string, connectionId: string, port: ChannelPortV1, event: ChannelEvent, inboxId?: string): Promise<void> {
+    if (this.onEvent) await this.onEvent(orgId, connectionId, event).catch((err) => console.warn("[channels] could not pass a message to triggers", err));
     const address = event.address.trim().toLowerCase();
     const channels = (await this.db.query<ChannelRow>(`${SELECT} where c.connection_id = $1 and c.org_id = $2 and c.enabled order by c.created_at`, [connectionId, orgId])).filter((c) =>
       addressesOf(c.address).includes(address),

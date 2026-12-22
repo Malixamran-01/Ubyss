@@ -10,7 +10,7 @@ export interface NodeValue {
 /** " · text and images", " · video": what a model makes besides plain text. */
 function makesText(makes: string[] | undefined): string {
   if (!makes?.length || (makes.length === 1 && makes[0] === "text")) return "";
-  const words = makes.map((k) => ({ text: "text", image: "images", video: "video", audio: "speech" })[k] ?? k);
+  const words = makes.map((k) => ({ text: "text", image: "images", video: "video", audio: "speech", embedding: "embeddings" })[k] ?? k);
   return ` · ${words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words.at(-1)}` : words[0]}`;
 }
 

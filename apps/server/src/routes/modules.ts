@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { principal } from "../auth/guard";
 import type { ModuleUploads } from "../uploads";
+import type { Marketplace } from "../marketplace";
 
 const upload = z.object({ source: z.string().max(600_000) });
 const idParams = z.object({ publisher: z.string().regex(/^[a-z0-9][a-z0-9-]*$/), name: z.string().regex(/^[a-z0-9][a-z0-9-]*$/) });
@@ -11,7 +12,7 @@ const idParams = z.object({ publisher: z.string().regex(/^[a-z0-9][a-z0-9-]*$/),
  * the organisation's managers' call, and only when the server admin has
  * turned the feature on.
  */
-export function moduleRoutes(app: FastifyInstance, uploads: ModuleUploads) {
+export function moduleRoutes(app: FastifyInstance, uploads: ModuleUploads, market?: Marketplace) {
   const manage = { config: { guard: { auth: "user" as const, perm: "org:manage" as const } } };
 
   app.get("/v1/modules/uploads", { config: { guard: { auth: "user", perm: "connection:read" } } }, async () => ({
@@ -23,6 +24,23 @@ export function moduleRoutes(app: FastifyInstance, uploads: ModuleUploads) {
   app.post("/v1/modules/inspect", manage, async (req) => uploads.inspect(upload.parse(req.body).source));
 
   app.post("/v1/modules/install", manage, async (req, reply) => reply.code(201).send(await uploads.install(principal(req), upload.parse(req.body).source)));
+
+  // The marketplace's reviewed modules, from its signed list, with what is installed here.
+  app.get("/v1/marketplace", { config: { guard: { auth: "user", perm: "connection:read" } } }, async () =>
+    market ? market.list() : { configured: false, enabled: uploads.enabled, signedBy: null, issuedAt: null, modules: [] },
+  );
+  // What a listed module declares, fetched and checked against its pinned hash. Installs nothing.
+  app.post("/v1/marketplace/:publisher/:name/inspect", manage, async (req) => {
+    const { publisher, name } = idParams.parse(req.params);
+    if (!market) throw new Error("No marketplace is set.");
+    return market.inspect(`${publisher}/${name}`);
+  });
+  // Install a listed module: its hash and manifest must match the signed list.
+  app.post("/v1/marketplace/:publisher/:name/install", manage, async (req, reply) => {
+    const { publisher, name } = idParams.parse(req.params);
+    if (!market) throw new Error("No marketplace is set.");
+    return reply.code(201).send(await market.install(principal(req), `${publisher}/${name}`));
+  });
 
   app.delete("/v1/modules/uploads/:publisher/:name", manage, async (req, reply) => {
     const { publisher, name } = idParams.parse(req.params);

@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ModuleDto } from "@ubyss/contract";
 import { audit, UbyssError, toModuleDto, type Ubyss, type Principal } from "@ubyss/core";
@@ -79,6 +79,8 @@ export interface UploadedModuleDto {
 export class ModuleUploads {
   /** Ids of modules that came from an upload, as opposed to ones the server started with. */
   private readonly uploaded = new Set<string>();
+  /** Each loaded file's module id and when it last changed, so sync() sees what other processes did. */
+  private readonly files = new Map<string, { id: string; mtime: number }>();
 
   constructor(
     private readonly ubyss: Ubyss,
@@ -148,6 +150,7 @@ export class ModuleUploads {
     if (Number(used?.n) > 0) throw new UbyssError(409, "This module is in use", `${used!.n} connection${Number(used!.n) === 1 ? " uses" : "s use"} it. Delete those first.`);
     this.ubyss.registry.remove(id);
     this.uploaded.delete(id);
+    this.files.delete(fileFor(id));
     rmSync(join(this.dir, fileFor(id)), { force: true });
     await audit(this.ubyss.db, p, "module.removed", id, {});
   }
@@ -182,5 +185,40 @@ export class ModuleUploads {
   private register(file: string, manifest: ModuleManifest): void {
     this.ubyss.registry.install(isolated(file, manifest), "installed");
     this.uploaded.add(manifest.id);
+    this.files.set(basename(file), { id: manifest.id, mtime: statSync(file).mtimeMs });
+  }
+
+  /**
+   * With several processes (MVP item 42), an owner installs or removes a module through one of them; the
+   * others pick it up from the shared modules folder here, every half minute.
+   */
+  async sync(): Promise<void> {
+    if (!this.enabled || !existsSync(this.dir)) return;
+    const present = new Set<string>();
+    for (const name of readdirSync(this.dir).sort()) {
+      if (!name.endsWith(".mjs") || name.startsWith(".")) continue;
+      present.add(name);
+      const file = join(this.dir, name);
+      const mtime = statSync(file).mtimeMs;
+      const known = this.files.get(name);
+      if (known && known.mtime === mtime) continue;
+      try {
+        const manifest = await readManifest(file);
+        if (!known && this.ubyss.registry.has(manifest.id) && !this.uploaded.has(manifest.id)) continue;
+        this.register(file, manifest);
+        for (const c of await this.ubyss.db.query<{ id: string }>(`select id from connections where module_id = $1`, [manifest.id])) this.ubyss.connections.runtime.evict(c.id);
+      } catch (err) {
+        console.warn(`Uploaded module not loaded: ${name}: ${err instanceof Error ? err.message : String(err)}`);
+        this.files.set(name, { id: known?.id ?? "", mtime });
+      }
+    }
+    for (const [name, { id }] of [...this.files]) {
+      if (present.has(name)) continue;
+      this.files.delete(name);
+      if (id && this.uploaded.has(id)) {
+        this.ubyss.registry.remove(id);
+        this.uploaded.delete(id);
+      }
+    }
   }
 }

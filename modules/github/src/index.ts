@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { NodeCallError, type IncomingEvent, type TriggerEventType } from "@ubyss/contract";
+import { NodeCallError, type IncomingEvent, type TriggerEventType, schemaOfFields, type ToolField, type ToolPortV1 } from "@ubyss/contract";
 import { defineModule, httpError, requireString, statusForError } from "@ubyss/module-sdk";
 
 /**
@@ -151,13 +151,25 @@ const TYPES: { type: string; label: string; description: string; sample: () => I
   },
 ];
 
+const ISSUE_FIELDS: ToolField[] = [
+  { key: "repo", label: "Repository", type: "select", required: true, dynamic: true },
+  { key: "title", label: "Title", type: "text", required: true },
+  { key: "body", label: "Description", type: "longtext", help: "Markdown" },
+  { key: "label", label: "Label", type: "select", dynamic: true, dependsOn: ["repo"] },
+];
+const COMMENT_FIELDS: ToolField[] = [
+  { key: "repo", label: "Repository", type: "select", required: true, dynamic: true },
+  { key: "number", label: "Issue or pull request number", type: "number", required: true },
+  { key: "body", label: "Comment", type: "longtext", required: true, help: "Markdown" },
+];
+
 export default defineModule({
   manifest: {
     id: "ubyss/github",
     version: "1.0.0",
     name: "GitHub",
-    description: "Events from a GitHub repository start tasks: issues, comments, pull requests, reviews, pushes, releases and workflow runs.",
-    ports: ["trigger@1"],
+    description: "Events from a GitHub repository start tasks: issues, comments, pull requests, reviews, pushes, releases and workflow runs. With a token, workflows can open issues and comment.",
+    ports: ["trigger@1", "tool@1"],
     docks: ["protocol"],
     config: [
       {
@@ -186,7 +198,7 @@ export default defineModule({
 
     async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
       const t = token();
-      if (!t) throw new NodeCallError("invalid_request", "Add a token to let Ubyss manage the repository's webhooks.", false);
+      if (!t) throw new NodeCallError("invalid_request", "Add a token to the GitHub connection first.", false);
       let res: Response;
       try {
         res = await ctx.fetch(`${API}${path}`, {
@@ -211,8 +223,55 @@ export default defineModule({
     /** The token's own account, read once, so its actions are known as Ubyss's. */
     const me = () => (selfLogin ??= token() ? call<{ login: string }>("GET", "/user").then((u) => u.login).catch(() => null) : Promise.resolve(null));
 
+    const repoOf = (v: unknown) => {
+      const r = String(v ?? "").trim() || repo();
+      if (!/^[\w-][\w.-]*\/[\w-][\w.-]*$/.test(r)) throw new NodeCallError("invalid_request", "Choose a repository, as owner/name.", false);
+      return r;
+    };
+    // Typed actions (MVP item 35): repositories and labels come from the token's account.
+    const tool: ToolPortV1 = {
+      async listTools() {
+        return [
+          { name: "create_issue", label: "Open an issue", description: "Open an issue in a repository.", sensitive: true, fields: ISSUE_FIELDS, inputSchema: schemaOfFields(ISSUE_FIELDS) },
+          { name: "comment", label: "Comment on an issue or pull request", description: "Add a comment to an issue or pull request.", sensitive: true, fields: COMMENT_FIELDS, inputSchema: schemaOfFields(COMMENT_FIELDS) },
+        ];
+      },
+      async options(_tool, field, values) {
+        if (field === "repo") {
+          const repos = await call<{ full_name: string; private: boolean }[]>("GET", "/user/repos?per_page=100&sort=updated");
+          return repos.map((r) => ({ value: r.full_name, label: r.full_name + (r.private ? " (private)" : "") }));
+        }
+        if (field === "label") {
+          const labels = await call<{ name: string }[]>("GET", `/repos/${repoOf(values.repo)}/labels?per_page=100`);
+          return labels.map((l) => ({ value: l.name, label: l.name }));
+        }
+        return [];
+      },
+      async call(name, args, callCtx) {
+        if (callCtx.signal.aborted) throw new NodeCallError("cancelled", "The call was cancelled.", false);
+        const r = repoOf(args.repo);
+        const body = String(args.body ?? "");
+        if (name === "create_issue") {
+          const title = String(args.title ?? "").trim();
+          if (!title) throw new NodeCallError("invalid_request", "Give the issue a title.", false);
+          const label = String(args.label ?? "").trim();
+          const made = await call<{ number: number; html_url: string }>("POST", `/repos/${r}/issues`, { title, body, ...(label ? { labels: [label] } : {}) });
+          return { data: { number: made.number, url: made.html_url } };
+        }
+        if (name === "comment") {
+          const n = Number(args.number);
+          if (!Number.isInteger(n) || n < 1) throw new NodeCallError("invalid_request", "Give the issue or pull request number.", false);
+          if (!body.trim()) throw new NodeCallError("invalid_request", "Write the comment.", false);
+          const made = await call<{ id: number; html_url: string }>("POST", `/repos/${r}/issues/${n}/comments`, { body });
+          return { data: { id: made.id, url: made.html_url } };
+        }
+        throw new NodeCallError("invalid_request", `GitHub has no tool called ${name}.`, false);
+      },
+    };
+
     return {
       ports: {
+        tool,
         trigger: {
           receiveMode: "webhook",
           eventTypes: (): TriggerEventType[] => TYPES.map((t) => ({ type: t.type, label: t.label, description: t.description, sample: t.sample() })),

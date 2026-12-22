@@ -1,4 +1,5 @@
 import { PreviewButton } from "../../ui/FileViewer";
+import { ScrollRow } from "../../ui";
 import { WorkspaceAvatar } from "../../ui/WorkspaceAvatar";
 import { confirmAction } from "../../ui/confirm";
 import type { InboxItemDto } from "@ubyss/contract";
@@ -130,7 +131,6 @@ function Row({ item, first }: { item: InboxItemDto; first: boolean }) {
       className={cx(
         "flex flex-col gap-3 px-[18px] py-3.5",
         !first && "border-t border-line-soft",
-        item.resolved && "opacity-60",
       )}
     >
       <div className="flex flex-wrap items-center gap-3.5">
@@ -154,7 +154,8 @@ function Row({ item, first }: { item: InboxItemDto; first: boolean }) {
           <span className="sr-only">{kind.word}: </span>
         </span>
         <span className="flex min-w-[240px] flex-1 flex-col gap-1">
-          <span className="text-sm font-medium text-ink">{task}</span>
+          {/* A settled item reads quieter by colour, never by fading the row: faded small text falls below 4.5:1. */}
+          <span className={cx("text-sm font-medium", item.resolved ? "text-ink-2" : "text-ink")}>{task}</span>
           <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted">
             {item.workspaceId ? (
               <span className="inline-flex items-center gap-1.5">
@@ -347,7 +348,7 @@ export function InboxPage() {
             </>
           }
         />
-        <nav aria-label="Filter" className="no-scrollbar flex gap-3 overflow-x-auto border-b border-line sm:gap-6">
+        <ScrollRow aria-label="Filter" active={filter} className="gap-3 border-b border-line sm:gap-6">
           {tabs.map((t) => (
             <button
               key={t.key}
@@ -376,7 +377,7 @@ export function InboxPage() {
               </span>
             </button>
           ))}
-        </nav>
+        </ScrollRow>
       </div>
       {pages.isPending ? (
         <LoadingScreen motion="delivery" label="Loading inbox" />

@@ -17,6 +17,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useCan } from "../../lib/auth";
 import { api } from "../../lib/api";
+import { SavedCredentialField } from "./Credentials";
 import { moduleLook } from "../../lib/palette";
 import {
   Button,
@@ -525,7 +526,25 @@ function Connect({
             />
           </Field>
         )}
-        {(planBridge ? [] : p.fields).map((f: PluginFieldDto, i) => (
+        {(planBridge ? [] : p.fields).map((f: PluginFieldDto, i) => f.type === "secret" ? (
+          <Field
+            key={f.key}
+            label={`${f.label}${f.required ? "" : " (optional)"}`}
+            help={f.help}
+            htmlFor={`plugin-${f.key}`}
+          >
+            <SavedCredentialField
+              id={`plugin-${f.key}`}
+              inputRef={i === 0 ? first : undefined}
+              hint={`${p.id} ${p.name} ${p.publisher} ${p.website ?? ""}`}
+              required={f.required}
+              placeholder={f.placeholder ?? "Paste it here"}
+              value={entered[f.key] ?? ""}
+              onChange={(v) => setEntered((cur) => ({ ...cur, [f.key]: v }))}
+              onFill={(more) => setEntered((cur) => ({ ...cur, ...Object.fromEntries(Object.entries(more).filter(([k]) => p.fields.some((x) => x.key === k))) }))}
+            />
+          </Field>
+        ) : (
           <Field
             key={f.key}
             label={`${f.label}${f.required ? "" : " (optional)"}`}
@@ -536,9 +555,7 @@ function Connect({
               id={`plugin-${f.key}`}
               ref={i === 0 ? first : undefined}
               type={
-                f.type === "secret"
-                  ? "password"
-                  : f.type === "url"
+                f.type === "url"
                     ? "url"
                     : f.type === "number"
                       ? "number"
@@ -547,14 +564,14 @@ function Connect({
               autoComplete="off"
               required={f.required}
               placeholder={
-                f.placeholder ?? (f.type === "secret" ? "Paste it here" : "")
+                f.placeholder ?? ""
               }
               value={entered[f.key] ?? ""}
               onChange={(e) =>
                 setEntered((v) => ({ ...v, [f.key]: e.target.value }))
               }
               className={
-                f.type === "secret" || f.type === "url"
+                f.type === "url"
                   ? "font-mono text-[13px]"
                   : ""
               }
@@ -735,10 +752,8 @@ const CUSTOM_SHELVES = PLUGIN_CATEGORIES.map((c) => ({
 }));
 
 function AddOwn({
-  onBack,
   onAdded,
 }: {
-  onBack: () => void;
   onAdded: (p: PluginDto) => void;
 }) {
   const qc = useQueryClient();
@@ -779,22 +794,7 @@ function AddOwn({
         save.mutate();
       }}
     >
-      <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto overscroll-contain px-6 py-5">
-        <button
-          type="button"
-          onClick={onBack}
-          className="-ml-1.5 flex h-8 items-center gap-1 self-start rounded-lg px-1.5 text-[13px] text-ink-2 transition-colors hover:bg-raised hover:text-ink"
-        >
-          <Icons.BackIcon />
-          All apps
-        </button>
-        <div className="flex flex-col gap-1">
-          <h3 className="flex items-center gap-1.5 m-0 text-base font-medium">Add your own
-          <Info label="About adding your own">An MCP server or REST API your team uses. It joins your
-            organisation's catalogue, and anyone who manages connections can
-            connect it</Info>
-          </h3>
-        </div>
+      <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto overscroll-contain px-[max(1.5rem,calc((100%-720px)/2))] py-5">
         <Segmented
           label="What it is"
           value={form.kind}
@@ -941,7 +941,7 @@ function AddOwn({
         </Field>
         <ErrorNote error={save.error} />
       </div>
-      <div className="flex shrink-0 gap-2 border-t border-line px-6 py-4">
+      <div className="flex shrink-0 gap-2 border-t border-line px-[max(1.5rem,calc((100%-720px)/2))] py-4">
         <Button
           type="submit"
           variant="primary"
@@ -962,7 +962,7 @@ function AddOwn({
 export function PluginCatalog({
   onClose,
   onConnected,
-  onManual,
+  manual,
   initial,
   speechOnly = false,
   title = "Add a connection",
@@ -972,8 +972,8 @@ export function PluginCatalog({
   initial?: PluginDto | null;
   onClose: () => void;
   onConnected?: (c: ConnectionDto) => void;
-  /** Set up any installed module with its own form, for ones the catalogue does not list. */
-  onManual?: () => void;
+  /** Add your own's "Just this connection": any installed module, set up once with its own form. */
+  manual?: React.ReactNode;
   title?: string;
 }) {
   const [source, setSource] = useKept<Source>("catalogue:source", "all");
@@ -997,6 +997,8 @@ export function PluginCatalog({
     mutationFn: (p: PluginDto) => api.resolvePlugin(p.id),
   });
   const [adding, setAdding] = useState(false);
+  // Add your own: save an app to the team's catalogue, or make one connection from any module.
+  const [ownMode, setOwnMode] = useKept<"team" | "once">("catalogue:own-mode", "team");
   const search = useRef<HTMLInputElement>(null);
   // Search as you type, a moment after the last key.
   useEffect(() => {
@@ -1077,22 +1079,57 @@ export function PluginCatalog({
   );
 
   if (adding) {
+    const once = !!manual && ownMode === "once";
     return (
-      <div className="flex h-[760px] min-h-0 shrink flex-col">
+      <div className="flex min-h-0 flex-1 flex-col">
         {header}
-        <AddOwn
-          onBack={() => setAdding(false)}
-          onAdded={(p) => {
-            setAdding(false);
-            setSource("custom");
-            setOpen(p);
-          }}
-        />
+        <div className="flex shrink-0 flex-col gap-3 border-b border-line px-[max(1.5rem,calc((100%-720px)/2))] py-4">
+          <button
+            type="button"
+            onClick={() => setAdding(false)}
+            className="-ml-1.5 flex h-8 items-center gap-1 self-start rounded-lg px-1.5 text-[13px] text-ink-2 transition-colors hover:bg-raised hover:text-ink"
+          >
+            <Icons.BackIcon />
+            All apps
+          </button>
+          <div className="flex flex-wrap items-center gap-3">
+            <h3 className="m-0 flex flex-1 items-center gap-1.5 text-base font-medium">
+              Add your own
+              <Info label="About adding your own">
+                For your team: an MCP server or REST API joins your organisation's catalogue, and anyone
+                who manages connections can connect it. Just this connection: pick any installed module,
+                fill in its settings and connect it once, with no catalogue entry
+              </Info>
+            </h3>
+            {manual ? (
+              <Segmented
+                label="Save it"
+                value={ownMode}
+                onChange={setOwnMode}
+                options={[
+                  { value: "team", label: "For your team" },
+                  { value: "once", label: "Just this connection" },
+                ]}
+              />
+            ) : null}
+          </div>
+        </div>
+        {once ? (
+          manual
+        ) : (
+          <AddOwn
+            onAdded={(p) => {
+              setAdding(false);
+              setSource("custom");
+              setOpen(p);
+            }}
+          />
+        )}
       </div>
     );
   }
   if (open?.proposal) {
-    return <div className="flex h-[760px] min-h-0 flex-col">
+    return <div className="flex min-h-0 flex-1 flex-col">
       {header}
       <div className="flex min-h-0 flex-col gap-4 overflow-auto px-6 py-5">
         <button className="flex items-center gap-2 self-start text-sm text-ink-2" onClick={()=>{review.reset(); setOpen(null);}}><Icons.BackIcon/> All apps</button>
@@ -1111,7 +1148,7 @@ export function PluginCatalog({
   }
   if (open) {
     return (
-      <div className="flex h-[760px] min-h-0 shrink flex-col">
+      <div className="flex min-h-0 flex-1 flex-col">
         {header}
         <Connect
           key={open.id}
@@ -1130,7 +1167,7 @@ export function PluginCatalog({
     );
   }
 
-  if (speechOnly) return <div className="flex max-h-[80dvh] min-h-0 shrink flex-col">
+  if (speechOnly) return <div className="flex min-h-0 flex-1 flex-col">
     {header}
     <div className="min-h-0 space-y-4 overflow-y-auto overscroll-contain p-6">
       <p className="text-[13px] text-ink-2">Whisper Small stays local by default. Connect a provider here, then select it under Voice model in dictation settings.</p>
@@ -1144,7 +1181,7 @@ export function PluginCatalog({
   </div>;
   const empty = !list.isFetching && plugins.length === 0;
   return (
-    <div className="flex h-[760px] min-h-0 shrink flex-col">
+    <div className="flex min-h-0 flex-1 flex-col">
       {header}
       <div className="flex shrink-0 flex-col gap-3 border-b border-line px-6 py-4">
         <div className="flex flex-wrap items-center gap-3">
@@ -1198,12 +1235,6 @@ export function PluginCatalog({
             onChange={(v) => setShelf((v || null) as PluginCategory | null)}
             className="w-56 max-sm:w-full"
           />
-          {onManual ? (
-            <button type="button" onClick={onManual}
-              className="ml-auto rounded-lg px-2 py-1.5 text-[13px] text-muted transition-colors hover:bg-raised hover:text-ink">
-              Set up by hand
-            </button>
-          ) : null}
         </div>
       </div>
       {/* One scroll area: the shelves are a menu in the header, the apps scroll below it. */}

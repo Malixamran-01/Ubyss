@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import {
   canFail,
   describeCondition,
@@ -18,6 +19,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { cx, Pill, Tile, useContextMenu, type MenuItem } from "../../../../ui";
+import { FindSteps, GroupFrame, StickyNote } from "./CanvasNotes";
 import {
   BRIEF,
   bounds,
@@ -62,6 +64,8 @@ type Gesture =
       ox: number;
       oy: number;
       moved: boolean;
+      /** Other picked steps that move with this one. */
+      others: { key: string; x: number; y: number }[];
     }
   | {
       type: "note";
@@ -72,7 +76,21 @@ type Gesture =
       oy: number;
       moved: boolean;
     }
-  | { type: "connect"; from: string; port?: string; error?: boolean; loop?: boolean };
+  | {
+      type: "group";
+      id: string;
+      sx: number;
+      sy: number;
+      ox: number;
+      oy: number;
+      moved: boolean;
+      /** Steps inside the frame when the drag began, with where they were. */
+      inside: { key: string; x: number; y: number }[];
+    }
+  | { type: "resize"; id: string; sx: number; sy: number; ow: number; oh: number; moved: boolean }
+  | { type: "connect"; from: string; port?: string; error?: boolean; loop?: boolean }
+  /** Ctrl+drag on empty canvas draws a box; the steps it touches join the selection. */
+  | { type: "box"; x: number; y: number; keep: string[] };
 
 interface View {
   x: number;
@@ -123,6 +141,13 @@ export function Canvas({
   warnings,
   fitKey,
   reveal,
+  onTidy,
+  overlay,
+  onShortcuts,
+  onFound,
+  onCopySteps,
+  picked,
+  onPick,
 }: {
   draft: Draft;
   selected: Selection;
@@ -150,7 +175,21 @@ export function Canvas({
   fitKey: string;
   /** A step to bring into view, such as one just added. The number makes each request new. */
   reveal?: { key: string; n: number } | null;
+  /** Lay the steps out again from the connectors (MVP item 25). */
+  onTidy: () => void;
+  /** Drawn over the canvas, above its footer: the bar for a multi-step selection. */
+  overlay?: ReactNode;
+  /** Open the list of keyboard shortcuts. */
+  onShortcuts: () => void;
+  /** Select a step found with Find and bring it into view. */
+  onFound: (key: string) => void;
+  /** Copy steps to the clipboard: a frame's "Copy the steps inside". */
+  onCopySteps: (keys: string[]) => void;
+  /** Steps chosen together with Ctrl+drag or Ctrl+click; empty when only one step is selected. */
+  picked: string[];
+  onPick: (keys: string[]) => void;
 }) {
+  const [boxRect, setBoxRect] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<View>({ x: 24, y: 24, k: 1 });
   const viewRef = useRef(view);
@@ -296,6 +335,30 @@ export function Canvas({
         const dy = e.clientY - g.sy;
         if (Math.abs(dx) + Math.abs(dy) > 3) g.moved = true;
         setView((v) => ({ ...v, x: g.vx + dx, y: g.vy + dy }));
+      } else if (g.type === "group") {
+        const k = viewRef.current.k;
+        const dx = (e.clientX - g.sx) / k;
+        const dy = (e.clientY - g.sy) / k;
+        if (!g.moved && Math.abs(dx) + Math.abs(dy) > 3 / k) {
+          g.moved = true;
+          onMoveStart();
+        }
+        if (!g.moved) return;
+        onNotes((ns) => ns.map((n) => (n.id === g.id ? { ...n, x: Math.round(g.ox + dx), y: Math.round(g.oy + dy) } : n)), false);
+        for (const p of g.inside) onMove(p.key, { x: p.x + dx, y: p.y + dy });
+      } else if (g.type === "box") {
+        const p = toCanvas(e.clientX, e.clientY);
+        setBoxRect({ x: Math.min(g.x, p.x), y: Math.min(g.y, p.y), w: Math.abs(p.x - g.x), h: Math.abs(p.y - g.y) });
+      } else if (g.type === "resize") {
+        const k = viewRef.current.k;
+        const dx = (e.clientX - g.sx) / k;
+        const dy = (e.clientY - g.sy) / k;
+        if (!g.moved && Math.abs(dx) + Math.abs(dy) > 3 / k) {
+          g.moved = true;
+          onNotes((n) => n, true);
+        }
+        if (!g.moved) return;
+        onNotes((ns) => ns.map((n) => (n.id === g.id ? { ...n, w: Math.max(160, Math.round(g.ow + dx)), h: Math.max(100, Math.round(g.oh + dy)) } : n)), false);
       } else if (g.type === "node" || g.type === "note") {
         const k = viewRef.current.k;
         const dx = (e.clientX - g.sx) / k;
@@ -306,8 +369,10 @@ export function Canvas({
           else onNotes((n) => n, true);
         }
         if (!g.moved) return;
-        if (g.type === "node") onMove(g.key, { x: g.ox + dx, y: g.oy + dy });
-        else
+        if (g.type === "node") {
+          onMove(g.key, { x: g.ox + dx, y: g.oy + dy });
+          for (const o of g.others) onMove(o.key, { x: o.x + dx, y: o.y + dy });
+        } else
           onNotes(
             (ns) =>
               ns.map((n) =>
@@ -339,11 +404,31 @@ export function Canvas({
       const g = gesture.current;
       gesture.current = null;
       if (!g) return;
-      if (g.type === "pan" && !g.moved) onSelect(null);
-      if (g.type === "node" && !g.moved)
+      if (g.type === "pan" && !g.moved) {
+        onSelect(null);
+        onPick([]);
+      }
+      if (g.type === "node" && !g.moved) {
+        onPick([]);
         onSelect(
           g.key === BRIEF ? { type: "brief" } : { type: "step", key: g.key },
         );
+      }
+      if (g.type === "box") {
+        const p = toCanvas(e.clientX, e.clientY);
+        const r = { x: Math.min(g.x, p.x), y: Math.min(g.y, p.y), w: Math.abs(p.x - g.x), h: Math.abs(p.y - g.y) };
+        setBoxRect(null);
+        if (r.w + r.h < 6) return;
+        const hit = draft.workflow.steps
+          .filter((s) => {
+            const q = draft.workflow.layout[s.key] ?? { x: 0, y: 0 };
+            return q.x < r.x + r.w && q.x + NODE_W > r.x && q.y < r.y + r.h && q.y + nodeHeight(s) > r.y;
+          })
+          .map((s) => s.key);
+        const next = [...new Set([...g.keep, ...hit])];
+        onPick(next);
+        onSelect(next.length === 1 ? { type: "step", key: next[0]! } : null);
+      }
       if (g.type === "connect") {
         const to = nodeAt(toCanvas(e.clientX, e.clientY));
         setLinking(null);
@@ -374,12 +459,21 @@ export function Canvas({
     onMove,
     onMoveStart,
     onNotes,
+    onPick,
     onSelect,
     toCanvas,
   ]);
 
   const startPan = (e: ReactPointerEvent) => {
     if (e.button !== 0) return;
+    if (e.ctrlKey || e.metaKey) {
+      // Like a design tool: Ctrl+drag selects instead of panning, and adds to what is picked.
+      const p = toCanvas(e.clientX, e.clientY);
+      const keep = picked.length ? picked : selected?.type === "step" ? [selected.key] : [];
+      gesture.current = { type: "box", x: p.x, y: p.y, keep };
+      setBoxRect({ x: p.x, y: p.y, w: 0, h: 0 });
+      return;
+    }
     gesture.current = {
       type: "pan",
       sx: e.clientX,
@@ -392,7 +486,18 @@ export function Canvas({
   const startNode = (e: ReactPointerEvent, key: string) => {
     if (e.button !== 0) return;
     e.stopPropagation();
+    if ((e.ctrlKey || e.metaKey || e.shiftKey) && key !== BRIEF) {
+      // Ctrl+click adds a step to the selection or takes it out.
+      const base = picked.length ? picked : selected?.type === "step" ? [selected.key] : [];
+      const next = base.includes(key) ? base.filter((k) => k !== key) : [...base, key];
+      onPick(next);
+      onSelect(next.length === 1 ? { type: "step", key: next[0]! } : null);
+      return;
+    }
     const p = layout[key] ?? { x: 0, y: 0 };
+    const others = picked.includes(key)
+      ? picked.filter((k) => k !== key).map((k) => ({ key: k, ...(layout[k] ?? { x: 0, y: 0 }) }))
+      : [];
     gesture.current = {
       type: "node",
       key,
@@ -401,6 +506,7 @@ export function Canvas({
       ox: p.x,
       oy: p.y,
       moved: false,
+      others,
     };
   };
   const startLink = (
@@ -508,7 +614,7 @@ export function Canvas({
         style={{
           backgroundSize: `${20 * view.k}px ${20 * view.k}px`,
           backgroundPosition: `${view.x}px ${view.y}px`,
-          cursor: linking ? "crosshair" : "grab",
+          cursor: linking || boxRect ? "crosshair" : "grab",
         }}
       >
         <p id="canvas-help" className="sr-only">
@@ -519,6 +625,8 @@ export function Canvas({
           step's right edge to another step to connect them, from the red dot
           underneath to handle its failure, or from the violet dot on top back to
           an earlier step to repeat. Loop settings are also in each step's panel.
+          Ctrl+drag on empty space or Ctrl+click on steps selects several, to
+          move, copy, duplicate, frame or delete together.
         </p>
         <div
           className="absolute top-0 left-0 origin-top-left"
@@ -526,60 +634,59 @@ export function Canvas({
             transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})`,
           }}
         >
-          {/* Sticky notes sit behind everything else. */}
-          {notes.map((n) => (
+          {boxRect ? (
             <div
+              aria-hidden
+              className="pointer-events-none absolute z-30 rounded-[4px] border border-accent-line bg-selected/60"
+              style={{ left: boxRect.x, top: boxRect.y, width: boxRect.w, height: boxRect.h }}
+            />
+          ) : null}
+          {/* Frames, then sticky notes, sit behind everything else. */}
+          {notes.filter((n) => n.kind === "group").map((n) => (
+            <GroupFrame
               key={n.id}
-              className="absolute flex flex-col rounded-[10px] border border-warn-line bg-warn-soft shadow-sm"
-              style={{ left: n.x, top: n.y, width: NOTE_W }}
-            >
-              <div
-                className="flex cursor-grab items-center justify-between px-2 pt-1 text-[11px] font-semibold text-warn-ink"
-                onPointerDown={(e) => {
-                  if (e.button !== 0) return;
-                  e.stopPropagation();
-                  gesture.current = {
-                    type: "note",
-                    id: n.id,
-                    sx: e.clientX,
-                    sy: e.clientY,
-                    ox: n.x,
-                    oy: n.y,
-                    moved: false,
-                  };
-                }}
-              >
-                <span>Note</span>
-                <button
-                  type="button"
-                  aria-label="Delete this note"
-                  onPointerDown={(e) => e.stopPropagation()}
-                  onClick={() =>
-                    onNotes((ns) => ns.filter((x) => x.id !== n.id))
-                  }
-                  className="rounded px-1 text-warn-ink hover:bg-warn-line"
-                >
-                  ×
-                </button>
-              </div>
-              <textarea
-                aria-label="Note text"
-                value={n.text}
-                rows={4}
-                placeholder="Write a note for whoever edits this next"
-                onPointerDown={(e) => e.stopPropagation()}
-                onChange={(e) =>
-                  onNotes(
-                    (ns) =>
-                      ns.map((x) =>
-                        x.id === n.id ? { ...x, text: e.target.value } : x,
-                      ),
-                    false,
-                  )
-                }
-                className="m-1 resize-y rounded-md border-0 bg-transparent p-1.5 text-[12px] leading-snug text-ink placeholder:text-warn-ink focus:bg-surface"
-              />
-            </div>
+              note={n}
+              onDragStart={(e) => {
+                const w = n.w ?? 480;
+                const h = n.h ?? 320;
+                gesture.current = {
+                  type: "group",
+                  id: n.id,
+                  sx: e.clientX,
+                  sy: e.clientY,
+                  ox: n.x,
+                  oy: n.y,
+                  moved: false,
+                  inside: steps.flatMap((st) => {
+                    const p = layout[st.key];
+                    return p && p.x >= n.x && p.y >= n.y && p.x + NODE_W <= n.x + w && p.y <= n.y + h ? [{ key: st.key, x: p.x, y: p.y }] : [];
+                  }),
+                };
+              }}
+              onResizeStart={(e) => {
+                gesture.current = { type: "resize", id: n.id, sx: e.clientX, sy: e.clientY, ow: n.w ?? 480, oh: n.h ?? 320, moved: false };
+              }}
+              stepsInside={() =>
+                steps.filter((st) => {
+                  const p = layout[st.key];
+                  return p && p.x >= n.x && p.y >= n.y && p.x + NODE_W <= n.x + (n.w ?? 480) && p.y <= n.y + (n.h ?? 320);
+                }).map((st) => st.key)
+              }
+              onCopySteps={onCopySteps}
+              onChange={(next, record) => onNotes((ns) => ns.map((x) => (x.id === n.id ? next : x)), record)}
+              onDelete={() => onNotes((ns) => ns.filter((x) => x.id !== n.id))}
+            />
+          ))}
+          {notes.filter((n) => n.kind !== "group").map((n) => (
+            <StickyNote
+              key={n.id}
+              note={n}
+              onDragStart={(e) => {
+                gesture.current = { type: "note", id: n.id, sx: e.clientX, sy: e.clientY, ox: n.x, oy: n.y, moved: false };
+              }}
+              onChange={(next, record) => onNotes((ns) => ns.map((x) => (x.id === n.id ? next : x)), record)}
+              onDelete={() => onNotes((ns) => ns.filter((x) => x.id !== n.id))}
+            />
           ))}
 
           <svg
@@ -752,7 +859,7 @@ export function Canvas({
           {steps.map((s) => {
             const p = layout[s.key] ?? { x: 0, y: 0 };
             const look = KIND_LOOK[s.kind];
-            const isSel = selected?.type === "step" && selected.key === s.key;
+            const isSel = (selected?.type === "step" && selected.key === s.key) || picked.includes(s.key);
             const warn = warnings.get(s.key);
             const after = (s.needs ?? []).map(
               (n) => titleByKey.get(typeof n === "string" ? n : n.step) ?? n,
@@ -948,6 +1055,12 @@ export function Canvas({
             );
           })}
         </div>
+        {overlay ? (
+          // Its own presses never start a pan or clear the selection underneath.
+          <div className="pointer-events-none absolute inset-x-0 bottom-6 z-20 flex justify-center px-3" onPointerDown={(e) => e.stopPropagation()}>
+            <div className="pointer-events-auto">{overlay}</div>
+          </div>
+        ) : null}
       </div>
       {/* Below the canvas, so no node can ever sit on top of these. */}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-line bg-surface px-3 py-1.5">
@@ -980,6 +1093,13 @@ export function Canvas({
             className="h-8 rounded-md px-2 text-xs font-semibold text-ink-2 hover:bg-sunken"
           >
             Fit
+          </button>
+          <button type="button" onClick={onTidy} className="h-8 rounded-md px-2 text-xs font-semibold text-ink-2 hover:bg-sunken">
+            Tidy
+          </button>
+          <FindSteps steps={steps} onFound={onFound} />
+          <button type="button" onClick={onShortcuts} aria-keyshortcuts="Shift+?" className="h-8 rounded-md px-2 text-xs font-semibold text-ink-2 hover:bg-sunken">
+            Shortcuts
           </button>
         </div>
         <span className="flex-1" />

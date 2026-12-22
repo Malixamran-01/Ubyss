@@ -4,7 +4,14 @@
 	encode zstd gzip
 
 	# Live updates use a WebSocket on /v1/realtime; Caddy passes it through as it is.
-	reverse_proxy ubyss:8787 {
+	# Every API process behind the name "ubyss": one, or several with compose.scale.yaml.
+	reverse_proxy {
+		dynamic a ubyss 8787 {
+			refresh 10s
+		}
+		lb_policy least_conn
+		lb_retries 2
+		fail_duration 10s
 		# Long-running streams (live task updates, the bridge) stay open.
 		flush_interval -1
 	}

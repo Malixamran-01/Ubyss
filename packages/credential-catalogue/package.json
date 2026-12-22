@@ -1,0 +1,44 @@
+{
+  "name": "@ubyss/credential-catalogue",
+  "version": "0.1.0",
+  "description": "Credential types for 329 APIs: hosts, how the secret is sent, OAuth URLs and scopes, with brand icons. Open data.",
+  "license": "CC0-1.0",
+  "type": "module",
+  "main": "./index.js",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    },
+    "./catalogue.json": "./catalogue.json",
+    "./icons.json": "./icons.json",
+    "./no-icon.json": "./no-icon.json"
+  },
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "index.ts",
+    "catalogue.json",
+    "icons.json",
+    "no-icon.json",
+    "README.md",
+    "LICENSE"
+  ],
+  "sideEffects": false,
+  "keywords": [
+    "credentials",
+    "api",
+    "oauth",
+    "openapi",
+    "catalogue",
+    "icons"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ubyss/ubyss"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

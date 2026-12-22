@@ -1,7 +1,11 @@
+import type { Asks } from "./asks";
 import { accessStore, records } from "./store";
 import { calibrator, type Observation } from "./calibration";
 import { reviewOutput } from "./quality";
 import {
+  type AssistantStep,
+  type VectorStep,
+  type ModelToolCall,
   connectorTaken,
   downstreamOf,
   edgesOf,
@@ -15,6 +19,7 @@ import {
   topics,
   traceparent,
   truncateWorkflow,
+  PINNABLE_KINDS,
   validateBrief,
   withDefaults,
   type PolicyDecisionDto,
@@ -25,6 +30,7 @@ import {
   type FileInput,
   type AgentStep,
   type ApprovalStep,
+  type AskStep,
   type BranchStep,
   type CallContext,
   type ExternalStep,
@@ -88,6 +94,9 @@ import { monthStart, templatesOf } from "./workspaces";
 import { linkedSteps, taskLinks } from "./file-links";
 import { withCause } from "./cause";
 import { noteWrite } from "./echoes";
+import { addChunks, deleteChunks, fileText, hasVectors, htmlText, searchChunks, splitText } from "./vectors";
+import { fetchPublic } from "./public-fetch";
+import { asModelTool, asPlainMessages, loadMemory, newAgentState, protocolNote, readProtocolCalls, resultText, saveMemory, toolName, type AgentState, type AgentTarget } from "./tool-agent";
 
 export interface OrchestratorOptions {
   /** Loop guard layer 3 (MESH-012): caps per root run. */
@@ -109,7 +118,7 @@ export interface OrchestratorOptions {
 
 type Decision = "approve" | "reject" | "changes";
 /** Steps that call a node through a role. */
-type CallStep = RoleStep | ToolStep | LookupStep | ClassifyStep | ExternalStep;
+type CallStep = RoleStep | ToolStep | LookupStep | ClassifyStep | AssistantStep | VectorStep | ExternalStep;
 /** Steps that finish without calling anything: they run inside the advance loop. */
 type InstantStep = BranchStep | MergeStep | TextStep | StopStep;
 /** Finished states whose output later steps can read. A failed step's output is its error, for "On failure" connectors. */
@@ -127,7 +136,7 @@ function requestBound(step: ToolStep | LookupStep) {
   return 50;
 }
 
-const CAN_RETRY = (s: Step): s is CallStep => s.kind === "role" || s.kind === "tool" || s.kind === "lookup" || s.kind === "classify" || s.kind === "agent" || s.kind === "automation";
+const CAN_RETRY = (s: Step): s is CallStep => s.kind === "role" || s.kind === "tool" || s.kind === "lookup" || s.kind === "classify" || s.kind === "assistant" || s.kind === "vectors" || s.kind === "agent" || s.kind === "automation";
 const isExternal = (s: Step): s is ExternalStep => s.kind === "agent" || s.kind === "automation";
 /** What each kind of role is filled with, for messages. */
 const PICK: Record<string, string> = { "model@1": "model", "tool@1": "tool", "agent@1": "agent skill", "workflow@1": "workflow", "knowledge@1": "source" };
@@ -706,8 +715,26 @@ export class Orchestrator {
     actor: Actor,
     input: { workspaceId: string; taskTypeId: string; brief: Record<string, string>; /** A budget plan: a ceiling and steps moved to another model or effort (COST-008). */ plan?: TaskPlanInput; /** The schedule, webhook or event that started it, when a person did not. `subject` is what the event was about. */ trigger?: { id: string; kind: string; name: string; subject?: string; /** The triggers before it, when a task's own call set this one off: the first names that task as `from`. */ chain?: { from?: string; [key: string]: unknown }[] } },
     beforeEnqueue?: (q: Queryable, runId: string) => Promise<void>,
+    /**
+     * A test run from the editor (MVP items 20 and 21): it runs the draft when there is one, stops after `until`
+     * when given, and uses the draft's pinned outputs instead of running those steps.
+     */
+    test?: { until?: string },
   ): Promise<RunDetailDto> {
-    const tt = await this.taskType(this.db, actor, input.workspaceId, input.taskTypeId);
+    let tt = await this.taskType(this.db, actor, input.workspaceId, input.taskTypeId);
+    if (test) {
+      if (tt.draft?.problems.length) throw invalid(tt.draft.problems, "Fix the draft before testing it");
+      let workflow = tt.draft?.template.workflow ?? tt.workflow;
+      if (test.until) {
+        if (!workflow.steps.some((s) => s.key === test.until)) throw invalid([`This workflow has no step "${test.until}".`]);
+        workflow = truncateWorkflow(workflow, test.until);
+      }
+      tt = { ...tt, workflow, input_fields: tt.draft?.template.inputFields ?? tt.input_fields };
+    } else if (tt.workflow.pins) {
+      // Only test runs read pins.
+      const { pins: _pins, ...workflow } = tt.workflow;
+      tt = { ...tt, workflow };
+    }
     if (input.plan && !tt.planner_enabled) throw invalid(["Enable the cost-aware planner beta in workspace settings first."]);
     // Fields the workflow sets once (an audience, a tone) fill in wherever the brief leaves them empty.
     input = { ...input, brief: withDefaults(tt.input_fields, input.brief ?? {}) };
@@ -760,8 +787,8 @@ export class Orchestrator {
       const firstField = tt.input_fields.find((f) => f.type !== "file" && input.brief[f.key]);
       const title = (firstField ? input.brief[firstField.key]! : tt.name).replace(/\s+/g, " ").trim().slice(0, 120);
       await q.query(
-        `insert into runs (id, org_id, workspace_id, task_type_id, root_run_id, title, brief, workflow, status, budget_usd, created_by, trigger_chain, plan)
-         values ($1, $2, $3, $4, $1, $5, $6::jsonb, $7::jsonb, 'queued', $8, $9, $10::jsonb, $11::jsonb)`,
+        `insert into runs (id, org_id, workspace_id, task_type_id, root_run_id, title, brief, workflow, status, budget_usd, created_by, trigger_chain, plan, test)
+         values ($1, $2, $3, $4, $1, $5, $6::jsonb, $7::jsonb, 'queued', $8, $9, $10::jsonb, $11::jsonb, $12)`,
         [
           runId,
           actor.orgId,
@@ -788,6 +815,7 @@ export class Orchestrator {
               : [],
           ),
           plan ? json(plan) : null,
+          !!test,
         ],
       );
       await claimBriefFiles(q, { orgId: actor.orgId, workspaceId: input.workspaceId, runId }, briefFiles);
@@ -795,6 +823,7 @@ export class Orchestrator {
       await this.emitRun(q, runId);
       await audit(q, actor, "task.started", runId, {
         taskType: tt.key,
+        ...(test ? { test: test.until ?? true } : {}),
         ...(input.trigger ? { trigger: input.trigger.name } : {}),
         ...(plan ? { plan: { budgetUsd: plan.budgetUsd ?? null, moved: Object.keys(plan.steps ?? {}) } } : {}),
       });
@@ -1033,6 +1062,9 @@ export class Orchestrator {
 
   private advanceRun = async (runId: string, signals: Signal[], heartbeat: () => Promise<void>): Promise<AdvanceOutcome> => {
     if (signals.length > 0) await this.applySignals(runId, signals);
+    // A task that has not started waits its turn under the organisation's and its task type's limits.
+    const held = await this.admit(runId);
+    if (held) return { kind: "reschedule", at: held };
 
     for (let round = 0; round < 100; round++) {
       const state = await this.load(runId);
@@ -1235,7 +1267,15 @@ export class Orchestrator {
       switch (row.status) {
         case "waiting":
           done = false;
-          if ((row.input as { askingRule?: string } | null)?.askingRule) waiting = true;
+          if (step.kind === "ask") {
+            // Waiting on a person, until the deadline wakes the run to fail the step.
+            const due = row.retry_at ? new Date(row.retry_at).getTime() : null;
+            if (due !== null && due <= now) runnable.push({ step, pending: row });
+            else {
+              waiting = true;
+              if (due !== null && (!callDeadline || due < callDeadline.getTime())) callDeadline = new Date(due);
+            }
+          } else if ((row.input as { askingRule?: string } | null)?.askingRule) waiting = true;
           else if (step.kind === "workspace") {
             // While a person is asked, the clock stops: a finished sub-task or answer wakes the run instead.
             const dueMs = this.dueOf(state, row, step.timeoutMs);
@@ -1407,6 +1447,9 @@ export class Orchestrator {
 
   private async runStep(state: LoadedRun, step: Step, pending: StepRow | undefined, heartbeat: () => Promise<void>): Promise<void> {
     if (step.disabled) return this.passThrough(state, step, pending);
+    // A test run uses a pinned output instead of running the step: no node, no cost (MVP item 20).
+    const pin = state.run.test && PINNABLE_KINDS.has(step.kind) ? state.def.pins?.[step.key] : undefined;
+    if (pin !== undefined) return this.writeInstant(state.run, step, pending, { status: "succeeded", output: pin, label: "Pinned output" });
     if (state.links === "off" && linkedSteps(readsText(step)).size)
       return this.failInstant(state.run, step, pending, `${labelOf(step)} reads public links, which are off in this workspace. Turn them on in its settings, or use files instead of links.`);
     switch (step.kind) {
@@ -1423,6 +1466,10 @@ export class Orchestrator {
       case "role":
       case "classify":
         return this.runRoleStep(state, step, pending, heartbeat);
+      case "assistant":
+        return this.runAgentLoop(state, step, pending, heartbeat);
+      case "vectors":
+        return this.runVectorStep(state, step, pending, heartbeat);
       case "code":
         return this.runCodeStep(state, step, pending);
       case "image":
@@ -1473,6 +1520,8 @@ export class Orchestrator {
       }
       case "media":
         return this.runMediaStep(state, step, pending, heartbeat);
+      case "ask":
+        return this.runAsk(state, step, pending);
       default:
         return this.runInstant(state, step, pending);
     }
@@ -1731,6 +1780,54 @@ export class Orchestrator {
   }
 
   /** An instant step (no model, no wait) that cannot do its work: it fails at once, and is not retried. */
+  /** Sends questions for ask steps and takes their answers (MVP item 31); set once the server is wired. */
+  asker?: Pick<Asks, "send">;
+
+  /**
+   * Ask (MVP item 31): send the question with its reply link, then wait. The run waits on a person until the
+   * answer comes (answerAsk) or the deadline passes, when the step fails so its failure connector can act.
+   */
+  private async runAsk(state: LoadedRun, step: AskStep, pending: StepRow | undefined): Promise<void> {
+    const { run } = state;
+    if (pending?.status === "waiting") {
+      if (pending.retry_at && new Date(pending.retry_at).getTime() <= Date.now())
+        return this.failInstant(run, step, pending, `Nobody answered within ${step.timeoutHours} hours.`);
+      return;
+    }
+    if (!this.asker) return this.failInstant(run, step, pending, "This server cannot send questions.");
+    const ctx = { input: run.brief, vars: state.vars, steps: this.stepOutputs(state.rows, state.links), ...this.loopVars(state, step.key) };
+    const to = render(step.to, ctx).trim();
+    const question = render(step.question, ctx).trim();
+    const deadline = new Date(Date.now() + step.timeoutHours * 3_600_000);
+    const id = await this.db.tx(async (q) => pending?.id ?? (await this.insertStep(q, run, step, await this.nextAttempt(q, run.id, step.key), { status: "pending" })));
+    let sentTo: string;
+    try {
+      sentTo = await this.asker.send({ orgId: run.org_id, workspaceId: run.workspace_id, stepId: id, via: step.via, to, ...(step.channelId ? { channelId: step.channelId } : {}), question, deadline });
+    } catch (err) {
+      const row = (await this.db.query<StepRow>(`select * from run_steps where id = $1`, [id]))[0];
+      return this.failInstant(run, step, row, err instanceof UbyssError ? (err.detail ?? err.title) : err instanceof Error ? err.message : String(err));
+    }
+    await this.db.tx(async (q) => {
+      await this.updateStep(q, run, id, "status = 'waiting', started_at = now(), retry_at = $2, node_label = $3, input = $4::jsonb", [
+        deadline,
+        `Asked ${sentTo}`.slice(0, 200),
+        json({ to: sentTo, question, reply: step.reply, choices: step.reply === "choice" ? step.choices : [], fields: step.reply === "form" ? (step.fields ?? []) : [] }),
+      ]);
+    });
+  }
+
+  /** An answer from the reply page: the step succeeds with it and the task goes on. */
+  async answerAsk(stepId: string, output: string): Promise<void> {
+    await this.db.tx(async (q) => {
+      const [row] = await q.query<StepRow & { org_id: string }>(`select s.*, r.org_id from run_steps s join runs r on r.id = s.run_id where s.id = $1 and s.kind = 'ask' for update of s`, [stepId]);
+      if (!row) throw notFound("Question");
+      const [run] = await q.query<RunRow>(`select * from runs where id = $1 for update`, [row.run_id]);
+      if (!run || TERMINAL.has(run.status) || row.status !== "waiting") throw new UbyssError(410, "Already answered", "This question no longer takes answers.");
+      await this.updateStep(q, run, row.id, "status = 'succeeded', output = $2, finished_at = now()", [output]);
+      await this.engine.wake(q, run.id);
+    });
+  }
+
   private async failInstant(run: RunRow, step: Step, pending: StepRow | undefined, message: string): Promise<void> {
     await this.db.tx(async (q) => {
       const attempt = pending?.attempt ?? (await this.nextAttempt(q, run.id, step.key));
@@ -1813,7 +1910,7 @@ export class Orchestrator {
 
   private async runRoleStep(state: LoadedRun, step: RoleStep | ClassifyStep, pending: StepRow | undefined, heartbeat: () => Promise<void>): Promise<void> {
     const { run } = state;
-    const actor: Actor = { orgId: run.org_id, userId: run.created_by ?? "" };
+    const actor: Actor = actorOf(run);
     const [own] = await this.db.query<RoleRow & { planner_enabled: boolean }>(`select r.key, r.name, r.instructions, r.connection_id, r.model, r.effort, w.planner_enabled from roles r join workspaces w on w.id = r.workspace_id where r.workspace_id = $1 and r.key = $2`, [
       run.workspace_id,
       step.role,
@@ -2134,6 +2231,554 @@ export class Orchestrator {
     }
   }
 
+  /**
+   * The built-in agent (MVP item 37): a model calls tools in a loop until it answers. Each model turn is held,
+   * paid and written to the ledger like a model step. Each tool call goes through the workspace's rules: "Never"
+   * tools are not offered, "Ask first" ones pause the step until a person allows them. A task type called as a
+   * tool runs as a sub-task, and the step waits for it. The loop's state lives in the step's record, so a pause
+   * picks up where it left off.
+   */
+  private async runAgentLoop(state: LoadedRun, step: AssistantStep, pending: StepRow | undefined, heartbeat: () => Promise<void>): Promise<void> {
+    const { run } = state;
+    const actor: Actor = actorOf(run);
+    const [role] = await this.db.query<RoleRow>(`select key, name, instructions, connection_id, model, effort from roles where workspace_id = $1 and key = $2`, [
+      run.workspace_id,
+      step.role,
+    ]);
+    if (await this.skipIfOptional(run, step, role, pending)) return;
+    const saved = (pending?.input as { agent?: AgentState } | null)?.agent;
+    const gate = await this.gate(state, step, role);
+    const attempt = pending?.attempt ?? (await this.nextAttempt(this.db, run.id, step.key));
+    const stepId = pending?.id ?? newId();
+    const failEarly = (message: string, code: string | null) =>
+      this.db.tx(async (q) => {
+        if (!pending) await this.insertStep(q, run, step, attempt, { status: "pending", id: stepId });
+        await this.failStep(q, run, step, stepId, attempt, message, code);
+      });
+    if (gate?.ask) return void (await this.askRule(state, step, pending, attempt, stepId, gate.message));
+    if (gate) return void (await failEarly(gate.message, gate.code));
+    if (await this.deferCall(run, step, pending, role!.connection_id!, attempt, stepId)) return;
+
+    const { instance, row: conn } = await this.connections.instance(actor, role!.connection_id!);
+    const model = instance.ports.model;
+    if (!model) return void (await failEarly(`${conn.name} does not provide models.`, "invalid_request"));
+    const listed = await this.connections.runtime.models(conn.id, instance).catch(() => []);
+    const pricing = pricingFor(listed, role!.model!);
+    const ctx = { input: run.brief, vars: state.vars, steps: this.stepOutputs(state.rows, state.links), ...this.loopVars(state, step.key) };
+    const targets = await this.agentTargets(state, step);
+    if (typeof targets === "string") return void (await failEarly(targets, "invalid_request"));
+    const native = model.toolCalling === true;
+    const tools = targets.map(asModelTool);
+    const names = new Set(tools.map((t) => t.name));
+    const memoryKey = step.memory ? render(step.memory.key, ctx).trim() : "";
+
+    let st: AgentState;
+    if (saved) st = saved;
+    else {
+      let prompt = render(step.prompt, ctx);
+      if (step.output === "json") prompt += step.schema ? shapeNote(step.schema) : "\n\nAnswer with a single JSON object.";
+      const history = memoryKey ? await loadMemory(this.db, run.workspace_id, memoryKey) : [];
+      st = newAgentState([...history, { role: "user", content: prompt }]);
+    }
+    const system = [role!.instructions, native ? "" : protocolNote(tools)].filter(Boolean).join("\n") || undefined;
+    const nodeLabel = `${role!.name} · ${conn.name} · ${role!.model}`;
+    const prompt = [...st.messages].reverse().find((m) => m.role === "user" && !m.toolResults?.length)?.content ?? "";
+    const keep = (q: Queryable = this.db) => q.query(`update run_steps set input = coalesce(input, '{}'::jsonb) || $2::jsonb where id = $1`, [stepId, json({ agent: st })]);
+
+    await this.db.tx(async (q) => {
+      if (!pending) await this.insertStep(q, run, step, attempt, { status: "pending", id: stepId });
+      await this.updateStep(
+        q,
+        run,
+        stepId,
+        `status = 'running', started_at = coalesce(started_at, now()), role_key = $2, connection_id = $3, node_label = $4, input = coalesce(input, '{}'::jsonb) || $5::jsonb`,
+        [role!.key, conn.id, nodeLabel, json({ prompt, system: system ?? null, model: role!.model, tools: tools.map((t) => t.name), agent: st })],
+      );
+      await q.query(`update runs set status = 'running', started_at = coalesce(started_at, now()) where id = $1 and status in ('queued', 'waiting')`, [run.id]);
+      await this.emitRun(q, run.id);
+    });
+
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const arm = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => controller.abort(new NodeCallError("timeout", `No answer within ${Math.round(step.timeoutMs / 1000)} s.`, true)), step.timeoutMs);
+    };
+    const beat = setInterval(() => void heartbeat().catch(() => {}), 60_000);
+    let inflight = this.inflight.get(run.id);
+    if (!inflight) this.inflight.set(run.id, (inflight = new Set()));
+    inflight.add(controller);
+    const started = Date.now();
+    let held: string | null = null;
+    const callBase = (input: CallContext["call"]["input"], usd: number, permissions: string[], key: string): CallContext => ({
+      call: {
+        callId: stepId,
+        runId: run.id,
+        parentCallId: run.parent_step_id,
+        depth: run.depth,
+        nodeId: conn.id,
+        input,
+        budget: { usd },
+        permissions,
+        trace: { traceparent: traceparent(run.root_run_id, stepId) },
+        idempotencyKey: key,
+      },
+      signal: controller.signal,
+      emit: () => {},
+    });
+
+    try {
+      // Coming back from a pause: a person allowed a call, or a sub-task finished.
+      if (st.waiting) {
+        const w = st.waiting;
+        st.waiting = undefined;
+        const call = st.round?.calls.find((c) => c.id === w.callId);
+        if (call && w.kind === "ask") st.allowed.push(call.name);
+        if (call && w.kind === "task") {
+          const [child] = await this.db.query<{ status: string; output: string | null; error: string | null }>(`select status, output, error from runs where id = $1`, [w.runId]);
+          const ok = child?.status === "succeeded";
+          st.round!.results.push({ id: call.id, content: ok ? resultText(child!.output ?? "") : `The task ${child?.status ?? "was lost"}${child?.error ? `: ${child.error}` : ""}`, ...(ok ? {} : { isError: true }) });
+          st.calls.push({ name: call.name, ok });
+        }
+      }
+      for (;;) {
+        if (st.round) {
+          for (const call of st.round.calls) {
+            if (st.round.results.some((r) => r.id === call.id)) continue;
+            const target = targets.find((t) => t.name === call.name);
+            if (!target) {
+              st.round.results.push({ id: call.id, content: `There is no tool called ${call.name}.`, isError: true });
+              continue;
+            }
+            if (target.kind === "tool" && target.ask && !st.allowed.includes(target.name)) {
+              st.waiting = { kind: "ask", callId: call.id };
+              await keep();
+              const sends = resultText(call.args, 1_500);
+              await this.askRule(state, step, { id: stepId } as StepRow, attempt, stepId, `${labelOf(step)} wants to call ${target.connectionName} · ${target.tool} with ${sends}. ${target.askReason}`);
+              return;
+            }
+            if (target.kind === "task") {
+              try {
+                const childId = await this.db.tx((q) => this.startAgentTask(q, run, step, stepId, target, call.args));
+                st.waiting = { kind: "task", callId: call.id, runId: childId };
+                await this.db.tx(async (q) => {
+                  await keep(q);
+                  await this.updateStep(q, run, stepId, `status = 'waiting'`, []);
+                  await this.emitRun(q, run.id);
+                });
+                return;
+              } catch (err) {
+                if (!(err instanceof UbyssError)) throw err;
+                st.round.results.push({ id: call.id, content: err.detail ?? err.message, isError: true });
+                st.calls.push({ name: call.name, ok: false, note: (err.detail ?? err.message).slice(0, 200) });
+                continue;
+              }
+            }
+            arm();
+            try {
+              const text = await this.callAgentTool(actor, run, stepId, target, call, (input, perms, key) => callBase(input, 0, perms, key));
+              st.round.results.push({ id: call.id, content: resultText(text) });
+              st.calls.push({ name: call.name, ok: true });
+            } catch (err) {
+              if (controller.signal.aborted) throw err;
+              const e = toNodeError(err);
+              st.round.results.push({ id: call.id, content: e.message, isError: true });
+              st.calls.push({ name: call.name, ok: false, note: e.message.slice(0, 200) });
+            }
+          }
+          st.messages.push({ role: "user", content: "", toolResults: st.round.results });
+          st.round = undefined;
+          await keep();
+        }
+        if (st.turns >= step.maxTurns) {
+          await this.db.tx(async (q) => {
+            await keep(q);
+            await this.failStep(q, run, step, stepId, attempt, `Stopped after ${step.maxTurns} turns without an answer. Raise its turns, or give it clearer instructions.`, "invalid_request", false, Date.now() - started);
+          });
+          return;
+        }
+
+        const chars = JSON.stringify(st.messages).length + (system?.length ?? 0) + JSON.stringify(tools).length;
+        const reserveUsd = upperBound(pricing, chars, step.maxTokens);
+        held = await this.db.tx((q) => reserve(q, { orgId: run.org_id, workspaceId: run.workspace_id, runId: run.id, stepId, connectionId: conn.id, amountUsd: reserveUsd }));
+        const key = `${run.id}:${step.key}:${attempt}:${st.turns}`;
+        arm();
+        const result = await model.generate(
+          {
+            model: role!.model!,
+            ...(system ? { system } : {}),
+            messages: native ? [...st.messages] : asPlainMessages(st.messages),
+            maxTokens: step.maxTokens,
+            ...(role!.effort ? { effort: role!.effort as Effort } : {}),
+            ...(native && tools.length ? { tools } : {}),
+            responseFormat: step.output === "json" && !tools.length ? "json" : "text",
+          },
+          callBase({ text: prompt }, reserveUsd, [`call:node:${conn.id}`], key),
+        );
+        const cost = costOf(pricing, result.usage);
+        const costSource = result.usageSource === "estimated" ? "estimated" : "metered";
+        const reservation = held;
+        await this.db.tx(async (q) => {
+          await settle(q, reservation, cost);
+          await q.query(
+            `insert into usage_ledger (id, org_id, workspace_id, run_id, step_id, connection_id, role_key, module_id, model, tokens_in, tokens_out, cost_usd, cost_source, reservation_id)
+             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+            [newId(), run.org_id, run.workspace_id, run.id, stepId, conn.id, role!.key, conn.moduleId, result.model, result.usage.inputTokens, result.usage.outputTokens, cost, costSource, reservation],
+          );
+          await q.query(`update runs set cost_usd = cost_usd + $2, call_count = call_count + 1 where id = $1`, [run.id, cost]);
+          await q.query(
+            `update run_steps set cost_usd = coalesce(cost_usd, 0) + $2, tokens_in = coalesce(tokens_in, 0) + $3, tokens_out = coalesce(tokens_out, 0) + $4, cost_source = $5 where id = $1`,
+            [stepId, cost, result.usage.inputTokens, result.usage.outputTokens, costSource],
+          );
+        });
+        held = null;
+        st.turns++;
+        st.costUsd += cost;
+        st.tokensIn += result.usage.inputTokens;
+        st.tokensOut += result.usage.outputTokens;
+
+        const calls = (native ? (result.toolCalls ?? []) : readProtocolCalls(result.text, names, st.turns)).slice(0, 10);
+        if (calls.length && tools.length) {
+          st.messages.push({ role: "assistant", content: native ? result.text : "", toolCalls: calls });
+          st.round = { calls, results: [] };
+          await keep();
+          continue;
+        }
+
+        let answer = result.text.trim();
+        if (step.output === "json") {
+          const parsed = readJson(answer);
+          const errors = parsed === undefined ? ["It is not valid JSON."] : step.schema ? shapeErrors(step.schema, parsed) : [];
+          if (errors.length) {
+            // One answer that does not fit goes back once, with the reasons.
+            if (!st.fixed && st.turns < step.maxTurns) {
+              st.fixed = true;
+              st.messages.push({ role: "assistant", content: answer }, { role: "user", content: `Your answer did not fit the shape:\n${errors.map((e) => `- ${e}`).join("\n")}\n\nAnswer again with only the JSON, fixing those.` });
+              await keep();
+              continue;
+            }
+            await this.db.tx(async (q) => {
+              await keep(q);
+              await this.failStep(q, run, step, stepId, attempt, `The answer did not fit its shape: ${errors.join("; ")}`, "invalid_request", true, Date.now() - started);
+            });
+            return;
+          }
+          answer = JSON.stringify(parsed, null, 2);
+        }
+        st.messages.push({ role: "assistant", content: answer });
+        await this.db.tx(async (q) => {
+          const [live] = await q.query<{ status: string }>(`select status from runs where id = $1 for update`, [run.id]);
+          if (live?.status === "cancelled") return;
+          if (memoryKey) await saveMemory(q, run.workspace_id, memoryKey, st.messages, step.memory!.window);
+          // The trace keeps the calls made, not the whole conversation.
+          const kept: Partial<AgentState> = { turns: st.turns, calls: st.calls, costUsd: st.costUsd };
+          await this.updateStep(q, run, stepId, `status = 'succeeded', output = $2, latency_ms = $3, finished_at = now(), input = (coalesce(input, '{}'::jsonb) - 'agent') || $4::jsonb`, [
+            answer,
+            Date.now() - started,
+            json({ agent: kept }),
+          ]);
+          await this.emitRun(q, run.id);
+        });
+        return;
+      }
+    } catch (err) {
+      const reason = controller.signal.aborted && controller.signal.reason instanceof NodeCallError ? controller.signal.reason : err;
+      const nodeError = toNodeError(reason);
+      await this.db.tx(async (q) => {
+        if (held) await release(q, held);
+        await q.query(`update runs set call_count = call_count + 1 where id = $1`, [run.id]);
+        await keep(q);
+        const [live] = await q.query<{ status: string }>(`select status from runs where id = $1`, [run.id]);
+        if (live?.status === "cancelled") return;
+        await this.failStep(q, run, step, stepId, attempt, nodeError.message, nodeError.code, nodeError.retryable, Date.now() - started);
+      });
+    } finally {
+      clearTimeout(timer);
+      clearInterval(beat);
+      inflight.delete(controller);
+      if (inflight.size === 0) this.inflight.delete(run.id);
+    }
+  }
+
+  /**
+   * A vector store step (MVP item 38): add text, files or pages to a collection, search it, or delete from it. The
+   * embedding call is held, paid and written to the ledger like any model call.
+   */
+  private async runVectorStep(state: LoadedRun, step: VectorStep, pending: StepRow | undefined, heartbeat: () => Promise<void>): Promise<void> {
+    const { run } = state;
+    const actor: Actor = actorOf(run);
+    const [role] = await this.db.query<RoleRow>(`select key, name, instructions, connection_id, model, effort from roles where workspace_id = $1 and key = $2`, [
+      run.workspace_id,
+      step.role,
+    ]);
+    if (await this.skipIfOptional(run, step, role, pending)) return;
+    const gate = await this.gate(state, step, role);
+    const attempt = pending?.attempt ?? (await this.nextAttempt(this.db, run.id, step.key));
+    const stepId = pending?.id ?? newId();
+    const failEarly = (message: string, code: string | null) =>
+      this.db.tx(async (q) => {
+        if (!pending) await this.insertStep(q, run, step, attempt, { status: "pending", id: stepId });
+        await this.failStep(q, run, step, stepId, attempt, message, code);
+      });
+    if (gate?.ask) return void (await this.askRule(state, step, pending, attempt, stepId, gate.message));
+    if (gate) return void (await failEarly(gate.message, gate.code));
+    if (!(await hasVectors(this.db))) return void (await failEarly("This server's Postgres has no pgvector, so vector steps cannot run. Use the pgvector/pgvector image, or install the extension.", "invalid_request"));
+
+    const ctx = { input: run.brief, vars: state.vars, steps: this.stepOutputs(state.rows, state.links), ...this.loopVars(state, step.key) };
+    const at = { workspaceId: run.workspace_id, collection: step.collection, model: step.model };
+    const doc = render(step.doc, ctx).trim().slice(0, 500);
+    const finish = (output: string, extra: Record<string, unknown>) =>
+      this.db.tx(async (q) => {
+        if (!pending) await this.insertStep(q, run, step, attempt, { status: "pending", id: stepId });
+        await this.updateStep(q, run, stepId, `status = 'succeeded', output = $2, started_at = coalesce(started_at, now()), finished_at = now(), role_key = $3, input = coalesce(input, '{}'::jsonb) || $4::jsonb`, [
+          output,
+          role!.key,
+          json({ collection: step.collection, operation: step.operation, ...extra }),
+        ]);
+        await this.emitRun(q, run.id);
+      });
+    if (step.operation === "delete") {
+      const removed = await this.db.tx((q) => deleteChunks(q, { ...at, doc }));
+      return void (await finish(JSON.stringify({ removed, doc: doc || null }), { doc }));
+    }
+
+    // What to turn into vectors: chunks of the sources (add), or the query (search).
+    let chunks: { text: string; meta: Record<string, unknown> }[] = [];
+    if (step.operation === "add") {
+      const raw = render(step.source, ctx);
+      const docs: { name: string; text: string }[] = [];
+      if (step.from === "text") docs.push({ name: doc || "text", text: raw });
+      else if (step.from === "files") {
+        const files = await readFileInputs(this.db, run.org_id, [raw]);
+        if (typeof files === "string") return void (await failEarly(files, "invalid_request"));
+        for (const f of files) {
+          const text = await fileText(f.name, f.mimeType, Buffer.from(f.data, "base64")).catch(() => null);
+          if (text === null) return void (await failEarly(`${f.name} is not a file text can be read from. Use PDF, text, Markdown, CSV, JSON or HTML.`, "invalid_request"));
+          docs.push({ name: f.name, text });
+        }
+      } else {
+        const links = raw.split(/\s+/).filter((l) => /^https?:\/\//i.test(l)).slice(0, 20);
+        for (const link of links) {
+          try {
+            const page = await fetchPublic(link, { maxBytes: 5_000_000, timeoutMs: 20_000 });
+            docs.push({ name: page.url, text: page.type.includes("html") ? htmlText(page.text) : page.text });
+          } catch (err) {
+            return void (await failEarly(`Could not read ${link}: ${err instanceof UbyssError ? (err.detail ?? err.message) : String(err)}`, "unavailable"));
+          }
+        }
+      }
+      chunks = docs.flatMap((d) => splitText(d.text, step.chunkSize, Math.min(step.overlap, step.chunkSize - 1)).map((text, i) => ({ text, meta: { source: d.name, part: i + 1 } })));
+      if (!chunks.length) return void (await finish(JSON.stringify({ added: 0, doc: doc || null }), { doc, added: 0 }));
+      if (chunks.length > 2_000) return void (await failEarly(`That makes ${chunks.length} chunks, more than the 2,000 one step adds. Split the source, or raise the chunk size.`, "invalid_request"));
+    }
+    const query = step.operation === "search" ? render(step.query, ctx).trim() : "";
+    if (step.operation === "search" && !query) return void (await finish(step.format === "json" ? "[]" : "", { query }));
+
+    if (await this.deferCall(run, step, pending, role!.connection_id!, attempt, stepId)) return;
+    const { instance, row: conn } = await this.connections.instance(actor, role!.connection_id!);
+    const embed = instance.ports.model?.embed;
+    if (!embed) return void (await failEarly(`${conn.name} makes no vectors. Fill ${role!.name} with a connection that has embedding models, such as an OpenAI key or Ollama.`, "invalid_request"));
+    const listed = await this.connections.runtime.models(conn.id, instance).catch(() => []);
+    const pricing = pricingFor(listed, step.model);
+    const texts = step.operation === "add" ? chunks.map((c) => c.text) : [query];
+    const chars = texts.reduce((n, t) => n + t.length, 0);
+    const reserveUsd = upperBound(pricing, chars, 0);
+    await this.db.tx(async (q) => {
+      if (!pending) await this.insertStep(q, run, step, attempt, { status: "pending", id: stepId });
+      await this.updateStep(q, run, stepId, `status = 'running', started_at = now(), role_key = $2, connection_id = $3, node_label = $4`, [role!.key, conn.id, `${role!.name} · ${conn.name} · ${step.model}`]);
+      await q.query(`update runs set status = 'running', started_at = coalesce(started_at, now()) where id = $1 and status in ('queued', 'waiting')`, [run.id]);
+      await this.emitRun(q, run.id);
+    });
+    let reservationId: string;
+    try {
+      reservationId = await this.db.tx((q) => reserve(q, { orgId: run.org_id, workspaceId: run.workspace_id, runId: run.id, stepId, connectionId: conn.id, amountUsd: reserveUsd }));
+    } catch (err) {
+      const e = toNodeError(err);
+      return void (await this.db.tx((q) => this.failStep(q, run, step, stepId, attempt, e.message, e.code)));
+    }
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(new NodeCallError("timeout", `No answer within ${Math.round(step.timeoutMs / 1000)} s.`, true)), step.timeoutMs);
+    const beat = setInterval(() => void heartbeat().catch(() => {}), 60_000);
+    let inflight = this.inflight.get(run.id);
+    if (!inflight) this.inflight.set(run.id, (inflight = new Set()));
+    inflight.add(controller);
+    const started = Date.now();
+    try {
+      // In batches of 64, the size most providers take in one request.
+      const vectors: number[][] = [];
+      let tokens = 0;
+      let model = step.model;
+      for (let i = 0; i < texts.length; i += 64) {
+        const batch = texts.slice(i, i + 64);
+        const got = await embed(
+          { model: step.model, input: batch },
+          {
+            call: {
+              callId: stepId,
+              runId: run.id,
+              parentCallId: run.parent_step_id,
+              depth: run.depth,
+              nodeId: conn.id,
+              input: { text: batch[0] ?? "" },
+              budget: { usd: reserveUsd },
+              permissions: [`call:node:${conn.id}`],
+              trace: { traceparent: traceparent(run.root_run_id, stepId) },
+              idempotencyKey: `${run.id}:${step.key}:${attempt}:${i}`,
+            },
+            signal: controller.signal,
+            emit: () => {},
+          },
+        );
+        if (got.vectors.length !== batch.length) throw new NodeCallError("internal", `${conn.name} returned ${got.vectors.length} vectors for ${batch.length} texts.`, false);
+        vectors.push(...got.vectors);
+        tokens += got.usage.inputTokens;
+        model = got.model || model;
+      }
+      const dims = new Set(vectors.map((v) => v.length));
+      if (dims.size !== 1 || !vectors[0]?.length || vectors[0].length > 16_000) throw new NodeCallError("internal", `${conn.name} returned vectors of different or impossible sizes.`, false);
+      const cost = costOf(pricing, { inputTokens: tokens, outputTokens: 0 });
+      let output = "";
+      let extra: Record<string, unknown> = {};
+      await this.db.tx(async (q) => {
+        const [live] = await q.query<{ status: string }>(`select status from runs where id = $1 for update`, [run.id]);
+        if (live?.status === "cancelled") return;
+        if (step.operation === "add") {
+          const name = doc || chunks.map((c) => String(c.meta.source)).find(Boolean) || "text";
+          await addChunks(q, { ...at, doc: name }, chunks.map((c, i) => ({ text: c.text, meta: c.meta, vector: vectors[i]! })), newId);
+          output = JSON.stringify({ added: chunks.length, doc: name, collection: step.collection });
+          extra = { doc: name, added: chunks.length, dims: vectors[0]!.length };
+        } else {
+          const found = (await searchChunks(q, at, vectors[0]!, step.limit)).filter((p) => step.minScore === undefined || p.score >= step.minScore);
+          output =
+            step.format === "json"
+              ? JSON.stringify(found.map((p) => ({ text: p.text, doc: p.doc, score: Math.round(p.score * 1000) / 1000 })))
+              : found.map((p, i) => `[${i + 1}] ${p.doc}\n${p.text.trim()}`).join("\n\n");
+          extra = { query, found: found.length };
+        }
+        await settle(q, reservationId, cost);
+        await q.query(
+          `insert into usage_ledger (id, org_id, workspace_id, run_id, step_id, connection_id, role_key, module_id, model, tokens_in, tokens_out, cost_usd, cost_source, reservation_id)
+           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 0, $11, 'metered', $12)`,
+          [newId(), run.org_id, run.workspace_id, run.id, stepId, conn.id, role!.key, conn.moduleId, model, tokens, cost, reservationId],
+        );
+        await q.query(`update runs set cost_usd = cost_usd + $2, call_count = call_count + 1 where id = $1`, [run.id, cost]);
+        await this.updateStep(
+          q,
+          run,
+          stepId,
+          `status = 'succeeded', output = $2, tokens_in = $3, tokens_out = 0, cost_usd = $4, cost_source = 'metered', latency_ms = $5, finished_at = now(), input = coalesce(input, '{}'::jsonb) || $6::jsonb`,
+          [output, tokens, cost, Date.now() - started, json({ collection: step.collection, operation: step.operation, model, ...extra })],
+        );
+        await this.emitRun(q, run.id);
+      });
+    } catch (err) {
+      const reason = controller.signal.aborted && controller.signal.reason instanceof NodeCallError ? controller.signal.reason : err;
+      const nodeError = toNodeError(reason);
+      await this.db.tx(async (q) => {
+        await release(q, reservationId);
+        await q.query(`update runs set call_count = call_count + 1 where id = $1`, [run.id]);
+        const [live] = await q.query<{ status: string }>(`select status from runs where id = $1`, [run.id]);
+        if (live?.status === "cancelled") return;
+        await this.failStep(q, run, step, stepId, attempt, nodeError.message, nodeError.code, nodeError.retryable, Date.now() - started);
+      });
+    } finally {
+      clearTimeout(timeout);
+      clearInterval(beat);
+      inflight.delete(controller);
+      if (inflight.size === 0) this.inflight.delete(run.id);
+    }
+  }
+
+  /** The tools a built-in agent is offered, with what the rules say about each. A string says what is wrong. */
+  private async agentTargets(state: LoadedRun, step: AssistantStep): Promise<AgentTarget[] | string> {
+    const { run } = state;
+    const actor = actorOf(run);
+    const { org, workspace } = await this.policies.sourcesFor(this.db, run.org_id, run.workspace_id);
+    const inherited = new Map<string, PolicyRule[]>();
+    for (const rule of run.inherited?.rules ?? []) inherited.set(rule.source, [...(inherited.get(rule.source) ?? []), rule]);
+    const sources = [org, ...inherited.values(), workspace];
+    const taken = new Set<string>();
+    const out: AgentTarget[] = [];
+    for (const ref of step.tools) {
+      if ("taskType" in ref) {
+        const [tt] = await this.db.query<{ key: string; name: string; description: string | null; input_fields: InputField[] }>(
+          `select key, name, description, input_fields from task_types where workspace_id = $1 and key = $2 and archived_at is null`,
+          [run.workspace_id, ref.taskType],
+        );
+        if (!tt) return `${labelOf(step)} offers task type "${ref.taskType}", which this workspace does not have.`;
+        const fields = tt.input_fields.filter((f) => f.type !== "file");
+        out.push({
+          kind: "task",
+          name: toolName(`task_${tt.key}`, taken),
+          taskType: tt.key,
+          taskTypeName: tt.name,
+          description: ref.description || tt.description || `Runs the task type ${tt.name} and returns its result.`,
+          schema: {
+            type: "object",
+            properties: Object.fromEntries(fields.map((f) => [f.key, { type: "string", description: f.label }])),
+            required: fields.filter((f) => f.required).map((f) => f.key),
+          },
+        });
+        continue;
+      }
+      const [r] = await this.db.query<{ name: string; connection_id: string | null }>(`select name, connection_id from roles where workspace_id = $1 and key = $2`, [run.workspace_id, ref.role]);
+      if (!r) return `${labelOf(step)} offers the tools of role "${ref.role}", which this workspace does not have.`;
+      if (!r.connection_id) return `${r.name} has no node, so ${labelOf(step)} has no tools from it. Choose a connection in Team.`;
+      const { instance, row: tc } = await this.connections.instance(actor, r.connection_id);
+      if (!instance.ports.tool) return `${tc.name} gives no tools, so ${labelOf(step)} cannot use it.`;
+      const listed = await this.connections.runtime.tools(tc.id, instance);
+      const picked = ref.tool === "*" ? listed : listed.filter((t) => t.name === ref.tool);
+      if (!picked.length) return `${tc.name} has no tool "${ref.tool}".`;
+      for (const t of picked.slice(0, 40)) {
+        const decision = decide(sources, { connectionId: tc.id, connectionName: tc.name, tool: t.name, sensitive: t.sensitive === true, approvedBefore: false });
+        if (!decision.allowed && decision.effect !== "ask") continue;
+        out.push({
+          kind: "tool",
+          name: toolName(ref.tool === "*" && picked.length > 1 ? `${tc.name}_${t.name}` : t.name, taken),
+          connectionId: tc.id,
+          connectionName: tc.name,
+          tool: t.name,
+          ask: !decision.allowed,
+          askReason: decision.reason,
+          schema: (t.inputSchema as Record<string, unknown> | undefined) ?? { type: "object", properties: {} },
+          description: t.description ?? "",
+        });
+      }
+    }
+    return out.slice(0, 64);
+  }
+
+  /** One tool call from a built-in agent, its result as text. */
+  private async callAgentTool(
+    actor: Actor,
+    run: RunRow,
+    stepId: string,
+    target: Extract<AgentTarget, { kind: "tool" }>,
+    call: ModelToolCall,
+    ctxFor: (input: CallContext["call"]["input"], permissions: string[], key: string) => CallContext,
+  ): Promise<string> {
+    const { instance } = await this.connections.instance(actor, target.connectionId);
+    const fitted = fitToolArgs(call.args, target.schema);
+    if (fitted.missing.length) throw new NodeCallError("invalid_request", missingInputsText(`${target.connectionName}'s ${target.tool}`, fitted.missing), false);
+    const ctx = ctxFor({ data: fitted.args }, [`call:node:${target.connectionId}`, `call:tool:${target.connectionId}:${target.tool}`], `${run.id}:${stepId}:${call.id}`);
+    const result = await instance.ports.tool!.call(target.tool, fitted.args, ctx);
+    const data = result.data as { text?: string } | string | null;
+    return typeof data === "string" ? data : typeof data?.text === "string" && data.text ? data.text : JSON.stringify(data ?? null);
+  }
+
+  /** A task type a built-in agent called, started as a sub-task of its step. Returns the sub-task's id. */
+  private async startAgentTask(q: Queryable, run: RunRow, step: AssistantStep, stepId: string, target: Extract<AgentTarget, { kind: "task" }>, args: Record<string, unknown>): Promise<string> {
+    // The model's values are data: braces are broken up so they are never read as templates.
+    const inputs = Object.fromEntries(Object.entries(args).map(([k, v]) => [k, (typeof v === "string" ? v : JSON.stringify(v)).replace(/\{\{/g, "{ {")]));
+    const call: WorkspaceStep = { key: step.key, kind: "workspace", workspace: "self", taskType: target.taskType, inputs, optional: false, timeoutMs: 24 * 3_600_000 };
+    const resolved = await this.callTarget(q, run.org_id, run.workspace_id, call);
+    if (typeof resolved === "string") throw invalid([resolved]);
+    const [n] = await q.query<{ n: string }>(`select count(*) as n from runs where parent_step_id = $1`, [stepId]);
+    await this.startChild(q, run, call, stepId, resolved, { input: {}, steps: {} }, num(n?.n) + 1, undefined, undefined, 1);
+    const [child] = await q.query<{ id: string }>(`select id from runs where parent_step_id = $1 order by created_at desc limit 1`, [stepId]);
+    return child!.id;
+  }
+
   /** An optional step whose role has no node is skipped; later steps see an empty output. */
   private async skipIfOptional(run: RunRow, step: CallStep, role: RoleRow | undefined, pending: StepRow | undefined): Promise<boolean> {
     if (!step.optional || (role?.connection_id && role.model)) return false;
@@ -2152,7 +2797,7 @@ export class Orchestrator {
    */
   private async runToolStep(state: LoadedRun, step: ToolStep | LookupStep, pending: StepRow | undefined, heartbeat: () => Promise<void>): Promise<void> {
     const { run } = state;
-    const actor: Actor = { orgId: run.org_id, userId: run.created_by ?? "" };
+    const actor: Actor = actorOf(run);
     const [role] = await this.db.query<RoleRow>(`select key, name, instructions, connection_id, model, effort from roles where workspace_id = $1 and key = $2`, [
       run.workspace_id,
       step.role,
@@ -2684,7 +3329,7 @@ export class Orchestrator {
       const never = decide([rules.org, rules.workspace], { connectionId: role.connection_id, connectionName: `the node of ${role.name}`, tool: null, sensitive: false, approvedBefore: true });
       if (never.effect === "deny") return void (await handOver(never.reason));
 
-      const actor: Actor = { orgId: run.org_id, userId: run.created_by ?? "" };
+      const actor: Actor = actorOf(run);
       const { instance, row: conn } = await this.connections.instance(actor, role.connection_id);
       const pricing = pricingFor(await this.connections.runtime.models(conn.id, instance).catch(() => []), role.model);
       const prompt = deciderPrompt(a, d);
@@ -3018,6 +3663,74 @@ export class Orchestrator {
       await this.emitRun(q, run.id);
     });
     this.abortCalls(stopped);
+  }
+
+  /**
+   * Limits on tasks running at once (MVP item 43). A task that has not started yet starts only while its
+   * organisation and its task type are under their limits; otherwise it stays queued, marked held, and
+   * releaseHeld() wakes it when there is room. Only top-level tasks count and wait: a sub-task is part of
+   * the task that started it, and holding it back could leave that task waiting on itself. Test runs from
+   * the editor do not count. A task waiting on a person does not take a place. Returns when to look
+   * again, or null when it may go on.
+   */
+  private async admit(runId: string): Promise<Date | null> {
+    const [r] = await this.db.query<{ org_id: string; task_type_id: string; status: string; parent_run_id: string | null; test: boolean; held_since: Date | null; org_max: number | null; type_max: number | null }>(
+      `select r.org_id, r.task_type_id, r.status, r.parent_run_id, r.test, r.held_since, o.max_running as org_max, t.max_running as type_max
+         from runs r join orgs o on o.id = r.org_id join task_types t on t.id = r.task_type_id where r.id = $1`,
+      [runId],
+    );
+    if (!r || r.status !== "queued" || r.parent_run_id || r.test) return null;
+    if (r.org_max === null && r.type_max === null) {
+      if (r.held_since) await this.db.query(`update runs set held_since = null, held_by = null where id = $1`, [runId]);
+      return null;
+    }
+    return this.db.tx(async (q) => {
+      // One decision at a time per organisation, so two workers never both take the last place.
+      await q.query(`select pg_advisory_xact_lock(hashtext($1))`, [`run-limit:${r.org_id}`]);
+      const [c] = await q.query<{ org: string; type: string }>(
+        `select count(*) as org, count(*) filter (where task_type_id = $2) as type from runs
+          where org_id = $1 and status = 'running' and parent_run_id is null and not test and id <> $3`,
+        [r.org_id, r.task_type_id, runId],
+      );
+      const by = r.org_max !== null && Number(c!.org) >= r.org_max ? "organisation" : r.type_max !== null && Number(c!.type) >= r.type_max ? "task type" : null;
+      if (by) {
+        const changed = await q.query(
+          `update runs set held_since = coalesce(held_since, now()), held_by = $2 where id = $1 and status = 'queued' and held_by is distinct from $2 returning id`,
+          [runId, by],
+        );
+        if (changed.length) await this.emitRun(q, runId);
+        // releaseHeld() wakes it sooner when a place frees; this is the fallback.
+        return new Date(Date.now() + 30_000);
+      }
+      // Taken now, so the next decision counts it even before its first step starts.
+      await q.query(`update runs set status = 'running', started_at = coalesce(started_at, now()), held_since = null, held_by = null where id = $1 and status = 'queued'`, [runId]);
+      await this.emitRun(q, runId);
+      return null;
+    });
+  }
+
+  /** Wake held tasks there may be room for now (MVP item 43). Each still checks for itself when it wakes. */
+  async releaseHeld(): Promise<number> {
+    const rows = await this.db.query<{ id: string }>(
+      `with held as (
+         select r.id, r.org_id, r.task_type_id,
+                row_number() over (partition by r.org_id order by r.held_since, r.created_at) as n_org,
+                row_number() over (partition by r.task_type_id order by r.held_since, r.created_at) as n_type
+           from runs r where r.held_since is not null and r.status = 'queued'
+       ),
+       running as (
+         select org_id, task_type_id, count(*) as n from runs
+          where status = 'running' and parent_run_id is null and not test group by org_id, task_type_id
+       )
+       select h.id from held h join orgs o on o.id = h.org_id join task_types t on t.id = h.task_type_id
+        where h.n_org <= coalesce(o.max_running, 1000000) - coalesce((select sum(n) from running x where x.org_id = h.org_id), 0)
+          and h.n_type <= coalesce(t.max_running, 1000000) - coalesce((select sum(n) from running x where x.task_type_id = h.task_type_id), 0)
+        limit 500`,
+    );
+    if (rows.length) await this.db.tx(async (q) => {
+      for (const { id } of rows) await this.engine.wake(q, id);
+    });
+    return rows.length;
   }
 
   private async setRunStatus(run: RunRow, status: string): Promise<void> {
@@ -3766,6 +4479,19 @@ export class Orchestrator {
     const { run } = state;
     let changed = false;
     for (const row of this.current(state.rows).values()) {
+      // A built-in agent waiting on a task it called carries on once that task ends (MVP item 37).
+      const waitingOn = row.kind === "assistant" && row.status === "waiting" ? (row.input as { agent?: AgentState } | null)?.agent?.waiting : undefined;
+      if (waitingOn?.kind === "task") {
+        const [child] = await this.db.query<{ status: string }>(`select status from runs where id = $1`, [waitingOn.runId]);
+        if (!child || TERMINAL.has(child.status)) {
+          await this.db.tx(async (q) => {
+            await this.updateStep(q, run, row.id, `status = 'pending'`, []);
+            await this.emitRun(q, run.id);
+          });
+          changed = true;
+        }
+        continue;
+      }
       if (row.kind !== "workspace" || row.status !== "waiting") continue;
       const step = state.def.steps.find((s) => s.key === row.step_key);
       if (!step || step.kind !== "workspace") continue;
@@ -3960,8 +4686,8 @@ export class Orchestrator {
   // ------------------------------------------------------------------ helpers
 
   private async taskType(q: Queryable, actor: Actor, workspaceId: string, taskTypeId: string) {
-    const [tt] = await q.query<{ planner_enabled: boolean; id: string; key: string; name: string; input_fields: InputField[]; workflow: WorkflowDefinition }>(
-      `select w.planner_enabled, t.id, t.key, t.name, t.input_fields, t.workflow from task_types t join workspaces w on w.id = t.workspace_id
+    const [tt] = await q.query<{ planner_enabled: boolean; id: string; key: string; name: string; input_fields: InputField[]; workflow: WorkflowDefinition; draft: { template: { inputFields: InputField[]; workflow: WorkflowDefinition }; problems: string[] } | null }>(
+      `select w.planner_enabled, t.id, t.key, t.name, t.input_fields, t.workflow, t.draft from task_types t join workspaces w on w.id = t.workspace_id
         where t.id = $1 and t.workspace_id = $2 and w.org_id = $3 and w.archived_at is null and t.archived_at is null`,
       [taskTypeId, workspaceId, actor.orgId],
     );
@@ -4106,7 +4832,8 @@ function labelOf(step: Step): string {
   return step.kind === "approval" ? step.title : step.key.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
 }
 
-const actorOf = (run: RunRow): Actor => ({ orgId: run.org_id, userId: run.created_by ?? "" });
+/** A task's own calls: as the person who started it, in its workspace (connections not shared there are refused). */
+const actorOf = (run: RunRow): Actor => ({ orgId: run.org_id, userId: run.created_by ?? "", workspaceId: run.workspace_id });
 
 const renderAll = (values: Record<string, string>, vars: Parameters<typeof render>[1]): Record<string, unknown> =>
   Object.fromEntries(Object.entries(values).map(([k, v]) => [k, render(v, vars)]));

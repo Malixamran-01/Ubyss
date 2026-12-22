@@ -1,3 +1,4 @@
+import { brandName } from "../ui/brand";
 import { useQuery } from "@tanstack/react-query";
 import { openFeedback } from "../lib/feedback";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
@@ -79,7 +80,7 @@ export function DesktopBar({
   if (!desktop) return null;
 
   const mac = desktop.platform === "darwin";
-  const name = pageName(pathname, ws.data?.name) ?? "Ubyss";
+  const name = pageName(pathname, ws.data?.name) ?? brandName();
   const waiting = counts.data?.attention ?? 0;
   const menu = ws.data && actions.wsMenu ? actions.wsMenu(ws.data as unknown as WorkspaceDto, true) : null;
   const appMenu: MenuItem[] = [

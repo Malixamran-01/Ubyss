@@ -1,5 +1,5 @@
 import { codeStepSchema, deciderSchema, PLUGIN_CATEGORIES, VARIABLE_KEY, variableInputSchema, type PluginCategory, type WorkspaceDetailDto } from "@ubyss/contract";
-import { UbyssError, LINK_EXPIRY, Logos, MAX_FILE_BYTES, parseListCursor, readFile, saveUpload, workspaceOfFile, type Ubyss, type LogoKind } from "@ubyss/core";
+import { credentialInputSchema, credentialPatchSchema, fetchPublic, listCollections, galleryFile, galleryList, UbyssError, LINK_EXPIRY, Logos, MAX_FILE_BYTES, parseListCursor, readFile, saveUpload, workspaceOfFile, type Ubyss, type LogoKind, runSettingsSchema } from "@ubyss/core";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { param, principal, RateLimiter, workspaceOfApproval, workspaceOfTask } from "../auth/guard";
@@ -143,6 +143,7 @@ export function workRoutes(app: FastifyInstance, ubyss: Ubyss) {
   const idempotency = new IdempotencyCache();
   const idParam = (req: FastifyRequest) => uuid.parse(param("id")(req));
   const wsParam = idParam;
+  const evalParam = (req: FastifyRequest) => uuid.parse(param("evalId")(req));
   const taskWs = workspaceOfTask();
   const approvalWs = workspaceOfApproval();
 
@@ -223,7 +224,25 @@ export function workRoutes(app: FastifyInstance, ubyss: Ubyss) {
   // ------------------------------------------------------------- connections
   const connRead = { config: { guard: { auth: "user" as const, perm: "connection:read" as const } } };
   const connManage = { config: { guard: { auth: "user" as const, perm: "connection:manage" as const } } };
-  app.get("/v1/connections", connRead, async (req) => ubyss.connections.list(principal(req)));
+  app.get("/v1/connections", connRead, async (req) => {
+    await ubyss.starters.ensure(principal(req).orgId).catch(() => {});
+    return ubyss.connections.list(principal(req));
+  });
+  // Saved credentials of the organisation: names, kinds, where they may be sent and which connections use them. Never their values.
+  app.get("/v1/credentials", connRead, async (req) => ubyss.credentials.list(principal(req)));
+  // Save a credential: { name, kind: key|basic|header|oauth-app, service?, values, allowedHosts? }. Secret parts are encrypted.
+  app.post("/v1/credentials", connManage, async (req, reply) => reply.code(201).send(await ubyss.credentials.create(principal(req), credentialInputSchema.parse(req.body))));
+  // One saved credential, without its secret values.
+  app.get("/v1/credentials/:id", connRead, async (req) => ubyss.credentials.get(principal(req), idParam(req)));
+  // Rename, rotate (only the parts given change) or limit where a credential may be sent. Connections using it pick it up at once.
+  app.patch("/v1/credentials/:id", connManage, async (req) => ubyss.credentials.update(principal(req), idParam(req), credentialPatchSchema.parse(req.body)));
+  // Delete a saved credential. Refused while a connection uses it.
+  app.delete("/v1/credentials/:id", connManage, async (req, reply) => {
+    await ubyss.credentials.remove(principal(req), idParam(req));
+    return reply.code(204).send();
+  });
+  // The organisation's starter allowance: what it may spend on the server's starter connections, and what is left.
+  app.get("/v1/starter", connRead, async (req) => (await ubyss.starters.allowance(principal(req).orgId)) ?? { allowanceUsd: 0, spentUsd: 0, leftUsd: 0 });
   app.post("/v1/connections", connManage, async (req, reply) => reply.code(201).send(await ubyss.connections.create(principal(req), schemas.connectionCreate.parse(req.body))));
   app.get("/v1/connections/:id", connRead, async (req) => ubyss.connections.get(principal(req), idParam(req)));
   app.patch("/v1/connections/:id", connManage, async (req) => ubyss.connections.update(principal(req), idParam(req), schemas.connectionUpdate.parse(req.body)));
@@ -236,12 +255,42 @@ export function workRoutes(app: FastifyInstance, ubyss: Ubyss) {
   app.post("/v1/connections/:id/enable", connManage, async (req) => ubyss.connections.setDisabled(principal(req), idParam(req), false));
   app.get("/v1/connections/:id/models", connRead, async (req) => ubyss.connections.models(principal(req), idParam(req)));
   app.get("/v1/connections/:id/tools", connRead, async (req) => ubyss.connections.tools(principal(req), idParam(req)));
+  // Live choices for a tool's typed field, given the values chosen so far: { field, values }.
+  app.post("/v1/connections/:id/tools/:tool/options", connRead, async (req) => {
+    const body = z.object({ field: z.string().min(1).max(100), values: z.record(z.string(), z.string().max(2_000)).default({}) }).parse(req.body ?? {});
+    return ubyss.connections.toolOptions(principal(req), idParam(req), param("tool")(req)!, body.field, body.values);
+  });
   app.get("/v1/connections/:id/skills", connRead, async (req) => ubyss.connections.skills(principal(req), idParam(req)));
   app.get("/v1/connections/:id/sources", connRead, async (req) => ubyss.connections.sources(principal(req), idParam(req)));
   app.get("/v1/connections/:id/workflows", connRead, async (req) => ubyss.connections.workflows(principal(req), idParam(req)));
 
   // -------------------------------------------------------------- workspaces
   const inWs = (perm: "workspace:read" | "workspace:edit" | "task:run") => ({ config: { guard: { auth: "user" as const, perm, workspace: wsParam } } });
+  // The vector collections of a workspace, with how many documents and chunks each holds.
+  app.get("/v1/workspaces/:id/collections", inWs("workspace:read"), async (req) => listCollections(ubyss.db, wsParam(req)));
+  // Evaluation datasets of a workspace, or of one task type (?taskType=<id>), each with its latest run.
+  app.get("/v1/workspaces/:id/evals", inWs("workspace:read"), async (req) => {
+    const tt = (req.query as { taskType?: string }).taskType;
+    return ubyss.evals.list(principal(req), wsParam(req), tt && /^[0-9a-f-]{36}$/i.test(tt) ? tt : undefined);
+  });
+  // Create an evaluation dataset: { taskTypeId, name, scorer, rows: [{ brief, expected }] }.
+  app.post("/v1/workspaces/:id/evals", inWs("workspace:edit"), async (req, reply) => reply.code(201).send(await ubyss.evals.save(principal(req), wsParam(req), null, req.body)));
+  // One evaluation dataset with its rows.
+  app.get("/v1/workspaces/:id/evals/:evalId", inWs("workspace:read"), async (req) => ubyss.evals.get(principal(req), wsParam(req), evalParam(req)));
+  // Replace an evaluation dataset's name, scorer and rows.
+  app.put("/v1/workspaces/:id/evals/:evalId", inWs("workspace:edit"), async (req) => ubyss.evals.save(principal(req), wsParam(req), evalParam(req), req.body));
+  // Delete an evaluation dataset and its runs.
+  app.delete("/v1/workspaces/:id/evals/:evalId", inWs("workspace:edit"), async (req, reply) => {
+    await ubyss.evals.remove(principal(req), wsParam(req), evalParam(req));
+    return reply.code(204).send();
+  });
+  // Run every row of a dataset as a task: { target: "saved" | "draft" }. Rows are scored as their tasks end.
+  app.post("/v1/workspaces/:id/evals/:evalId/runs", inWs("task:run"), async (req, reply) => {
+    const target = (req.body as { target?: string } | null)?.target === "draft" ? "draft" : "saved";
+    return reply.code(201).send(await ubyss.evals.start(principal(req), wsParam(req), evalParam(req), target));
+  });
+  // The latest runs of a dataset, with each row's score, newest first.
+  app.get("/v1/workspaces/:id/evals/:evalId/runs", inWs("workspace:read"), async (req) => ubyss.evals.runs(principal(req), wsParam(req), evalParam(req)));
   app.get("/v1/workspaces", { config: { guard: { auth: "user", perm: "workspace:read" } } }, async (req) => ubyss.workspaces.list(principal(req)));
   app.post("/v1/workspaces", { config: { guard: { auth: "user", perm: "workspace:edit" } } }, async (req, reply) =>
     reply.code(201).send(await ubyss.workspaces.create(principal(req), schemas.workspaceCreate.parse(req.body) as Parameters<Ubyss["workspaces"]["create"]>[1])),
@@ -307,10 +356,90 @@ export function workRoutes(app: FastifyInstance, ubyss: Ubyss) {
     return reply.code(204).send();
   });
 
-  // Sample data for trying a code step: the brief and step outputs of the task type's latest task.
-  app.get("/v1/workspaces/:id/task-types/:key/sample", inWs("workspace:edit"), async (req) =>
-    ubyss.codeTry.sample(principal(req), wsParam(req), keyParam("key")(req)),
+  // Sample data for the editor: the brief, each step's input and output, from the task type's latest task or from `runId`.
+  app.get("/v1/workspaces/:id/task-types/:key/sample", inWs("workspace:edit"), async (req) => {
+    const q = z.object({ runId: z.uuid().optional() }).parse(req.query ?? {});
+    return ubyss.codeTry.sample(principal(req), wsParam(req), keyParam("key")(req), q.runId);
+  });
+  // The editor assistant drafts a task type from a description with one of the workspace's model roles; nothing is saved.
+  const assistLimiter = new RateLimiter(20, 60_000);
+  app.post("/v1/workspaces/:id/assistant/draft", inWs("workspace:edit"), async (req) => {
+    const p = principal(req);
+    assistLimiter.check(`assist:${p.userId}`);
+    const body = z.object({ description: z.string().trim().min(3).max(4_000), role: z.string().max(64).optional() }).parse(req.body ?? {});
+    return ubyss.assistant.draft(p, wsParam(req), body.role ? { description: body.description, role: body.role } : { description: body.description });
+  });
+  // The editor assistant explains why a step of a task failed, with a corrected step when the cause is in the step.
+  app.post("/v1/workspaces/:id/assistant/explain", inWs("workspace:edit"), async (req) => {
+    const p = principal(req);
+    assistLimiter.check(`assist:${p.userId}`);
+    const body = z.object({ runId: z.uuid(), stepKey: z.string().max(64), role: z.string().max(64).optional() }).parse(req.body ?? {});
+    return ubyss.assistant.explain(p, wsParam(req), body.role ? { runId: body.runId, stepKey: body.stepKey, role: body.role } : { runId: body.runId, stepKey: body.stepKey });
+  });
+  // Offer a task type as a tool at the workspace's MCP address, or stop offering it.
+  app.put("/v1/workspaces/:id/task-types/:key/mcp", inWs("workspace:edit"), async (req) =>
+    ubyss.workspaces.offerAsTool(principal(req), wsParam(req), keyParam("key")(req), z.object({ on: z.boolean() }).parse(req.body).on),
   );
+  // A task type's limit on tasks running at once, which finished tasks keep their contents and for how long, and minutes saved per task.
+  app.put("/v1/workspaces/:id/task-types/:key/run-settings", inWs("workspace:edit"), async (req) =>
+    ubyss.workspaces.setRunSettings(principal(req), wsParam(req), keyParam("key")(req), runSettingsSchema.parse(req.body)),
+  );
+  // MCP (Streamable HTTP, stateless): the workspace's offered task types as tools. Send an access token as a bearer.
+  app.post("/v1/mcp/:id", { config: { guard: { auth: "user" as const } } }, async (req, reply) => mcpReply(req, reply, undefined));
+  // MCP for one task type: only that tool, and get_task.
+  app.post("/v1/mcp/:id/:key", { config: { guard: { auth: "user" as const } } }, async (req, reply) => mcpReply(req, reply, keyParam("key")(req)));
+  // MCP has no stream to open here: every answer comes back on its POST.
+  app.get("/v1/mcp/:id", { config: { guard: { auth: "public" as const } } }, async (_req, reply) => reply.code(405).header("allow", "POST").send());
+  const mcpReply = async (req: FastifyRequest, reply: FastifyReply, only: string | undefined) => {
+    const p = principal(req);
+    // Only tokens: a browser session cannot be turned into tool calls from another site.
+    if (p.via === "session") throw new UbyssError(401, "Send an access token", "MCP clients sign in with an access token as a bearer.");
+    const out = await ubyss.mcp.handle(p, wsParam(req), req.body, only);
+    if (!out) return reply.code(202).send();
+    return reply.header("content-type", "application/json").send(out);
+  };
+  // File a workspace in one folder with tags, to find it in a long list; nothing about how it runs changes.
+  const placeSchema = z.object({ folder: z.string().max(60).default(""), tags: z.array(z.string().max(30)).max(12).default([]) });
+  app.put("/v1/workspaces/:id/place", inWs("workspace:edit"), async (req) => ubyss.workspaces.placeWorkspace(principal(req), wsParam(req), placeSchema.parse(req.body ?? {})));
+  // File a task type in one folder with tags; it is not a new version.
+  app.put("/v1/workspaces/:id/task-types/:key/place", inWs("workspace:edit"), async (req) =>
+    ubyss.workspaces.placeTaskType(principal(req), wsParam(req), keyParam("key")(req), placeSchema.parse(req.body ?? {})),
+  );
+  // The template gallery: task type files shipped with the server, to add to a workspace in one click.
+  app.get("/v1/task-type-gallery", { config: { guard: { auth: "user", perm: "workspace:read" } } }, async () => galleryList());
+  // Add a gallery template to a workspace; roles it calls that the workspace lacks are added unfilled.
+  app.post("/v1/workspaces/:id/task-types/gallery/:key", inWs("workspace:edit"), async (req, reply) => {
+    const file = galleryFile(keyParam("key")(req));
+    if (!file) throw new UbyssError(404, "Template not found");
+    return reply.code(201).send(await ubyss.workspaces.importTaskType(principal(req), wsParam(req), file, "From the gallery"));
+  });
+  // A task type as a file, with the roles its steps call: what Export downloads and Import reads.
+  app.get("/v1/workspaces/:id/task-types/:key/export", inWs("workspace:read"), async (req) =>
+    ubyss.workspaces.exportTaskType(principal(req), wsParam(req), keyParam("key")(req)),
+  );
+  // Add a task type from a file (`file`) or a public web address (`url`); roles it calls that the workspace lacks are added unfilled.
+  app.post("/v1/workspaces/:id/task-types/import", inWs("workspace:edit"), async (req, reply) => {
+    const body = z.union([z.object({ url: z.url().max(2000) }), z.object({ file: z.unknown() })]).parse(req.body ?? {});
+    let data: unknown;
+    if ("url" in body) {
+      const got = await fetchPublic(body.url, { maxBytes: 1_000_000 });
+      try {
+        data = JSON.parse(got.text);
+      } catch {
+        throw new UbyssError(422, "This is not a task type file", "The address did not return JSON.");
+      }
+    } else data = body.file;
+    const out = await ubyss.workspaces.importTaskType(principal(req), wsParam(req), data, "url" in body ? `Imported from ${new URL(body.url).host}` : "Imported");
+    return reply.code(201).send(out);
+  });
+  // Test the draft: start a task from it, stopping after `until` when given; pinned outputs stand in for their steps.
+  app.post("/v1/workspaces/:id/task-types/:key/test", inWs("workspace:edit"), async (req, reply) => {
+    const body = z.object({ brief: z.record(z.string(), z.string().max(100_000)).default({}), until: z.string().max(64).optional() }).parse(req.body ?? {});
+    const p = principal(req);
+    const tt = (await ubyss.workspaces.get(p, wsParam(req))).taskTypes.find((t) => t.key === keyParam("key")(req));
+    if (!tt) throw new UbyssError(404, "Task type not found");
+    return startWork(req, reply, () => ubyss.orchestrator.start(p, { workspaceId: wsParam(req), taskTypeId: tt.id, brief: body.brief }, undefined, body.until ? { until: body.until } : {}));
+  });
   const tryLimiter = new RateLimiter(60, 60_000);
   const codeTry = codeStepSchema.pick({ code: true, output: true, timeoutMs: true, memoryMb: true, seed: true }).extend({
     input: z.record(z.string(), z.string()).default({}),
@@ -327,6 +456,30 @@ export function workRoutes(app: FastifyInstance, ubyss: Ubyss) {
   );
   app.put("/v1/workspaces/:id/task-types/:key", inWs("workspace:edit"), async (req) =>
     withRole(req, await ubyss.workspaces.saveTaskType(principal(req), wsParam(req), keyParam("key")(req), schemas.taskType.parse(req.body) as TaskTypeBody)),
+  );
+  // Save the editor's changes as a draft. Tasks keep running the published version; the draft keeps any problems that stop publishing it.
+  app.put("/v1/workspaces/:id/task-types/:key/draft", inWs("workspace:edit"), async (req) =>
+    withRole(req, await ubyss.workspaces.saveDraft(principal(req), wsParam(req), keyParam("key")(req), schemas.taskType.parse(req.body) as TaskTypeBody)),
+  );
+  // Throw the draft away. The published version stays as it is.
+  app.delete("/v1/workspaces/:id/task-types/:key/draft", inWs("workspace:edit"), async (req) =>
+    withRole(req, await ubyss.workspaces.discardDraft(principal(req), wsParam(req), keyParam("key")(req))),
+  );
+  // Publish the draft as the next version, with an optional note. New tasks and triggers use it from then on.
+  app.post("/v1/workspaces/:id/task-types/:key/publish", inWs("workspace:edit"), async (req) =>
+    withRole(req, await ubyss.workspaces.publishDraft(principal(req), wsParam(req), keyParam("key")(req), z.object({ note: z.string().max(200).default("") }).parse(req.body ?? {}).note)),
+  );
+  // Every published version of a task type, newest first.
+  app.get("/v1/workspaces/:id/task-types/:key/versions", inWs("workspace:read"), async (req) =>
+    ubyss.workspaces.versions(principal(req), wsParam(req), keyParam("key")(req)),
+  );
+  // One published version in full, to compare or restore.
+  app.get("/v1/workspaces/:id/task-types/:key/versions/:version", inWs("workspace:read"), async (req) =>
+    ubyss.workspaces.version(principal(req), wsParam(req), keyParam("key")(req), z.coerce.number().int().min(1).parse(param("version")(req))),
+  );
+  // Put an old version into the draft. Nothing live changes until the draft is published.
+  app.post("/v1/workspaces/:id/task-types/:key/versions/:version/restore", inWs("workspace:edit"), async (req) =>
+    withRole(req, await ubyss.workspaces.restoreVersion(principal(req), wsParam(req), keyParam("key")(req), z.coerce.number().int().min(1).parse(param("version")(req)))),
   );
   app.delete("/v1/workspaces/:id/task-types/:key", inWs("workspace:edit"), async (req) =>
     withRole(req, await ubyss.workspaces.deleteTaskType(principal(req), wsParam(req), keyParam("key")(req))),
@@ -365,11 +518,13 @@ export function workRoutes(app: FastifyInstance, ubyss: Ubyss) {
       }),
       respond: z.enum(["accepted","done","step"]),
     }).optional(),
+    form: z.object({ title: z.string().max(120), intro: z.string().max(4000).optional(), finish: z.string().max(4000).optional(), redirect: z.string().max(500).optional() }).optional(),
+    chat: z.object({ title: z.string().max(120), greeting: z.string().max(2000).optional(), origins: z.array(z.string().max(200)).max(20), roleKey: z.string().max(64).optional() }).optional(),
     onePerSubject: z.boolean().optional(), allowBots: z.boolean().optional(), maxPerHour: z.number().int().min(1).max(600).optional(), holdRepeats: z.boolean().optional() });
   const eventTypes = z.array(z.string().max(120)).max(20);
   const triggerCreate = z.object({
     name: z.string().min(1).max(120),
-    kind: z.enum(["schedule", "webhook", "event"]),
+    kind: z.enum(["schedule", "webhook", "event", "system", "form", "chat"]),
     taskTypeId: uuid,
     schedule: schedule.optional(),
     brief: z.record(z.string(), z.string().max(20_000)).optional(),
@@ -451,10 +606,85 @@ export function workRoutes(app: FastifyInstance, ubyss: Ubyss) {
     const { days } = z.object({ days: z.coerce.number().int().min(1).max(365).default(30) }).parse(req.query);
     return ubyss.orchestrator.totals(principal(req), wsParam(req), days);
   });
+  // Hosted forms (MVP item 29): anyone with the address may read and send one, a few times an hour.
+  const formSends = new RateLimiter(30, 60 * 60_000);
+  const formFiles = new RateLimiter(30, 60 * 60_000);
+  // A hosted form: its title, intro and fields. The address is the permission.
+  app.get("/v1/forms/:token", { config: { guard: { auth: "public" as const } } }, async (req) => ubyss.triggers.form(param("token")(req)!));
+  // Send a hosted form's answers; a task starts from them. Answers are checked like any brief.
+  app.post("/v1/forms/:token", { config: { guard: { auth: "public" as const } } }, async (req) => {
+    formSends.check(`${req.ip}:${param("token")(req)}`);
+    const { answers } = z.object({ answers: z.record(z.string(), z.string().max(50_000)) }).parse(req.body);
+    return ubyss.triggers.submitForm(param("token")(req)!, answers);
+  });
+  // Embedded chats (MVP item 30): the chat page talks to these; the address is the permission, and each
+  // conversation's secret (sent as x-chat-secret) keeps one visitor's talk from another's.
+  const chatOpens = new RateLimiter(20, 60 * 60_000);
+  const chatSends = new RateLimiter(60, 60 * 60_000);
+  const chatSecret = (req: FastifyRequest) => String(req.headers["x-chat-secret"] ?? "").slice(0, 100);
+  // A chat's title and greeting, by its address.
+  app.get("/v1/chats/:token", { config: { guard: { auth: "public" as const } } }, async (req) => ubyss.chats.info(param("token")(req)!));
+  // Start a conversation in a chat: returns its id and a secret, shown once.
+  app.post("/v1/chats/:token/sessions", { config: { guard: { auth: "public" as const } } }, async (req, reply) => {
+    chatOpens.check(`${req.ip}`);
+    return reply.code(201).send(await ubyss.chats.open(param("token")(req)!));
+  });
+  // A conversation's messages, with replies filled in as their tasks finish.
+  app.get("/v1/chats/:token/sessions/:sessionId/messages", { config: { guard: { auth: "public" as const } } }, async (req) =>
+    ubyss.chats.messages(param("token")(req)!, uuid.parse(param("sessionId")(req)), chatSecret(req)),
+  );
+  // Write in a conversation: { text }. The reply arrives later, pending until then.
+  app.post("/v1/chats/:token/sessions/:sessionId/messages", { config: { guard: { auth: "public" as const } } }, async (req) => {
+    chatSends.check(`${req.ip}:${param("token")(req)}`);
+    const { text } = z.object({ text: z.string().min(1).max(4_000) }).parse(req.body ?? {});
+    return ubyss.chats.send(param("token")(req)!, uuid.parse(param("sessionId")(req)), chatSecret(req), text);
+  });
+  // Follow a conversation as server-sent events: a "messages" event on each change, "idle" once no reply is pending.
+  app.get("/v1/chats/:token/sessions/:sessionId/stream", { config: { guard: { auth: "public" as const } } }, async (req, reply) => {
+    const token = param("token")(req)!;
+    const sessionId = uuid.parse(param("sessionId")(req));
+    const secret = chatSecret(req);
+    let last = JSON.stringify(await ubyss.chats.messages(token, sessionId, secret));
+    reply.hijack();
+    reply.raw.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive", "x-accel-buffering": "no" });
+    reply.raw.write(`event: messages\ndata: ${last}\n\n`);
+    let open = true;
+    req.raw.on("close", () => (open = false));
+    const until = Date.now() + 10 * 60_000;
+    while (open && Date.now() < until) {
+      if (!(JSON.parse(last) as { status: string }[]).some((m) => m.status === "pending")) break;
+      await new Promise((r) => setTimeout(r, 1_000));
+      const now = JSON.stringify(await ubyss.chats.messages(token, sessionId, secret).catch(() => []));
+      if (now !== last) {
+        last = now;
+        reply.raw.write(`event: messages\ndata: ${now}\n\n`);
+      } else reply.raw.write(": still waiting\n\n");
+    }
+    if (open) reply.raw.end("event: idle\ndata: {}\n\n");
+  });
+
+  // Ask steps (MVP item 31): the reply page reads and answers a question by its one-time link.
+  const askReplies = new RateLimiter(30, 60 * 60_000);
+  // A question from an ask step, by its link. The link is the permission.
+  app.get("/v1/asks/:token", { config: { guard: { auth: "public" as const } } }, async (req) => ubyss.asks.view(param("token")(req)!));
+  // Answer a question from an ask step: { answer } in words or a choice, or { answers } for fields. Works once.
+  app.post("/v1/asks/:token", { config: { guard: { auth: "public" as const } } }, async (req, reply) => {
+    askReplies.check(`${req.ip}`);
+    const body = z.object({ answer: z.string().max(20_000).optional(), answers: z.record(z.string(), z.string().max(20_000)).optional() }).parse(req.body ?? {});
+    await ubyss.asks.answer(param("token")(req)!, body);
+    return reply.code(204).send();
+  });
   const uploads = new RateLimiter(120, 60 * 60_000);
   void app.register(async (scope) => {
     scope.removeAllContentTypeParsers();
     scope.addContentTypeParser("*", { parseAs: "buffer", bodyLimit: MAX_FILE_BYTES }, (_req, body, done) => done(null, body));
+    // A file for a hosted form's file field: the raw bytes as the body, its type as Content-Type, ?name= its file name.
+    scope.post("/v1/forms/:token/files", { config: { guard: { auth: "public" as const } }, bodyLimit: MAX_FILE_BYTES }, async (req, reply) => {
+      formFiles.check(`${req.ip}:${param("token")(req)}`);
+      const { name } = z.object({ name: z.string().max(200).default("file") }).parse(req.query ?? {});
+      const data = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+      return reply.code(201).send(await ubyss.triggers.formUpload(param("token")(req)!, { name, mimeType: String(req.headers["content-type"] ?? ""), data }));
+    });
     // Upload a file for a brief's file field: the raw bytes as the body, its type as Content-Type, ?name= its file name. At most 50 MB.
     scope.post("/v1/workspaces/:id/files", { ...inWs("task:run"), bodyLimit: MAX_FILE_BYTES }, async (req, reply) => {
       const p = principal(req);

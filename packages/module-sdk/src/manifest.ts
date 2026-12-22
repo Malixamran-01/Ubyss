@@ -20,7 +20,7 @@ export const configFieldSchema = z.object({
   key: z.string().regex(/^[a-zA-Z][a-zA-Z0-9_]*$/),
   label: z.string(),
   /** choices: tick any of `options`; the value is the ticked values, comma-separated. */
-  type: z.enum(["string", "url", "secret", "number", "choices"]),
+  type: z.enum(["string", "url", "secret", "number", "choices", "select"]),
   required: z.boolean().default(false),
   placeholder: z.string().optional(),
   help: z.string().optional(),

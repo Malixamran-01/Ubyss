@@ -13,7 +13,7 @@ function RecoveryCodes({ codes, onDone }: { codes: string[]; onDone: () => void 
   const text = codes.join("\n");
   return (
     <div className="flex flex-col gap-3 rounded-xl border border-warn-line bg-warn-soft p-4">
-      <p className="m-0 text-[13px] font-semibold text-warn-ink">Save these recovery codes now. Each works once, and they will not be shown again.</p>
+      <p className="m-0 text-[13px] text-warn-ink">Save these recovery codes now. Each works once, and they will not be shown again.</p>
       <ol aria-label="Recovery codes" className="m-0 grid grid-cols-2 gap-x-6 gap-y-1 p-0 pl-5 font-mono text-[13px]">
         {codes.map((c) => (
           <li key={c}>{c}</li>
@@ -67,10 +67,10 @@ function TotpCard() {
   return (
     <Card as="section" aria-labelledby="sec-totp" className="flex flex-col gap-4 p-5">
       <div className="flex items-center justify-between gap-2">
-        <h2 id="sec-totp" className="flex items-center gap-1.5 m-0 text-[15px] font-semibold">
+        <h3 id="sec-totp" className="flex items-center gap-1.5 m-0 text-[15px] font-medium">
           Authenticator app
           <Info label="About authenticator app">After your password, sign-in asks for a six-digit code from an app like 1Password, Google Authenticator or Authy.</Info>
-        </h2>
+        </h3>
         {totp?.enabled ? <Pill tone="good">On</Pill> : <Pill>Off</Pill>}
       </div>
 
@@ -176,10 +176,10 @@ function PasskeysCard() {
 
   return (
     <Card as="section" aria-labelledby="sec-passkeys" className="flex flex-col gap-4 p-5">
-      <h2 id="sec-passkeys" className="flex items-center gap-1.5 m-0 text-[15px] font-semibold">
+      <h3 id="sec-passkeys" className="flex items-center gap-1.5 m-0 text-[15px] font-medium">
         Passkeys
         <Info label="About passkeys">Sign in with your fingerprint, face or device PIN instead of a password. A passkey also counts as your second step after a password.</Info>
-      </h2>
+      </h3>
       {security.data?.passkeys.length ? (
         <ul aria-label="Your passkeys" className="m-0 flex list-none flex-col gap-1.5 p-0">
           {security.data.passkeys.map((p) => (
@@ -216,7 +216,7 @@ function PasskeysCard() {
           </Button>
         </form>
       ) : (
-        <p className="m-0 text-[13px] text-muted">This browser cannot create passkeys.</p>
+        <p className="m-0 text-[13px] text-muted">This browser cannot create passkeys</p>
       )}
       <ErrorNote error={cancelled ? null : (add.error ?? remove.error)} />
     </Card>

@@ -1,4 +1,5 @@
 import { WorkspaceAvatar } from "../../ui/WorkspaceAvatar";
+import { ScrollRow } from "../../ui";
 import type {
   AuditEntryDto,
   UsageInsightsDto,
@@ -12,6 +13,7 @@ import { useCan } from "../../lib/auth";
 import { duration, money, plural } from "../../lib/format";
 import { initials, moduleLook } from "../../lib/palette";
 import { ExecutionMap } from "./ExecutionMap";
+import { TaskTypeInsights } from "./TaskTypeInsights";
 import {
   Mark,
   markForModule,
@@ -32,7 +34,7 @@ import {
 import { useKept } from "../../lib/kept";
 
 type Period = "7" | "30" | "90";
-type Tab = "spend" | "map" | "audit";
+type Tab = "spend" | "types" | "map" | "audit";
 
 const SOURCE_LABEL: Record<
   string,
@@ -928,14 +930,11 @@ export function InsightsPage() {
         }
       />
       {
-        <div
-          role="tablist"
-          aria-label="Insights sections"
-          className="no-scrollbar flex gap-6 overflow-x-auto overflow-y-hidden border-b border-line whitespace-nowrap"
-        >
+        <ScrollRow role="tablist" aria-label="Insights sections" active={tab} className="gap-6 border-b border-line">
           {(
             [
               ["spend", "Spend and reliability"],
+              ["types", "Task types"],
               ["map", "Map"],
               ...(canAudit ? ([["audit", "Audit trail"]] as const) : []),
             ] as const
@@ -956,10 +955,12 @@ export function InsightsPage() {
               {label}
             </button>
           ))}
-        </div>
+        </ScrollRow>
       }
       {tab === "spend" ? (
         <Spend days={Number(period)} />
+      ) : tab === "types" ? (
+        <TaskTypeInsights days={Number(period)} />
       ) : tab === "map" ? (
         <ExecutionMap days={Number(period)} />
       ) : (

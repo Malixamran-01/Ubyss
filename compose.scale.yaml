@@ -1,0 +1,46 @@
+# Scale profile (MVP item 42): several API processes behind a load balancer, and workers that advance tasks.
+#   docker compose -f compose.yaml -f compose.scale.yaml up -d
+# Add -f compose.hosted.yaml for HTTPS. Change the counts in .env (UBYSS_API_REPLICAS, UBYSS_WORKERS) or with
+#   docker compose -f compose.yaml -f compose.scale.yaml up -d --scale worker=4
+#
+# All of them share Postgres and the data volume (master.key, uploaded modules, local models). The queue is a
+# Postgres table that workers take tasks from with SKIP LOCKED, so no other service is needed. One worker at a
+# time also runs schedules, channel polling, sweeps and log streams; if it stops, another takes over within
+# half a minute. A Local Bridge device connects to one API process; steps on any worker reach it through that one.
+services:
+  ubyss:
+    # API processes: they serve the app, the API and the bridge, and advance no task.
+    ports: !reset []
+    environment:
+      UBYSS_ROLE: api
+    deploy:
+      replicas: ${UBYSS_API_REPLICAS:-2}
+
+  worker:
+    extends:
+      file: compose.yaml
+      service: ubyss
+    ports: !reset []
+    environment:
+      UBYSS_ROLE: worker
+      # Tasks one worker advances at once.
+      UBYSS_WORKER_CONCURRENCY: ${UBYSS_WORKER_CONCURRENCY:-8}
+    deploy:
+      replicas: ${UBYSS_WORKERS:-2}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      # The first API process makes the master key and applies migrations before workers start.
+      ubyss:
+        condition: service_healthy
+
+  lb:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "${UBYSS_PORT:-8787}:8787"
+    volumes:
+      - ./deploy/Caddyfile.scale:/etc/caddy/Caddyfile:ro
+    depends_on:
+      - ubyss
+    mem_limit: 128m

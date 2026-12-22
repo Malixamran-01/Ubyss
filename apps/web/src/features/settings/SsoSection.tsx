@@ -79,12 +79,12 @@ export function SsoSection() {
         aria-labelledby="saml-title"
       >
         <div className="flex flex-wrap items-center gap-2">
-          <h2 id="saml-title" className="flex items-center gap-1.5 m-0 text-base font-semibold">
+          <h3 id="saml-title" className="flex items-center gap-1.5 m-0 text-[15px] font-medium">
             SAML
             <Info label="About SAML sign-in">Give these to your identity provider (Okta, Microsoft Entra ID,
               Google Workspace, OneLogin, Keycloak…). Most can read them all
               from the metadata URL.</Info>
-          </h2>
+          </h3>
           {saml ? (
             <Pill tone="good">On · {saml.name}</Pill>
           ) : (
@@ -157,10 +157,12 @@ export function SsoSection() {
                 </p>
               ) : null}
             </section>
-            <p className="m-0 text-xs text-muted">
-              Each reply must be signed, answer a sign-in started here within 10
-              minutes, and is used once. New people still need an invite or an
-              allowed email domain.
+            <p className="m-0 flex items-center gap-1.5 text-xs text-muted">
+              Signed replies only, used once
+              <Info label="About SAML replies">
+                Each reply must be signed, answer a sign-in started here within 10 minutes, and is used once. New
+                people still need an invite or an allowed email domain
+              </Info>
             </p>
           </>
         ) : (
@@ -188,9 +190,9 @@ export function SsoSection() {
         className="flex flex-col gap-3 p-5"
         aria-labelledby="oidc-title"
       >
-        <h2 id="oidc-title" className="m-0 text-base font-semibold">
+        <h3 id="oidc-title" className="m-0 text-[15px] font-medium">
           OpenID Connect and GitHub
-        </h2>
+        </h3>
         {oidc.length ? (
           oidc.map((p) => (
             <CopyRow
@@ -200,10 +202,12 @@ export function SsoSection() {
             />
           ))
         ) : (
-          <p className="m-0 text-[13px] text-muted">
-            None set up. Google, GitHub and any OpenID Connect provider are set
-            with UBYSS_GOOGLE_*, UBYSS_GITHUB_* and UBYSS_OIDC_* in the
-            server environment.
+          <p className="m-0 flex items-center gap-1.5 text-[13px] text-muted">
+            None set up
+            <Info label="About OpenID Connect">
+              Google, GitHub and any OpenID Connect provider are set with UBYSS_GOOGLE_*, UBYSS_GITHUB_* and
+              UBYSS_OIDC_* in the server environment
+            </Info>
           </p>
         )}
       </Card>

@@ -13,6 +13,8 @@ import type { SamlSignIn } from "./auth/saml";
 import { registerRealtime } from "./realtime";
 import { authRoutes } from "./routes/auth";
 import { gatewayRoutes } from "./routes/gateway";
+import { productionRoutes } from "./routes/production";
+import { adminRoutes } from "./routes/admin";
 import { channelRoutes } from "./routes/channels";
 import { hookRoutes } from "./routes/hooks";
 import { orgRoutes } from "./routes/org";
@@ -26,9 +28,12 @@ import { workRoutes } from "./routes/work";
 import { localRoutes, runnerRoutes } from "./routes/local";
 import type { LocalModels } from "@ubyss/module-local-models";
 import { ModuleUploads } from "./uploads";
+import type { Marketplace } from "./marketplace";
 
 export interface AppOptions {
   ubyss: Ubyss;
+  /** Bearer token for /metrics (UBYSS_METRICS_TOKEN); null or absent keeps metrics off. */
+  metricsToken?: string | null;
   /** Outside sign-in providers; none by default. */
   providers?: IdentityProviders;
   /** SAML sign-in, when set up (ACC-001). */
@@ -37,6 +42,10 @@ export interface AppOptions {
   publicUrl?: string;
   /** Mark cookies Secure. On when the public URL is https. */
   secureCookies?: boolean;
+  /** Phase 8: the brand the app shows, sites that may frame it, and the secret embedded sign-ins are signed with. */
+  brand?: { name: string; logo: string | null; accent: string | null; poweredBy: boolean };
+  embedOrigins?: string[];
+  embedSecret?: string | null;
   /** Required to set up an instance listening beyond localhost. */
   setupCode?: string | null;
   webDist?: string | null;
@@ -45,6 +54,7 @@ export interface AppOptions {
   logger?: boolean;
   /** Modules installed from the app. Without it the feature is off. */
   uploads?: ModuleUploads;
+  marketplace?: Marketplace;
   /** Local Bridge hub; pass the one the bridge dock module was made with. */
   bridge?: BridgeHub;
   /** Local models run by Ubyss. Without it the /v1/local routes are not there. */
@@ -135,7 +145,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   authRoutes(app, { ubyss, providers, saml: opts.saml ?? null, secureCookies: opts.secureCookies ?? publicUrl.startsWith("https://"), setupCode: opts.setupCode ?? null });
   orgRoutes(app, ubyss, publicUrl);
   // Before the catalogue routes, so /v1/modules/uploads is not read as a module id.
-  moduleRoutes(app, opts.uploads ?? new ModuleUploads(ubyss, "", false));
+  moduleRoutes(app, opts.uploads ?? new ModuleUploads(ubyss, "", false), opts.marketplace);
   workRoutes(app, ubyss);
   speechRoutes(app, ubyss, opts.speech ?? new LocalSpeech(join(tmpdir(), "ubyss-no-speech"), opts.webDist ? [opts.webDist] : []));
   if (opts.localModels) localRoutes(app, opts.localModels);
@@ -144,6 +154,13 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   hookRoutes(app, ubyss);
   channelRoutes(app, ubyss);
   gatewayRoutes(app, ubyss);
+  productionRoutes(app, ubyss, { metricsToken: opts.metricsToken ?? null });
+  adminRoutes(app, ubyss, {
+    brand: opts.brand ?? { name: "Ubyss", logo: null, accent: null, poweredBy: true },
+    embedOrigins: opts.embedOrigins ?? [],
+    embedSecret: opts.embedSecret ?? null,
+    secureCookies: opts.secureCookies ?? publicUrl.startsWith("https://"),
+  });
   (opts.bridge ?? new BridgeHub()).routes(app, ubyss);
   registerRealtime(app, ubyss);
 
@@ -154,8 +171,20 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   app.setNotFoundHandler((req, reply) => {
     // A missing file (a speech model that isn't installed, an old asset) is a 404, never the app's page.
     const path = req.url.split("?")[0]!;
-    const isFile = /^\/(speech|assets)\//.test(path) || /\.[a-z0-9]+$/i.test(path);
+    // Public pages (a form, a chat, an ask step's reply link) carry tokens that may hold a dot: never files.
+    const isFile = /^\/(speech|assets)\//.test(path) || (!/^\/[fcr]\/[^/]+$/.test(path) && /\.[a-z0-9]+$/i.test(path));
     if (path.startsWith("/v1/") || isFile || !opts.webDist) return problem(reply, { type: "about:blank", title: "Not found", status: 404 });
+    // An embedded chat's page may be framed by the sites its trigger names, and only by them (MVP item 30).
+    const chat = /^\/c\/([^/]+)$/.exec(path)?.[1];
+    if (chat) {
+      return ubyss.chats.origins(decodeURIComponent(chat)).then((origins) => {
+        void reply.header("content-security-policy", `frame-ancestors 'self'${origins?.length ? " " + origins.join(" ") : ""}`);
+        return reply.sendFile("index.html");
+      });
+    }
+    // The app may be framed by the sites the server admin lists (MVP item 52); otherwise only by itself.
+    if (opts.embedOrigins?.length) void reply.header("content-security-policy", `frame-ancestors 'self' ${opts.embedOrigins.join(" ")}`);
+    else void reply.header("x-frame-options", "SAMEORIGIN");
     return reply.sendFile("index.html");
   });
 

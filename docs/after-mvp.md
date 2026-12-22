@@ -141,67 +141,172 @@ Scores are engineering judgments out of five for security, performance and scala
     - **Winner: PostgreSQL connection slots. Serialize only competing callers and defer excess work durably. (4/4/5/5/4)**
 
 ### Phase 4: building and debugging
-18. **A data view in the editor**: each step's last input and output as a table, JSON or fields. Drag a field into
+18. **A data view in the editor** (built: `DataPanel.tsx`, `sample?runId=`): each step's last input and output as a table, JSON or fields. Drag a field into
     a setting to insert its path.
-19. (The code step's part is built, December 2026: see "Code editor" under item 2.) **A template editor**: autocomplete for paths and filters, a live preview against sample or pinned data, and
+    - The whole trace in the editor: heavy, and only one task.
+    - Samples saved on the task type: they go stale and put task data in the definition.
+    - **Winner: the sample endpoint, for any task, with each step's input and output.** One source for the data view, preview, pins and debugging.
+19. **A template editor** (built: `render.ts` in the contract, `TemplateEditor.tsx`): autocomplete for paths and filters, a live preview against sample or pinned data, and
     errors as you type.
-20. **Pinned and sample data**: freeze a step's output, or paste or edit samples. Pins never run in a published
+    - Render on the server for each key pressed: a round trip per key.
+    - Monaco: megabytes, and a second editor next to CodeMirror.
+    - **Winner: `render.ts` moves to the contract (it imports nothing), with the CodeMirror already shipped.** Preview and errors run in the browser, the same code as tasks.
+20. **Pinned and sample data** (built: `workflow.pins`, `TestRun.tsx`): freeze a step's output, or paste or edit samples. Pins never run in a published
     version.
-21. **Partial runs**: run up to a step, or one step with the data before it.
-22. **Debug a past task**: load its inputs and outputs into the editor.
-23. **Draft, test, publish**: saving makes a draft. Compare versions and restore an old one.
-24. **Copy and paste steps** as JSON between task types and servers; import a task type from a file or URL.
-25. **Canvas tools**: tidy up, find a step, keyboard shortcuts, groups, and coloured notes in markdown.
-26. **An assistant in the editor**: it drafts a workflow from a description (extending the guided builder) and
+    - A table of pins: they drift from the steps they pin.
+    - Pins kept in the live workflow and skipped at run time (n8n's way): one flag from running in production.
+    - **Winner: pins live only in the draft, are dropped on publish, and only test runs use them.**
+21. **Partial runs** (built: `POST …/test` with `until`, `runs.test`): run up to a step, or one step with the data before it.
+    - Simulate in the browser: misses real tools, rules and budgets.
+    - A separate debug runner: a second code path to keep right.
+    - **Winner: test runs through the orchestrator with `until` (sub-tasks have it) and pins for earlier steps.**
+22. **Debug a past task** (built: `?run=` in the editor, "Debug in editor"): load its inputs and outputs into the editor.
+    - Run the task again: costs money, and repeats outside calls.
+    - **Winner: open a task's brief and outputs as the editor's sample, with "Pin all".**
+23. **Draft, test, publish** (built: migration 0046, `Versions.tsx`): saving makes a draft. Compare versions and restore an old one.
+    - Overwrite in place, with the audit log: nothing to restore.
+    - Git for every save: too heavy; item 48 adds Git for teams.
+    - A version per autosave (n8n's way): many rows, and pruning.
+    - **Winner: a draft column, and a version row written on each publish.** The live workflow column stays, so runs, triggers and agents carry on unchanged.
+24. **Copy and paste steps** (built: `clipboard.ts`, `public-fetch.ts`, `task-type@1` files) as JSON between task types and servers; import a task type from a file or URL.
+    - Fetch the URL in the browser: blocked by CORS, and skips the host rules.
+    - **Winner: a versioned clipboard format with keys renamed on paste; URLs fetched by the server's guarded fetch; everything checked by the schema.**
+25. **Canvas tools** (built: `CanvasNotes.tsx`, `tidy`): tidy up, find a step, keyboard shortcuts, groups, and coloured notes in markdown.
+    - React Flow: rewrites a canvas that already works.
+    - ELK or dagre for tidying: 100 KB or more, and the editor has its own layout.
+    - **Winner: extend the canvas: its own layout for tidying, a find box, a shortcut sheet, and coloured notes and group frames rendered with Prose.**
+26. **An assistant in the editor** (built: `assistant.ts`): it drafts a workflow from a description (extending the guided builder) and
     explains a failed step with a suggested fix.
-27. **A template gallery**: many starter task types by job, imported in one click, and shareable as files.
-28. **Folders and tags** for workspaces and task types, with search and filters.
+    - A hosted assistant service: data leaves the server, and there is no service yet.
+    - **Winner: a model connection the workspace already has, given the workflow schema and step guide.** Drafts are checked like any save; fixes come back as a change to apply.
+27. **A template gallery** (built: `gallery.ts`, eight templates): many starter task types by job, imported in one click, and shareable as files.
+    - A remote gallery: needs a hosted service first.
+    - **Winner: task type files shipped with the server, checked by tests, imported in one click and exported as files.**
+28. **Folders and tags** (built: migration 0048, `PlaceDialog.tsx`) for workspaces and task types, with search and filters.
+    - Nested folders: moving, permissions and breadcrumbs for little gain.
+    - **Winner: one level of folders plus free tags, with search and filters.**
 
 ### Phase 5: ways to start work and to reply
-29. **Hosted forms**: multi-page, with field types, validation, file upload and a custom finish page. A form
+29. **Hosted forms** (built: form trigger, `FormPage.tsx`, `BriefInput.tsx`): multi-page, with field types, validation, file upload and a custom finish page. A form
     starts a task.
-30. **An embeddable chat widget**: a snippet for any site, sessions with memory, and streamed replies. It starts a
+    - A separate form builder and table: a second set of fields to keep in step with the brief.
+    - Form pages as workflow steps (n8n's way): a task half-started by a stranger, waiting between pages.
+    - **Winner: a "form" trigger that serves the task type's own brief fields, split into pages, at a public address.** Field types and checks already exist; the trigger brings run-as, rate limits and the event log.
+30. **An embeddable chat widget** (built: chat trigger, `chats.ts`, `ChatPage.tsx`, `/embed/chat.js`): a snippet for any site, sessions with memory, and streamed replies. It starts a
     task or talks to a role.
-31. **An ask step**: send a question to anyone over a channel or email, and pause until they reply, approve or
+    - A framework widget like @n8n/chat: a large bundle on someone else's site, and styles that clash.
+    - WebSockets: a held connection per visitor, and proxies that drop them.
+    - **Winner: a small script that opens our own chat page in a frame; conversations kept on the server; replies over server-sent events.** Nothing of ours runs in the host page, and CORS stays closed.
+31. **An ask step** (built: `asks.ts`, `AskPage.tsx` at `/r/…`): send a question to anyone over a channel or email, and pause until they reply, approve or
     fill a form. Approvals already do this for approvers.
-32. **App triggers** through modules, polling or push. Start with Telegram updates and callbacks, Gmail, Google
-    Sheets rows, Drive files, and a generic "new row in a database".
-33. **A task type as an MCP tool**: its own address, a typed input schema and token auth, served from the server
+    - Replies read from the chat only: no forms, and email replies are hard to match.
+    - An approval with outside approvers: mixes people with no account into permissions.
+    - **Winner: a step that waits like the wait step and sends a signed one-time link to a reply page (text, yes or no, or fields).** One path for every channel and email; the link is the permission.
+32. **App triggers** (built: Telegram through its channel, Gmail history, `google-watch.ts` for Sheets rows and
+    Drive files, `modules/database-rows` for Postgres) through modules, polling or push. Start with Telegram updates
+    and callbacks, Gmail, Google Sheets rows, Drive files, and a generic "new row in a database".
+    - A bridge through Zapier or n8n: another account, and events outside our loop guards.
+    - Push only: Gmail and Drive need Google Pub/Sub or public HTTPS that self-hosters lack.
+    - **Winner: trigger ports on the modules that already hold the account, polling with a stored cursor, push where the app has it (Telegram).** The event log, filters and guards stay one path.
+33. **A task type as an MCP tool** (built: `mcp.ts`, migration 0049): its own address, a typed input schema and token auth, served from the server
     (`/v1/mcp`).
-34. **An error workflow and system events**: a task type that starts when any task fails, and triggers on "task
+    - The legacy HTTP+SSE transport: deprecated, and it holds a connection per client.
+    - Sessions with Mcp-Session-Id: shared state across servers, dropped from the 2026-07-28 spec.
+    - **Winner: stateless Streamable HTTP, one JSON reply per POST, each task type a tool with its brief as the input schema, our API tokens as bearer auth.** Works behind any load balancer and with older clients.
+34. **An error workflow and system events** (built: "system" triggers in `triggers.ts`): a task type that starts when any task fails, and triggers on "task
     type published" or "Ubyss started".
+    - A separate "error workflow" setting per workspace: a second way to start tasks, without filters or guards.
+    - **Winner: Ubyss as an event source in the existing event triggers (task failed, task type published, Ubyss started).** Filters, rate limits and loop guards come with it; a failure of the error task starts nothing.
 
 ### Phase 6: integrations
-35. **Typed actions**: catalogue entries get named operations with fields and pick-lists that load live (choose a
+35. **Typed actions** (built: `ToolField`, `options()`, Slack, GitHub, Gmail): catalogue entries get named operations with fields and pick-lists that load live (choose a
     channel, a sheet, a table). The model still fills free text, but the structure is fixed.
-36. **More ready-made credential types** with built-in OAuth, plus generic OAuth2 and header auth.
-37. **A built-in agent step**: tool calls (any connection, a task type, HTTP or MCP), memory (window or
+    - Static enums in each tool's JSON schema: stale lists, and nothing per account.
+    - Importing OpenAPI documents: no pick-lists, and specs vary too much.
+    - **Winner: typed fields on a tool (n8n's loadOptions with dependsOn): the module answers `options(tool, field, values)` live, the editor shows a pick-list, templates still work.**
+36. **More ready-made credential types** (built: `http-presets.ts`, 26 services) with built-in OAuth, plus generic OAuth2 and header auth.
+    - A module per service: dozens of near-identical modules to keep.
+    - A hosted OAuth broker (Nango-like): another service, and tokens leave the server.
+    - **Winner: service presets in the HTTP API module (address, sign-in and token URLs, scopes, auth style), on the OAuth flow it already has.**
+    - Saved credentials apart from connections (built: `credentials.ts`, Connections > Credentials), voted after n8n's credentials page:
+      - A list over existing connections only: one key pasted again for every connection, no rotation in one place.
+      - External vaults (n8n Enterprise: Vault, AWS, Azure, GCP): another service to run; later, behind the same references.
+      - **Winner: credentials as their own encrypted records (key, username and password, header, OAuth app), used by reference from any secret field, limited to allowed hosts checked when a connection is made and each time it runs; a pasted key names its service.**
+    - One "Add your own" in the add window: Save it For your team (an MCP server or REST API into the catalogue) or Just this connection (any module, set up once); replaces the separate "Set up by hand".
+37. **A built-in agent step** (built: `kind: "assistant"`, `tool-agent.ts`): tool calls (any connection, a task type, HTTP or MCP), memory (window or
     Postgres), and structured output with auto-fix. Every tool call is still under the Allow / Ask first / Never
     rules.
-38. **Retrieval building blocks**: pgvector store, embeddings, splitters and document loaders as steps, next to
+    - A JSON-only tool protocol for every model: weaker than native tool calls where they exist.
+    - LangChain in the server: a large dependency, and its tools bypass our rules and ledger.
+    - **Winner: native tool calls on the model port (Anthropic, OpenAI-compatible), a JSON protocol for the rest, each call through the tool step's rules; memory in our own database by key; output checked by the JSON shape with one fixing retry.**
+38. **Retrieval building blocks** (built: `kind: "vectors"`, `vectors.ts`): pgvector store, embeddings, splitters and document loaders as steps, next to
     `knowledge@1`.
-39. **Evaluations**: run a task type over a dataset, score the outputs (model judge or rules), and compare runs.
-40. **Starter credits**: a shared key pool on the hosted cloud, so media works on day one. Needs billing.
-41. **A module marketplace**: verified modules installable from a list. Publishing by others needs review rules.
+    - A separate vector database (Qdrant, Pinecone): another service to run and back up.
+    - IVFFlat indexes: need data before building, and lower recall.
+    - **Winner: pgvector in our own Postgres (PGlite in tests), HNSW, one collection per workspace name; embed and search as one step with `add`/`search`/`delete`, a recursive splitter and loaders for files, links and text.**
+39. **Evaluations** (built: `evals.ts`, Evaluate in the editor): run a task type over a dataset, score the outputs (model judge or rules), and compare runs.
+    - Datasets in Google Sheets only (n8n's way): needs an account to test.
+    - Scores as free text: nothing to compare.
+    - **Winner: datasets kept per task type (brief plus expected), each row a test run, numeric scores from rules (equals, contains, pattern, JSON field) or a model judge (1–5), runs compared side by side.**
+40. **Starter credits** (built: `starter.ts`, UBYSS_STARTER_CONNECTIONS): a shared key pool on the hosted cloud, so media works on day one. Needs billing.
+    - Wait for billing: new users stay stuck until plans exist.
+    - Free keys handed to each org: keys leave our control.
+    - **Winner: server-held starter connections shared with every organisation, each with a small allowance in USD from the ledger; no payment needed, plans can raise it later.**
+41. **A module marketplace** (built: `marketplace.ts`, rules in integration-catalogue.md): verified modules installable from a list. Publishing by others needs review rules.
+    - Sigstore: proves who published, not which list vouched for it, and needs more tooling.
+    - An unsigned list: anyone between us and the server could swap a module.
+    - **Winner: an Ed25519-signed index (minisign-style keys), each package pinned by SHA-256, installed through the existing module upload checks; publishing by review against written rules.**
 
 ### Phase 7: running in production
-42. **Queue workers**: separate worker processes take steps from the Postgres queue (`SKIP LOCKED`, already the
+42. **Queue workers** (built: UBYSS_ROLE, `production.ts`, `compose.scale.yaml`): separate worker processes take steps from the Postgres queue (`SKIP LOCKED`, already the
     pattern), and several API processes run together. Documented, with a compose profile.
-43. **Concurrency limits** per organisation and per task type, with the rest queued.
-44. **Run-data retention**: per task type, save on success, failure or test; delete after an age or count.
-45. **Insights**: failure rate, run time and time saved per task type over time.
-46. **Prometheus metrics** (`/metrics`: queue depth, runs, failures, spend) and **log streaming** of audit
+    - Redis and BullMQ (n8n's queue mode): another service to run, and the queue already lives in Postgres.
+    - Postgres LISTEN/NOTIFY to wake workers: held connections, and it breaks behind PgBouncer in transaction mode.
+    - **Winner: UBYSS_ROLE all, api or worker; workers advance runs from the existing table, one worker leads the run-once loops by a Postgres lease, a Local Bridge call reaches the API process holding the device by a signed internal request; Caddy balances the API processes.**
+43. **Concurrency limits** (built: `admit` in `orchestrator.ts`, Settings > Operations, Run settings) per organisation and per task type, with the rest queued.
+    - A limit on queue slots per worker (n8n's --concurrency): limits a machine, not an organisation.
+    - Refusing new tasks past the limit: loses work a trigger started.
+    - **Winner: checked when a run starts, under an advisory lock per organisation; top-level, non-test runs count and runs waiting on a person don't; a held run stays queued, says why, and is retried in order.**
+44. **Run-data retention** (built: `Retention` in `production.ts`, Run settings): per task type, save on success, failure or test; delete after an age or count.
+    - Deleting whole runs (n8n's pruning): loses the cost history and the audit trail's links.
+    - One server-wide age only: every task type kept alike.
+    - **Winner: contents removed (brief, result, files, step input and output, approvals' text), the run kept with cost, timings and steps; per task type save switches, an age and a count, plus UBYSS_RUN_RETENTION_DAYS.**
+45. **Insights** (built: `TaskTypeInsights`, Insights > Task types): failure rate, run time and time saved per task type over time.
+    - Averages: one slow task skews them.
+    - A separate analytics store: another service for numbers Postgres already has.
+    - **Winner: per task type over 7, 30 or 90 days, against the period before: tasks, failure rate, median and 90th percentile run time, cost with sub-tasks, and minutes saved set per task type.**
+46. **Prometheus metrics** (built: `/metrics`, UBYSS_METRICS_TOKEN) and **log streaming** (built: `log-streams.ts`, Settings > Operations) of audit
     events to a webhook, syslog or Sentry.
+    - Per-process counters (prom-client): every replica says something different and resets on restart.
+    - OpenTelemetry export: a collector to run, and few teams have one.
+    - **Winner: /metrics read from the database, the same from any process, behind a bearer token; streams per organisation with a cursor each, so one that was down gets everything in order; signed webhooks, RFC 5424 syslog over TLS, TCP or UDP, and Sentry events; never a brief or a result.**
 
 ### Phase 8: administration
-47. **Outside secret stores**: HashiCorp Vault, AWS, Azure and Google Cloud secret managers, Infisical, 1Password.
-48. **Git and environments**: task types and workspaces as files in a repo, push from development and pull into
+47. **Outside secret stores** (built: `secret-stores.ts`, migration 0057, Settings > Secret stores): HashiCorp Vault, AWS, Azure and Google Cloud secret managers, Infisical, 1Password.
+    - Copying values into our database on a schedule: two places hold the key, and a rotation lags.
+    - Each vendor's SDK: six heavy dependencies for six REST calls.
+    - **Winner: `{{secret:<store>.<name>#<field>}}` in any secret value, read over REST (SigV4, client credentials, a signed JWT), kept in memory only and read again every 5 minutes; a store that is briefly down keeps the last value.**
+48. **Git and environments** (built: `git-sync.ts`, Settings > Git, git in the image): task types and workspaces as files in a repo, push from development and pull into
     production.
-49. **Per-connection sharing**: share a connection with people or workspaces, and choose who may use or edit it.
-50. **A security check**: flags risky connections, open webhooks, wide tokens and unused credentials.
-51. **A command line** (`ubyss`): export and import, run a task, and run the security check.
-52. **Embedding and white-label**: run Ubyss inside another product under its own brand. A licence statement in
+    - isomorphic-git: slower, and its HTTP auth is weaker than git's.
+    - The GitHub or GitLab API only: ties it to one host.
+    - SSH deploy keys: a key file and known_hosts to manage per server.
+    - **Winner: the git command over https with a token passed in its environment; one folder per workspace; each file's hash as last synced, so status shows push, pull and both-sided changes, and both refuse a conflict unless forced; read-only production takes task types from pulls only.**
+49. **Per-connection sharing** (built: `connection_shares`, Connections > ⋯ > Sharing): share a connection with people or workspaces, and choose who may use or edit it.
+    - Workspace roles only: can't keep a key from an editor of another workspace.
+    - Per-credential sharing as n8n does: our roles hold connections, not credentials.
+    - **Winner: open to the organisation or restricted, shared with people or workspaces to use or to edit; bringing it into a workspace you edit shares it there; a task in a workspace it isn't shared with can't call it.**
+50. **A security check** (built: `security-check.ts`, Settings > Security check, `ubyss check`): flags risky connections, open webhooks, wide tokens and unused credentials.
+    - A scheduled scan that emails: noise before anyone asked.
+    - **Winner: a read-only report on demand, by area and severity, each with what to do and a link, covering this server's settings too; the CLI exits non-zero at a chosen level for CI.**
+51. **A command line** (built: `apps/cli/ubyss.mjs`): export and import, run a task, and run the security check.
+    - Direct database access as n8n's CLI does: needs the server's secrets and skips permissions.
+    - **Winner: a zero-dependency API client with an access token: login, export, import, run (with --wait), task, check and git push/pull.**
+52. **Embedding and white-label** (built: UBYSS_BRAND_*, UBYSS_EMBED_ORIGINS, UBYSS_EMBED_SECRET): run Ubyss inside another product under its own brand. A licence statement in
     the README.
+    - Brand settings in the database: an embedder's brand should hold before anyone signs in, per server.
+    - An iframe with no sign-in of its own: people sign in twice.
+    - **Winner: brand from the environment (name, logo, accent, "powered by"), frame-ancestors from a list, and a signed one-time sign-in link (HS256, 10 minutes) with a partitioned cookie.**
 
 Not buildable as features: the community (forum, tutorials, consultants). Plan it as launch work: docs site,
 example gallery, videos.

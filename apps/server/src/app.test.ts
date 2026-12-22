@@ -1,4 +1,4 @@
-import { generateKeyPairSync, sign } from "node:crypto";
+import { createHmac, generateKeyPairSync, sign } from "node:crypto";
 import type { RunDetailDto, ServerMessage, WorkspaceDetailDto } from "@ubyss/contract";
 import { createUbyss, SecretVault, type Ubyss } from "@ubyss/core";
 import { createTestDb } from "@ubyss/db";
@@ -443,4 +443,134 @@ describe("Editing workflows over HTTP (WF-007, WF-008)", () => {
     expect((await api("PUT", `/v1/workspaces/${ws.id}/task-types/nested`, body, { cookie: runner })).status).toBe(403);
     expect((await api("DELETE", `/v1/workspaces/${ws.id}/task-types/nested`)).status).toBe(200);
   });
+});
+
+describe("Running in production (Phase 7)", () => {
+  it("keeps /metrics off without a token, and answers the token holder only", async () => {
+    expect((await app.inject({ method: "GET", url: "/metrics" })).statusCode).toBe(404);
+    await app.close();
+    await ubyss.stop();
+    await ubyss.db.close();
+    await boot({ metricsToken: "scrape-me" });
+    expect((await app.inject({ method: "GET", url: "/metrics" })).statusCode).toBe(401);
+    expect((await app.inject({ method: "GET", url: "/metrics", headers: { authorization: "Bearer nope" } })).statusCode).toBe(401);
+    const ok = await app.inject({ method: "GET", url: "/metrics", headers: { authorization: "Bearer scrape-me" } });
+    expect(ok.statusCode).toBe(200);
+    expect(ok.headers["content-type"]).toContain("text/plain");
+    expect(ok.body).toContain("# TYPE ubyss_runs_total counter");
+  });
+
+  it("sets the organisation's limit, a task type's settings and reads insights, for managers only", async () => {
+    const ws = await setupWorkspace();
+    expect((await api("PUT", "/v1/org/run-limit", { maxRunning: 3 })).body).toMatchObject({ maxRunning: 3, running: 0, held: 0 });
+    expect((await api("PUT", "/v1/org/run-limit", { maxRunning: 0 })).status).toBe(422);
+    const key = ws.taskTypes[0]!.key;
+    const set = await api<WorkspaceDetailDto>("PUT", `/v1/workspaces/${ws.id}/task-types/${key}/run-settings`, {
+      maxRunning: 2,
+      retention: { saveSucceeded: false, saveFailed: true, saveTests: false, maxAgeDays: 30, keepLast: null },
+      minutesSaved: 12.5,
+    });
+    expect(set.body.taskTypes[0]!.runs).toMatchObject({ maxRunning: 2, minutesSaved: 12.5, retention: { saveSucceeded: false, maxAgeDays: 30 } });
+    expect((await api("GET", "/v1/insights/task-types?days=7")).body).toMatchObject({ days: 7, totals: { runs: 0 } });
+
+    const viewer = await invite("viewer", "vee@example.com");
+    expect((await api("PUT", "/v1/org/run-limit", { maxRunning: 9 }, { cookie: viewer })).status).toBe(403);
+    expect((await api("GET", "/v1/log-streams", undefined, { cookie: viewer })).status).toBe(403);
+    expect((await api("POST", "/v1/log-streams", { name: "x", kind: "webhook", config: { url: "https://10.0.0.1/x" } })).status).toBe(422);
+  });
+
+  it("refuses a forwarded bridge call that this server did not sign", async () => {
+    const res = await app.inject({ method: "POST", url: "/internal/bridge/call", payload: { orgId: "x" }, headers: { "x-ubyss-ts": String(Math.floor(Date.now() / 1000)), "x-ubyss-sig": "00" } });
+    expect([403, 404]).toContain(res.statusCode);
+  });
+});
+
+describe("Administration (Phase 8)", () => {
+  const secret = "e2e-embed-secret-0123456789abcdef0123";
+  const signEmbed = (claims: Record<string, unknown>, key = secret) => {
+    const b = (o: object) => Buffer.from(JSON.stringify(o)).toString("base64url");
+    const body = `${b({ alg: "HS256", typ: "JWT" })}.${b(claims)}`;
+    return `${body}.${createHmac("sha256", key).update(body).digest("base64url")}`;
+  };
+
+  it("signs in a person an embedding product vouches for, once, and lets only its sites frame the app", async () => {
+    await app.close();
+    await ubyss.stop();
+    await ubyss.db.close();
+    await boot({ embedSecret: secret, embedOrigins: ["https://app.example.com"], brand: { name: "Acme Ops", logo: null, accent: "#0a7d5a", poweredBy: false } });
+    expect((await api("GET", "/v1/brand", undefined, {})).body).toEqual({ name: "Acme Ops", logo: null, accent: "#0a7d5a", poweredBy: false, embedOrigins: ["https://app.example.com"] });
+    const now = Math.floor(Date.now() / 1000);
+    const token = signEmbed({ email: "embedded@example.com", name: "Em Bedded", role: "owner", iat: now, exp: now + 120, jti: "one" });
+    const res = await app.inject({ method: "GET", url: `/v1/auth/embed?token=${token}&to=/inbox` });
+    expect(res.statusCode).toBe(302);
+    expect(res.headers.location).toBe("/inbox?embed=1");
+    const cookie = cookieFrom(res.headers["set-cookie"]);
+    const me = await api<{ role: string; user: { name: string } }>("GET", "/v1/me", undefined, { cookie });
+    // Asking for owner is ignored: an embedded newcomer joins as a runner.
+    expect(me.body).toMatchObject({ role: "runner", user: { name: "Em Bedded" } });
+    expect((await app.inject({ method: "GET", url: `/v1/auth/embed?token=${token}` })).statusCode).toBe(401);
+    expect((await app.inject({ method: "GET", url: `/v1/auth/embed?token=${signEmbed({ email: "x@example.com", iat: now, exp: now + 120 }, "wrong-secret-wrong-secret-wrong-secret")}` })).statusCode).toBe(401);
+    expect((await app.inject({ method: "GET", url: `/v1/auth/embed?token=${signEmbed({ email: "x@example.com", iat: now, exp: now + 3600 })}` })).statusCode).toBe(401);
+    expect((await app.inject({ method: "GET", url: `/v1/auth/embed?token=${signEmbed({ email: "y@example.com", iat: now, exp: now + 60 })}&to=//evil.example` })).headers.location).toBe("/?embed=1");
+  });
+
+  it("keeps embedding off without a secret", async () => {
+    expect((await app.inject({ method: "GET", url: "/v1/auth/embed?token=a.b.c" })).statusCode).toBe(404);
+  });
+
+  it("shares a connection, runs the security check and manages secret stores for owners only", async () => {
+    const conn = await api<{ id: string }>("POST", "/v1/connections", { moduleId: "ubyss/mock-model", name: "Mock", values: {} });
+    const viewer = await invite("viewer", "vic@example.com");
+    expect((await api("PUT", `/v1/connections/${conn.body.id}/sharing`, { access: "restricted", shares: [] })).body).toMatchObject({ access: "restricted", canEdit: true });
+    expect((await api<{ id: string }[]>("GET", "/v1/connections", undefined, { cookie: viewer })).body.some((c) => c.id === conn.body.id)).toBe(false);
+    const report = await api<{ findings: { title: string }[]; counts: { high: number } }>("GET", "/v1/security/check");
+    expect(report.status).toBe(200);
+    expect(report.body.findings.some((f) => f.title === "No second factor")).toBe(true);
+    expect((await api("GET", "/v1/security/check", undefined, { cookie: viewer })).status).toBe(403);
+    expect((await api("POST", "/v1/secret-stores", { key: "vault", name: "Vault", kind: "vault", config: { address: "https://vault.example.com", authMethod: "token" }, secret: "hvs.x" })).status).toBe(201);
+    expect((await api<{ key: string }[]>("GET", "/v1/secret-stores")).body.map((s) => s.key)).toEqual(["vault"]);
+    expect((await api("GET", "/v1/secret-stores", undefined, { cookie: viewer })).status).toBe(403);
+    expect((await api<{ unavailable: string | null; repoUrl: null }>("GET", "/v1/git/settings")).body).toMatchObject({ repoUrl: null, branch: "main" });
+  });
+});
+
+describe("The ubyss command (MVP item 51)", () => {
+  it("exports, imports, runs a task to the end and reads the security check over the API", async () => {
+    const { execFile } = await import("node:child_process");
+    const { mkdtempSync, readFileSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join, resolve } = await import("node:path");
+    const ws = await setupWorkspace();
+    const token = (await api<{ token: string }>("POST", "/v1/tokens", { name: "cli", scopes: ["workspace:read", "workspace:edit", "task:run", "org:manage", "connection:read"] })).body.token;
+    const address = await app.listen({ port: 0, host: "127.0.0.1" });
+    const dir = mkdtempSync(join(tmpdir(), "ubyss-cli-"));
+    const cli = resolve(__dirname, "../../cli/ubyss.mjs");
+    const run = (...args: string[]) =>
+      new Promise<{ code: number; out: string; err: string }>((done) =>
+        execFile(process.execPath, [cli, ...args], { env: { ...process.env, UBYSS_URL: address, UBYSS_TOKEN: token, UBYSS_CLI_CONFIG: join(dir, "cli.json") }, timeout: 60_000 }, (e, out, err) =>
+          done({ code: e ? ((e as { code?: number }).code ?? 1) : 0, out, err }),
+        ),
+      );
+    expect((await run("whoami")).out).toContain("Ada");
+    expect((await run("workspaces")).out).toContain(ws.name);
+    const file = join(dir, "ws.json");
+    expect((await run("export", ws.name, "--out", file)).code).toBe(0);
+    expect(JSON.parse(readFileSync(file, "utf8")).taskTypes.length).toBeGreaterThan(0);
+    const imported = await run("import", file, "--name", "Imported copy", "--json");
+    expect(JSON.parse(imported.out).name).toBe("Imported copy");
+    const tt = ws.taskTypes[0]!;
+    const brief = tt.inputFields.filter((f) => f.type !== "file").map((f) => `${f.key}=Water`).flatMap((b) => ["--brief", b]);
+    const started = JSON.parse((await run("run", ws.id, tt.key, ...brief, "--json")).out);
+    await advance();
+    const done = await run("task", started.id, "--json");
+    expect(JSON.parse(done.out).status).toMatch(/succeeded|waiting/);
+    expect((await run("task", started.id)).out).toContain(started.id);
+    const check = await run("check", "--json");
+    expect(JSON.parse(check.out).findings).toBeInstanceOf(Array);
+    expect((await run("check", "--fail-on", "low")).code).toBe(1);
+    const bad = await run("run", ws.id, "nope");
+    expect(bad.code).toBe(2);
+    expect(bad.err).toContain("No task type nope");
+    expect((await run("whoami", "--token", "wrong")).err).toContain("401");
+  }, 90_000);
 });

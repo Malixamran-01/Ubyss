@@ -1,4 +1,5 @@
 import * as Icons from "../../../ui/icons";
+import { ScrollRow } from "../../../ui";
 import { QualityReview } from "./QualityReview";
 import { topics, type FileDto, type RunDetailDto, type StepDto, type TraceSpanDto } from "@ubyss/contract";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -290,6 +291,7 @@ export function TaskPanel({ taskId, onClose }: { taskId: string; onClose: () => 
   const { ws } = useWorkspace();
   const canDecide = useWorkspaceCan(ws.data, "approval:decide");
   const canRun = useWorkspaceCan(ws.data, "task:run");
+  const canEdit = useWorkspaceCan(ws.data, "workspace:edit");
   const [tab, setTab] = useKept<PaneTab>("task:pane:tab", "steps");
   const { step: stepKey } = useSearch({ strict: false }) as { step?: string };
   const task = useQuery({ queryKey: ["task", taskId], queryFn: () => api.task(taskId) });
@@ -351,6 +353,8 @@ export function TaskPanel({ taskId, onClose }: { taskId: string; onClose: () => 
       </div>
     );
   const run = task.data;
+  // The workflow this task ran, to open in the editor with this task's data (MVP item 22).
+  const typeKey = run ? ws.data?.taskTypes.find((t) => t.id === run.taskTypeId)?.key : undefined;
   // Show the live attempt of each step; revised ones collapse behind it.
   const latest = new Map<string, StepDto>();
   for (const s of run.steps) if (s.status !== "superseded") latest.set(s.key, s);
@@ -387,12 +391,35 @@ export function TaskPanel({ taskId, onClose }: { taskId: string; onClose: () => 
           >
             Open trace
           </Link>
+          {canEdit && typeKey && !run.parent ? (
+            <Link
+              to={`/workspaces/${run.workspaceId}/workflows/${typeKey}`}
+              search={{ run: run.id }}
+              className="flex h-8 items-center rounded-lg px-2 text-[13px] text-ink-2 no-underline transition-colors hover:bg-raised hover:text-ink"
+            >
+              Debug in editor
+            </Link>
+          ) : null}
           {close}
         </div>
         <div className="flex items-start gap-2.5">
           <h2 className="m-0 line-clamp-3 min-w-0 flex-1 text-lg leading-7 font-medium" title={run.title}>{run.title}</h2>
-          <StatusPill status={run.status} label={run.status === "waiting" ? waitingLabel(run, me.user.id) : undefined} />
+          <StatusPill status={run.status} label={run.status === "waiting" ? waitingLabel(run, me.user.id) : run.held ? "Waiting for a place" : undefined} />
         </div>
+        {run.held ? (
+          <span className="flex items-center gap-1.5 text-[13px] text-ink-2">
+            Queued behind the {run.held.by === "organisation" ? "organisation's" : "task type's"} limit on tasks running at once
+            <span className="font-mono text-xs text-muted" title={new Date(run.held.since).toLocaleString()}>since {new Date(run.held.since).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
+          </span>
+        ) : run.prunedAt ? (
+          <span className="flex items-center gap-1.5 text-[13px] text-muted">
+            Contents removed by retention
+            <Info label="About removed contents">
+              This task type keeps the contents of finished tasks for a limited time. The brief, the result, files and
+              each step's input and output are gone; its cost, timings and steps stay. Change it in the task type's run settings
+            </Info>
+          </span>
+        ) : null}
         <StepRail
           segs={railOf({
             status: run.status,
@@ -408,7 +435,7 @@ export function TaskPanel({ taskId, onClose }: { taskId: string; onClose: () => 
           <StepDetail canRun={canRun} run={run} step={focused} onBack={allSteps} canDecide={canDecide} />
         </div>
       ) : (<>
-      <div role="tablist" aria-label="Task details" onKeyDown={onTabKey} className="no-scrollbar flex shrink-0 gap-5 overflow-x-auto border-b border-line px-5">
+      <ScrollRow role="tablist" aria-label="Task details" onKeyDown={onTabKey} active={tab} wrapClassName="shrink-0" className="gap-5 border-b border-line px-5">
         {tabs.map((t) => {
           const on = t.id === tab;
           return (
@@ -432,7 +459,7 @@ export function TaskPanel({ taskId, onClose }: { taskId: string; onClose: () => 
             </button>
           );
         })}
-      </div>
+      </ScrollRow>
 
       <div id="pane-body" role="tabpanel" aria-labelledby={`pane-tab-${tab}`} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4">
         {tab === "steps" ? (

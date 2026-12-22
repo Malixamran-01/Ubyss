@@ -11,6 +11,13 @@ role in that workspace. Errors are RFC 9457 problem JSON: `{ title, detail, stat
 |---|---|---|---|
 | POST | `/v1/approvals/:id` | signed in, `approval:decide`, in that workspace |  |
 
+## /v1/asks
+
+| Method | Path | Who may call | What it does |
+|---|---|---|---|
+| GET | `/v1/asks/:token` | anyone | A question from an ask step, by its link. The link is the permission. |
+| POST | `/v1/asks/:token` | anyone | Answer a question from an ask step: { answer } in words or a choice, or { answers } for fields. Works once. |
+
 ## /v1/audit
 
 | Method | Path | Who may call | What it does |
@@ -23,6 +30,7 @@ role in that workspace. Errors are RFC 9457 problem JSON: `{ title, detail, stat
 |---|---|---|---|
 | POST | `/v1/auth/device` | anyone | An agent (such as the Ubyss plugin) asks to connect; a person approves the code it shows on /connect (RFC 8628). |
 | POST | `/v1/auth/device/token` | anyone | The agent asks whether its code was approved; the token is given once. status is pending, slow_down, denied, expired or approved. |
+| GET | `/v1/auth/embed` | anyone |  |
 | GET | `/v1/auth/invites/:token` | anyone |  |
 | POST | `/v1/auth/invites/:token/accept` | anyone |  |
 | POST | `/v1/auth/mfa` | anyone |  |
@@ -41,6 +49,12 @@ role in that workspace. Errors are RFC 9457 problem JSON: `{ title, detail, stat
 | POST | `/v1/auth/sign-out` | anyone |  |
 | GET | `/v1/auth/state` | anyone |  |
 | POST | `/v1/auth/switch-org` | signed in |  |
+
+## /v1/brand
+
+| Method | Path | Who may call | What it does |
+|---|---|---|---|
+| GET | `/v1/brand` | anyone | The name, logo and accent this server shows, before anyone signs in. |
 
 ## /v1/bridge
 
@@ -69,6 +83,16 @@ role in that workspace. Errors are RFC 9457 problem JSON: `{ title, detail, stat
 | POST | `/v1/channel-connections/:connectionId/link-code` | signed in |  |
 | POST | `/v1/channel-connections/:connectionId/register` | signed in, `connection:manage` |  |
 
+## /v1/chats
+
+| Method | Path | Who may call | What it does |
+|---|---|---|---|
+| GET | `/v1/chats/:token` | anyone | A chat's title and greeting, by its address. |
+| POST | `/v1/chats/:token/sessions` | anyone | Start a conversation in a chat: returns its id and a secret, shown once. |
+| GET | `/v1/chats/:token/sessions/:sessionId/messages` | anyone | A conversation's messages, with replies filled in as their tasks finish. |
+| POST | `/v1/chats/:token/sessions/:sessionId/messages` | anyone | Write in a conversation: { text }. The reply arrives later, pending until then. |
+| GET | `/v1/chats/:token/sessions/:sessionId/stream` | anyone | Follow a conversation as server-sent events: a "messages" event on each change, "idle" once no reply is pending. |
+
 ## /v1/connections
 
 | Method | Path | Who may call | What it does |
@@ -82,11 +106,24 @@ role in that workspace. Errors are RFC 9457 problem JSON: `{ title, detail, stat
 | POST | `/v1/connections/:id/enable` | signed in, `connection:manage` |  |
 | GET | `/v1/connections/:id/models` | signed in, `connection:read` |  |
 | POST | `/v1/connections/:id/oauth` | signed in, `connection:manage` | OAuth sign-in for a connection: the app opens the address in a window; the service sends the person back here. |
+| GET | `/v1/connections/:id/sharing` | signed in, `connection:read` | Who may use and change a connection: everyone in the organisation, or the people and workspaces it is shared with. |
+| PUT | `/v1/connections/:id/sharing` | signed in, `connection:manage` | Open a connection to the organisation, or restrict it to people and workspaces, to use or to edit. |
 | GET | `/v1/connections/:id/skills` | signed in, `connection:read` |  |
 | GET | `/v1/connections/:id/sources` | signed in, `connection:read` |  |
 | POST | `/v1/connections/:id/test` | signed in, `connection:manage` |  |
 | GET | `/v1/connections/:id/tools` | signed in, `connection:read` |  |
+| POST | `/v1/connections/:id/tools/:tool/options` | signed in, `connection:read` | Live choices for a tool's typed field, given the values chosen so far: { field, values }. |
 | GET | `/v1/connections/:id/workflows` | signed in, `connection:read` |  |
+
+## /v1/credentials
+
+| Method | Path | Who may call | What it does |
+|---|---|---|---|
+| GET | `/v1/credentials` | signed in, `connection:read` | Saved credentials of the organisation: names, kinds, where they may be sent and which connections use them. Never their values. |
+| POST | `/v1/credentials` | signed in, `connection:manage` | Save a credential: { name, kind: key\|basic\|header\|oauth-app, service?, values, allowedHosts? }. Secret parts are encrypted. |
+| GET | `/v1/credentials/:id` | signed in, `connection:read` | One saved credential, without its secret values. |
+| PATCH | `/v1/credentials/:id` | signed in, `connection:manage` | Rename, rotate (only the parts given change) or limit where a credential may be sent. Connections using it pick it up at once. |
+| DELETE | `/v1/credentials/:id` | signed in, `connection:manage` | Delete a saved credential. Refused while a connection uses it. |
 
 ## /v1/device
 
@@ -119,12 +156,30 @@ role in that workspace. Errors are RFC 9457 problem JSON: `{ title, detail, stat
 | GET | `/v1/files/:id/links` | signed in, `workspace:read`, in that workspace | The public links to one file that still work. |
 | POST | `/v1/files/:id/links` | signed in, `task:run`, in that workspace | Make a public link to a task file: anyone with the address can open it until it ends (expiresIn 1h, 1d, 7d or 30d) or is revoked. The workspace must allow public links. |
 
+## /v1/forms
+
+| Method | Path | Who may call | What it does |
+|---|---|---|---|
+| GET | `/v1/forms/:token` | anyone | A hosted form: its title, intro and fields. The address is the permission. |
+| POST | `/v1/forms/:token` | anyone | Send a hosted form's answers; a task starts from them. Answers are checked like any brief. |
+| POST | `/v1/forms/:token/files` | anyone | A file for a hosted form's file field: the raw bytes as the body, its type as Content-Type, ?name= its file name. |
+
 ## /v1/gateway
 
 | Method | Path | Who may call | What it does |
 |---|---|---|---|
 | POST | `/v1/gateway/call` | anyone |  |
 | GET | `/v1/gateway/context` | anyone |  |
+
+## /v1/git
+
+| Method | Path | Who may call | What it does |
+|---|---|---|---|
+| POST | `/v1/git/pull` | signed in, `org:manage` | Bring the branch's workspaces and task types into this instance. |
+| POST | `/v1/git/push` | signed in, `org:manage` | Commit this instance's workspaces and task types and push them to the branch. |
+| GET | `/v1/git/settings` | signed in, `org:manage` | The Git repository the organisation's workspaces are kept in, and whether this instance is read-only. |
+| PUT | `/v1/git/settings` | signed in, `org:manage` | Set the repository, branch, token, author, and whether task types here change only through Git. |
+| GET | `/v1/git/status` | signed in, `org:manage` | What pushing and pulling would change, and files changed on both sides. |
 
 ## /v1/health
 
@@ -167,6 +222,7 @@ role in that workspace. Errors are RFC 9457 problem JSON: `{ title, detail, stat
 |---|---|---|---|
 | GET | `/v1/insights/map` | signed in, `workspace:read` |  |
 | GET | `/v1/insights/map/tasks` | signed in, `workspace:read` | The tasks behind one line of the map. |
+| GET | `/v1/insights/task-types` | signed in, `workspace:read` | Runs, failure rate, run time and time saved per task type over 7, 30 or 90 days. |
 | GET | `/v1/insights/usage` | signed in, `workspace:read` |  |
 
 ## /v1/links
@@ -182,11 +238,37 @@ role in that workspace. Errors are RFC 9457 problem JSON: `{ title, detail, stat
 | GET | `/v1/local/ollama` | signed in, `connection:manage` |  |
 | POST | `/v1/local/ollama/start` | signed in, `connection:manage` |  |
 
+## /v1/log-streams
+
+| Method | Path | Who may call | What it does |
+|---|---|---|---|
+| GET | `/v1/log-streams` | signed in, `org:manage` | The organisation's log streams: where its audit trail and task outcomes are sent. |
+| POST | `/v1/log-streams` | signed in, `org:manage` | Add a log stream: a webhook, a syslog server or a Sentry project. It sends what happens from now on. |
+| PATCH | `/v1/log-streams/:id` | signed in, `org:manage` | Change a log stream: its name, what it sends, where, its secret, or turn it off. |
+| DELETE | `/v1/log-streams/:id` | signed in, `org:manage` | Delete a log stream and its secret. |
+| POST | `/v1/log-streams/:id/test` | signed in, `org:manage` | Send one test event to a log stream now, and say whether it arrived. |
+
 ## /v1/logos
 
 | Method | Path | Who may call | What it does |
 |---|---|---|---|
 | GET | `/v1/logos/:kind/:value` | anyone |  |
+
+## /v1/marketplace
+
+| Method | Path | Who may call | What it does |
+|---|---|---|---|
+| GET | `/v1/marketplace` | signed in, `connection:read` | The marketplace's reviewed modules, from its signed list, with what is installed here. |
+| POST | `/v1/marketplace/:publisher/:name/inspect` | signed in, `org:manage` | What a listed module declares, fetched and checked against its pinned hash. Installs nothing. |
+| POST | `/v1/marketplace/:publisher/:name/install` | signed in, `org:manage` | Install a listed module: its hash and manifest must match the signed list. |
+
+## /v1/mcp
+
+| Method | Path | Who may call | What it does |
+|---|---|---|---|
+| GET | `/v1/mcp/:id` | anyone | MCP has no stream to open here: every answer comes back on its POST. |
+| POST | `/v1/mcp/:id` | signed in | MCP (Streamable HTTP, stateless): the workspace's offered task types as tools. Send an access token as a bearer. |
+| POST | `/v1/mcp/:id/:key` | signed in | MCP for one task type: only that tool, and get_task. |
 
 ## /v1/me
 
@@ -248,6 +330,8 @@ role in that workspace. Errors are RFC 9457 problem JSON: `{ title, detail, stat
 | POST | `/v1/org/members/:userId/password-reset` | signed in, `member:manage` | A link a member can use once to choose a new password, for an owner to hand over (no email needed). |
 | GET | `/v1/org/policies` | signed in, `connection:read` |  |
 | PUT | `/v1/org/policies` | signed in, `org:manage` |  |
+| GET | `/v1/org/run-limit` | signed in | The organisation's limit on tasks running at once, with how many run and wait now. |
+| PUT | `/v1/org/run-limit` | signed in, `org:manage` | Set the organisation's limit on tasks running at once; null removes it. Tasks over it wait in the queue. |
 | GET | `/v1/org/sso` | signed in, `org:manage` | Owners see how single sign-on is set up, to hand the right values to the IdP. |
 
 ## /v1/orgs
@@ -279,6 +363,22 @@ role in that workspace. Errors are RFC 9457 problem JSON: `{ title, detail, stat
 |---|---|---|---|
 | GET | `/v1/search` | signed in, `workspace:read` | Search tasks (title, brief and result) and workflows across every workspace you can see, best match first. |
 
+## /v1/secret-stores
+
+| Method | Path | Who may call | What it does |
+|---|---|---|---|
+| GET | `/v1/secret-stores` | signed in, `connection:manage` | Outside secret stores the organisation reads keys from; editors see them to point connections at them. |
+| POST | `/v1/secret-stores` | signed in, `org:manage` | Add a secret store: HashiCorp Vault, AWS Secrets Manager, Azure Key Vault, Google Cloud Secret Manager, Infisical or 1Password Connect. |
+| PATCH | `/v1/secret-stores/:id` | signed in, `org:manage` | Change a secret store's name, settings or sign-in secret. |
+| DELETE | `/v1/secret-stores/:id` | signed in, `org:manage` | Delete a secret store that nothing reads from. |
+| POST | `/v1/secret-stores/:id/names` | signed in, `connection:manage` | Sign in to a secret store and list the names it holds: tests the settings and fills the picker. |
+
+## /v1/security
+
+| Method | Path | Who may call | What it does |
+|---|---|---|---|
+| GET | `/v1/security/check` | signed in, `org:manage` | The security check: risky connections, open webhooks, wide tokens, unused credentials and the server's settings. |
+
 ## /v1/speech
 
 | Method | Path | Who may call | What it does |
@@ -288,6 +388,18 @@ role in that workspace. Errors are RFC 9457 problem JSON: `{ title, detail, stat
 | DELETE | `/v1/speech/local` | signed in, `org:manage` | Stop a download and delete the downloaded on-device speech model (owners). |
 | GET | `/v1/speech/models` | signed in, `connection:read` |  |
 | POST | `/v1/speech/transcribe` | signed in, `connection:read` |  |
+
+## /v1/starter
+
+| Method | Path | Who may call | What it does |
+|---|---|---|---|
+| GET | `/v1/starter` | signed in, `connection:read` | The organisation's starter allowance: what it may spend on the server's starter connections, and what is left. |
+
+## /v1/task-type-gallery
+
+| Method | Path | Who may call | What it does |
+|---|---|---|---|
+| GET | `/v1/task-type-gallery` | signed in, `workspace:read` | The template gallery: task type files shipped with the server, to add to a workspace in one click. |
 
 ## /v1/tasks
 
@@ -339,6 +451,8 @@ role in that workspace. Errors are RFC 9457 problem JSON: `{ title, detail, stat
 | GET | `/v1/workspaces/:id` | signed in, `workspace:read`, in that workspace |  |
 | PATCH | `/v1/workspaces/:id` | signed in, `workspace:edit`, in that workspace |  |
 | DELETE | `/v1/workspaces/:id` | signed in, `workspace:edit`, in that workspace |  |
+| POST | `/v1/workspaces/:id/assistant/draft` | signed in, `workspace:edit`, in that workspace |  |
+| POST | `/v1/workspaces/:id/assistant/explain` | signed in, `workspace:edit`, in that workspace | The editor assistant explains why a step of a task failed, with a corrected step when the cause is in the step. |
 | GET | `/v1/workspaces/:id/avatar/:revision` | signed in, `workspace:read`, in that workspace |  |
 | PATCH | `/v1/workspaces/:id/budget` | signed in, `workspace:edit`, in that workspace |  |
 | GET | `/v1/workspaces/:id/channels` | signed in, `workspace:read`, in that workspace |  |
@@ -348,13 +462,22 @@ role in that workspace. Errors are RFC 9457 problem JSON: `{ title, detail, stat
 | GET | `/v1/workspaces/:id/channels/:channelId/messages` | signed in, `workspace:read`, in that workspace |  |
 | POST | `/v1/workspaces/:id/channels/:channelId/test` | signed in, `workspace:edit`, in that workspace |  |
 | POST | `/v1/workspaces/:id/code/try` | signed in, `workspace:edit`, in that workspace | Run a code step's code on sample data, in the task sandbox, without starting a task. Nothing is saved. |
+| GET | `/v1/workspaces/:id/collections` | signed in, `workspace:read`, in that workspace | The vector collections of a workspace, with how many documents and chunks each holds. |
 | POST | `/v1/workspaces/:id/estimate` | signed in, `workspace:read`, in that workspace |  |
+| GET | `/v1/workspaces/:id/evals` | signed in, `workspace:read`, in that workspace | Evaluation datasets of a workspace, or of one task type (?taskType=<id>), each with its latest run. |
+| POST | `/v1/workspaces/:id/evals` | signed in, `workspace:edit`, in that workspace | Create an evaluation dataset: { taskTypeId, name, scorer, rows: [{ brief, expected }] }. |
+| GET | `/v1/workspaces/:id/evals/:evalId` | signed in, `workspace:read`, in that workspace | One evaluation dataset with its rows. |
+| PUT | `/v1/workspaces/:id/evals/:evalId` | signed in, `workspace:edit`, in that workspace | Replace an evaluation dataset's name, scorer and rows. |
+| DELETE | `/v1/workspaces/:id/evals/:evalId` | signed in, `workspace:edit`, in that workspace | Delete an evaluation dataset and its runs. |
+| GET | `/v1/workspaces/:id/evals/:evalId/runs` | signed in, `workspace:read`, in that workspace | The latest runs of a dataset, with each row's score, newest first. |
+| POST | `/v1/workspaces/:id/evals/:evalId/runs` | signed in, `task:run`, in that workspace | Run every row of a dataset as a task: { target: "saved" \| "draft" }. Rows are scored as their tasks end. |
 | GET | `/v1/workspaces/:id/export` | signed in, `workspace:edit`, in that workspace |  |
 | POST | `/v1/workspaces/:id/files` | signed in, `task:run`, in that workspace | Upload a file for a brief's file field: the raw bytes as the body, its type as Content-Type, ?name= its file name. At most 50 MB. |
 | GET | `/v1/workspaces/:id/links` | signed in, `workspace:read`, in that workspace | Every public link in a workspace that still works, newest first, with how often each was opened. |
 | GET | `/v1/workspaces/:id/members` | signed in, `workspace:read`, in that workspace |  |
 | PUT | `/v1/workspaces/:id/members/:userId` | signed in, `member:manage` |  |
 | PUT | `/v1/workspaces/:id/permission-decider` | signed in, `workspace:edit`, in that workspace | Choose who answers "Ask first" rules in a workspace: a model role with criteria, or null for people. |
+| PUT | `/v1/workspaces/:id/place` | signed in, `workspace:edit`, in that workspace |  |
 | POST | `/v1/workspaces/:id/plan` | signed in, `workspace:read`, in that workspace | Plan a task's spend: expected cost per model step, the total at each effort, and the cheaper models or lower effort that fit a budget. |
 | GET | `/v1/workspaces/:id/policies` | signed in, `workspace:read`, in that workspace |  |
 | PUT | `/v1/workspaces/:id/policies` | signed in, `workspace:edit`, in that workspace |  |
@@ -371,7 +494,20 @@ role in that workspace. Errors are RFC 9457 problem JSON: `{ title, detail, stat
 | POST | `/v1/workspaces/:id/task-types` | signed in, `workspace:edit`, in that workspace |  |
 | PUT | `/v1/workspaces/:id/task-types/:key` | signed in, `workspace:edit`, in that workspace |  |
 | DELETE | `/v1/workspaces/:id/task-types/:key` | signed in, `workspace:edit`, in that workspace |  |
-| GET | `/v1/workspaces/:id/task-types/:key/sample` | signed in, `workspace:edit`, in that workspace | Sample data for trying a code step: the brief and step outputs of the task type's latest task. |
+| PUT | `/v1/workspaces/:id/task-types/:key/draft` | signed in, `workspace:edit`, in that workspace | Save the editor's changes as a draft. Tasks keep running the published version; the draft keeps any problems that stop publishing it. |
+| DELETE | `/v1/workspaces/:id/task-types/:key/draft` | signed in, `workspace:edit`, in that workspace | Throw the draft away. The published version stays as it is. |
+| GET | `/v1/workspaces/:id/task-types/:key/export` | signed in, `workspace:read`, in that workspace | A task type as a file, with the roles its steps call: what Export downloads and Import reads. |
+| PUT | `/v1/workspaces/:id/task-types/:key/mcp` | signed in, `workspace:edit`, in that workspace | Offer a task type as a tool at the workspace's MCP address, or stop offering it. |
+| PUT | `/v1/workspaces/:id/task-types/:key/place` | signed in, `workspace:edit`, in that workspace | File a task type in one folder with tags; it is not a new version. |
+| POST | `/v1/workspaces/:id/task-types/:key/publish` | signed in, `workspace:edit`, in that workspace | Publish the draft as the next version, with an optional note. New tasks and triggers use it from then on. |
+| PUT | `/v1/workspaces/:id/task-types/:key/run-settings` | signed in, `workspace:edit`, in that workspace | A task type's limit on tasks running at once, which finished tasks keep their contents and for how long, and minutes saved per task. |
+| GET | `/v1/workspaces/:id/task-types/:key/sample` | signed in, `workspace:edit`, in that workspace | Sample data for the editor: the brief, each step's input and output, from the task type's latest task or from `runId`. |
+| POST | `/v1/workspaces/:id/task-types/:key/test` | signed in, `workspace:edit`, in that workspace | Test the draft: start a task from it, stopping after `until` when given; pinned outputs stand in for their steps. |
+| GET | `/v1/workspaces/:id/task-types/:key/versions` | signed in, `workspace:read`, in that workspace | Every published version of a task type, newest first. |
+| GET | `/v1/workspaces/:id/task-types/:key/versions/:version` | signed in, `workspace:read`, in that workspace | One published version in full, to compare or restore. |
+| POST | `/v1/workspaces/:id/task-types/:key/versions/:version/restore` | signed in, `workspace:edit`, in that workspace | Put an old version into the draft. Nothing live changes until the draft is published. |
+| POST | `/v1/workspaces/:id/task-types/gallery/:key` | signed in, `workspace:edit`, in that workspace | Add a gallery template to a workspace; roles it calls that the workspace lacks are added unfilled. |
+| POST | `/v1/workspaces/:id/task-types/import` | signed in, `workspace:edit`, in that workspace | Add a task type from a file (`file`) or a public web address (`url`); roles it calls that the workspace lacks are added unfilled. |
 | GET | `/v1/workspaces/:id/tasks` | signed in, `workspace:read`, in that workspace | A workspace's tasks: every one in progress plus the newest finished ones; `before` (a cursor) pages back through older finished tasks. |
 | POST | `/v1/workspaces/:id/tasks` | signed in, `task:run`, in that workspace |  |
 | GET | `/v1/workspaces/:id/tasks/totals` | signed in, `workspace:read`, in that workspace | How many of a workspace's tasks started in the last `days` days (default 30) are done, waiting, running or stopped, and what they cost. |

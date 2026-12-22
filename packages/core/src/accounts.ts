@@ -194,6 +194,34 @@ export class Accounts {
     return session;
   }
 
+  /**
+   * Sign in someone the product embedding Ubyss vouches for (MVP item 52): its server signed who they are. A new
+   * person joins with the role it names (never owner); an existing one keeps the role they have.
+   */
+  async signInEmbedded(claim: { email: string; name?: string; role?: string; orgId?: string }, meta: SessionMeta = {}): Promise<{ token: string; principal: Principal }> {
+    const email = normEmail(claim.email);
+    const role = (["viewer", "runner", "editor"] as const).find((r) => r === claim.role) ?? "runner";
+    const { userId, orgId } = await this.db.tx(async (q) => {
+      const [org] = claim.orgId
+        ? await q.query<{ id: string }>(`select id from orgs where id::text = $1`, [claim.orgId])
+        : await q.query<{ id: string }>(`select id from orgs order by created_at limit 1`);
+      if (!org) throw new UbyssError(403, "Sign-in failed", "The organisation named in the sign-in doesn't exist.");
+      const [existing] = await q.query<{ id: string }>(`select id from users where email = $1`, [email]);
+      let id = existing?.id;
+      if (!id) {
+        id = newId();
+        await q.query(`insert into users (id, email, name) values ($1, $2, $3)`, [id, email, claim.name?.trim().slice(0, 100) || email.split("@")[0]]);
+      }
+      await q.query(`insert into memberships (org_id, user_id, role) values ($1, $2, $3) on conflict do nothing`, [org.id, id, role]);
+      return { userId: id, orgId: org.id };
+    });
+    const [user] = await this.db.query<{ disabled_at: Date | null }>(`select disabled_at from users where id = $1`, [userId]);
+    if (user?.disabled_at) throw new UbyssError(403, "Sign-in failed", "This account is turned off.");
+    const session = await this.startSession(userId, orgId, meta);
+    await audit(this.db, { orgId, userId }, "user.sign_in", userId, { method: "embed", ip: meta.ip ?? null });
+    return session;
+  }
+
   private async defaultOrg(userId: string): Promise<string> {
     const [m] = await this.db.query<{ org_id: string }>(
       `select org_id from memberships where user_id = $1 order by case role when 'owner' then 0 when 'editor' then 1 when 'runner' then 2 else 3 end, org_id limit 1`,

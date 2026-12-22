@@ -33,6 +33,13 @@ export interface RunRow {
   resumes?: number;
   /** The budget plan the task was started with (COST-008). */
   plan?: TaskPlanInput | null;
+  /** A test run from the editor (MVP item 21): started from the draft, and pins stand in for steps. */
+  test?: boolean;
+  /** Held back by a limit on tasks running at once (MVP item 43): since when, and whose limit. */
+  held_since?: Date | null;
+  held_by?: "organisation" | "task type" | null;
+  /** When retention removed its contents (MVP item 44); the row, its cost and timings stay. */
+  pruned_at?: Date | null;
   created_by: string | null;
   created_at: Date;
   started_at: Date | null;
@@ -154,6 +161,9 @@ export function toRunSummary(row: RunListRow): RunSummaryDto {
     finishedAt: iso(row.finished_at),
     error: row.error,
     ...(num(row.resumes) ? { resumes: num(row.resumes) } : {}),
+    ...(row.test ? { test: true as const } : {}),
+    ...(row.held_since && row.held_by && row.status === "queued" ? { held: { by: row.held_by, since: iso(row.held_since)! } } : {}),
+    ...(row.pruned_at ? { prunedAt: iso(row.pruned_at)! } : {}),
     ...(row.created_by && row.created_by_name ? { createdBy: { id: row.created_by, name: row.created_by_name } } : {}),
   };
 }

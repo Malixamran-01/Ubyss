@@ -122,6 +122,16 @@ const screens: { name: string; path: () => string; then?: (page: Page) => Promis
       await expect(p.getByRole("button", { name: "Add to your catalogue" })).toBeVisible();
     },
   },
+  {
+    name: "Connections, add your own, one connection",
+    path: () => "/connections",
+    then: async (p) => {
+      await p.getByRole("button", { name: "Add a connection" }).click();
+      await p.getByRole("button", { name: "Add your own" }).click();
+      await p.getByRole("group", { name: "Save it" }).getByRole("button", { name: "Just this connection" }).click();
+      await expect(p.getByPlaceholder("Search modules")).toBeVisible();
+    },
+  },
   { name: "Trace", path: () => `/workspaces/${ids().workspaceId}/tasks/${ids().taskId}/trace` },
   {
     name: "Trace, step open",
@@ -132,6 +142,7 @@ const screens: { name: string; path: () => string; then?: (page: Page) => Promis
   { name: "Insights, spend as a table", path: () => "/insights", then: (p) => p.getByRole("button", { name: "Show as table" }).click() },
   { name: "Insights, audit trail", path: () => "/insights", then: (p) => p.getByRole("tab", { name: "Audit trail" }).click() },
   { name: "Insights, map", path: () => "/insights", then: (p) => p.getByRole("tab", { name: "Map" }).click() },
+  { name: "Insights, task types", path: () => "/insights", then: (p) => p.getByRole("tab", { name: "Task types" }).click() },
   {
     name: "Workspace settings, new trigger",
     path: () => `/workspaces/${ids().workspaceId}/settings`,
@@ -218,9 +229,23 @@ const screens: { name: string; path: () => string; then?: (page: Page) => Promis
   { name: "Activity", path: () => `/workspaces/${ids().workspaceId}/activity` },
   { name: "Workspace settings", path: () => `/workspaces/${ids().workspaceId}/settings` },
   { name: "Settings, account", path: () => "/settings" },
-  { name: "Settings, security", path: () => "/settings", then: (p) => p.getByRole("button", { name: "Security" }).click() },
+  { name: "Settings, security", path: () => "/settings", then: (p) => p.getByRole("button", { name: "Security", exact: true }).click() },
   { name: "Settings, notifications", path: () => "/settings", then: (p) => p.getByRole("button", { name: "Notifications" }).click() },
   { name: "Settings, members", path: () => "/settings", then: (p) => p.getByRole("button", { name: "Members" }).click() },
+  { name: "Settings, operations", path: () => "/settings?tab=operations" },
+  {
+    name: "Settings, operations, add log stream",
+    path: () => "/settings?tab=operations",
+    then: (p) => p.getByRole("button", { name: "Add log stream" }).click(),
+  },
+  { name: "Settings, secret stores", path: () => "/settings?tab=secret-stores" },
+  {
+    name: "Settings, secret stores, add",
+    path: () => "/settings?tab=secret-stores",
+    then: (p) => p.getByRole("button", { name: "Add secret store" }).click(),
+  },
+  { name: "Settings, security check", path: () => "/settings?tab=security-check" },
+  { name: "Settings, Git", path: () => "/settings?tab=git" },
   { name: "Settings, single sign-on", path: () => "/settings", then: (p) => p.getByRole("button", { name: "Single sign-on" }).click() },
   { name: "Settings, tokens", path: () => "/settings", then: (p) => p.getByRole("button", { name: "Access tokens" }).click() },
   { name: "Settings, devices", path: () => "/settings", then: (p) => p.getByRole("button", { name: "Devices" }).click() },

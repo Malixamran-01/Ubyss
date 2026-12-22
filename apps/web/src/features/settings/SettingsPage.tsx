@@ -5,6 +5,8 @@ import { useState } from "react";
 import { api } from "../../lib/api";
 import { authKey, replaceSession, useCan, useMe } from "../../lib/auth";
 import { DevicesSection } from "./DevicesSection";
+import { OperationsSection } from "./OperationsSection";
+import { GitSection, SecretStoresSection, SecurityCheckSection } from "./AdminSection";
 import { DictationSection } from "./DictationSection";
 import { FeedbackSection } from "./FeedbackSection";
 import { VariablesPanel } from "./VariablesPanel";
@@ -23,11 +25,12 @@ import {
   Input,
   PageHeader,
   Pill,
-  Select, Info,
+  Select, Info, ScrollRow,
 } from "../../ui";
 import { NotificationsSection } from "./NotificationsSection";
 import { SecuritySection } from "./SecuritySection";
 import { useKept } from "../../lib/kept";
+import { CheckIcon, WarnIcon } from "../../ui/icons";
 
 const ROLE_HELP: Record<RoleName, string> = {
   owner: "Everything, including members and the organisation",
@@ -52,6 +55,10 @@ export const SCOPES: { value: PermissionName; label: string; help?: string }[] =
 
 type Tab =
   | "account"
+  | "operations"
+  | "secret-stores"
+  | "security-check"
+  | "git"
   | "security"
   | "notifications"
   | "members"
@@ -90,7 +97,7 @@ function AccountSection() {
   return (
     <div className="grid gap-4 lg:grid-cols-2">
       <Card as="section" className="flex flex-col gap-4 p-5">
-        <h2 className="m-0 text-[15px] font-semibold">Profile</h2>
+        <h3 className="m-0 text-[15px] font-medium">Profile</h3>
         <form
           className="flex flex-col gap-3"
           onSubmit={(e) => {
@@ -128,9 +135,9 @@ function AccountSection() {
       </Card>
 
       <Card as="section" className="flex flex-col gap-4 p-5">
-        <h2 className="m-0 text-[15px] font-semibold">
+        <h3 className="m-0 text-[15px] font-medium">
           {me.user.hasPassword ? "Change password" : "Set a password"}
-        </h2>
+        </h3>
         <form
           className="flex flex-col gap-3"
           onSubmit={(e) => {
@@ -169,8 +176,9 @@ function AccountSection() {
           </Field>
           <ErrorNote error={changePw.error} />
           {changePw.isSuccess ? (
-            <p className="m-0 text-[13px] font-semibold text-good">
-              Password changed.
+            <p role="status" className="m-0 flex items-center gap-1.5 text-[13px] text-ink">
+              <CheckIcon size={14} className="text-good" />
+              Password changed
             </p>
           ) : null}
           <Button
@@ -186,7 +194,7 @@ function AccountSection() {
       </Card>
 
       <Card as="section" className="flex flex-col gap-3 p-5 lg:col-span-2">
-        <h2 className="m-0 text-[15px] font-semibold">Organisations</h2>
+        <h3 className="m-0 text-[15px] font-medium">Organisations</h3>
         <ul className="m-0 flex list-none flex-col gap-0 p-0">
           {me.orgs.map((o) => (
             <li
@@ -297,13 +305,26 @@ function MembersSection() {
   return (
     <div className="flex flex-wrap items-start gap-6">
       <div className="flex min-w-0 flex-[999_1_520px] flex-col gap-3">
-        <div className="overflow-x-auto rounded-[14px] border border-line bg-surface">
+        <div className="overflow-x-auto rounded-xl border border-line bg-surface">
           <table className="w-full min-w-[560px] border-collapse text-[13px]">
             <thead>
               <tr className="bg-surface-2 text-left text-xs text-muted">
-                <th className="px-4 py-3 font-semibold">Person</th>
-                <th className="px-2 py-3 font-semibold">Role</th>
-                <th className="px-2 py-3 font-semibold">Last sign-in</th>
+                <th className="px-4 py-3 font-medium">Person</th>
+                <th className="px-2 py-3 font-medium">
+                  <span className="inline-flex items-center gap-1.5">
+                    Role
+                    <Info label="About roles">
+                      <ul className="m-0 flex list-none flex-col gap-1 p-0">
+                        {(Object.keys(ROLE_HELP) as RoleName[]).map((r) => (
+                          <li key={r}>
+                            <span className="capitalize">{r}</span>: {ROLE_HELP[r]}
+                          </li>
+                        ))}
+                      </ul>
+                    </Info>
+                  </span>
+                </th>
+                <th className="px-2 py-3 font-medium">Last sign-in</th>
                 <th className="px-4 py-3" />
               </tr>
             </thead>
@@ -418,19 +439,12 @@ function MembersSection() {
             </div>
           ) : null}
         </Modal>
-        <ul className="m-0 grid list-none grid-cols-2 gap-2 p-0 text-xs text-muted">
-          {(Object.keys(ROLE_HELP) as RoleName[]).map((r) => (
-            <li key={r}>
-              <strong className="text-ink-2">{r}</strong>: {ROLE_HELP[r]}
-            </li>
-          ))}
-        </ul>
       </div>
 
       {canManage ? (
         <aside className="flex max-w-[380px] flex-[1_1_300px] flex-col gap-3.5">
-          <Card as="section" className="flex flex-col gap-3 p-[18px]">
-            <h2 className="m-0 text-[15px] font-semibold">Invite someone</h2>
+          <Card as="section" className="flex flex-col gap-3 p-5">
+            <h3 className="m-0 text-[15px] font-medium">Invite someone</h3>
             <form
               className="flex flex-col gap-3"
               onSubmit={(e) => {
@@ -479,40 +493,33 @@ function MembersSection() {
               </Button>
             </form>
             {link ? (
-              <div className="flex flex-col gap-2 rounded-[10px] border border-good bg-good-soft p-3">
-                <span className="text-xs font-semibold text-good">
-                  Send this link. It works once and expires in 7 days; it will
-                  not be shown again.
-                </span>
-                <code className="font-mono text-xs break-all text-ink">
-                  {link}
-                </code>
-                <Button
-                  size="sm"
-                  className="self-start"
-                  onClick={() => void navigator.clipboard.writeText(link)}
-                >
-                  Copy link
-                </Button>
-              </div>
+              <OneTimeValue value={link} copy="Copy link" note="Works once, for 7 days. Shown only now" />
             ) : null}
           </Card>
           {invites.data && invites.data.length > 0 ? (
-            <Card as="section" className="flex flex-col gap-2 p-[18px]">
-              <h2 className="m-0 text-[15px] font-semibold">Pending invites</h2>
+            <Card as="section" className="flex flex-col gap-2 p-5">
+              <h3 className="m-0 text-[15px] font-medium">Pending invites</h3>
               {invites.data.map((i) => (
                 <div key={i.id} className="flex items-center gap-2 text-[13px]">
                   <span className="flex-1 truncate">
                     {i.email ?? "Anyone with the link"}
                   </span>
                   <Pill>{i.role}</Pill>
-                  <button
-                    type="button"
-                    className="text-xs font-semibold text-bad hover:underline"
-                    onClick={() => revoke.mutate(i.id)}
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="!text-bad"
+                    onClick={() => {
+                      void confirmAction({
+                        title: "Revoke this invite?",
+                        body: "The link stops working at once.",
+                        confirm: "Revoke",
+                        danger: true,
+                      }).then((ok) => ok && revoke.mutate(i.id));
+                    }}
                   >
-                    Revoke
-                  </button>
+                    Revoke…
+                  </Button>
                 </div>
               ))}
             </Card>
@@ -562,7 +569,7 @@ function TokensSection() {
             <code className="font-mono text-xs">Authorization: Bearer cnc_…</code>
           </Info>
         </p>
-        <div className="overflow-hidden rounded-[14px] border border-line bg-surface">
+        <div className="overflow-hidden rounded-xl border border-line bg-surface">
           {tokens.data?.map((t, i) => (
             <div
               key={t.id}
@@ -572,22 +579,21 @@ function TokensSection() {
               )}
             >
               <span className="flex min-w-[200px] flex-1 flex-col gap-0.5">
-                <span className="text-sm font-semibold">{t.name}</span>
+                <span className="text-sm font-medium">{t.name}</span>
                 <span className="font-mono text-xs text-muted">
                   {t.prefix}…
                 </span>
               </span>
-              <span className="flex max-w-[320px] flex-wrap gap-1">
-                {t.scopes.map((s) => (
-                  <Pill key={s}>{s}</Pill>
-                ))}
+              <span className="max-w-[320px] truncate text-xs text-ink-2" title={t.scopes.join(", ")}>
+                {t.scopes.map((s) => SCOPES.find((x) => x.value === s)?.label ?? s).join(", ")}
               </span>
               <span className="w-28 text-right text-xs text-muted">
                 {t.lastUsedAt ? `used ${ago(t.lastUsedAt)}` : "never used"}
               </span>
-              <button
-                type="button"
-                className="text-xs font-semibold text-bad hover:underline"
+              <Button
+                size="sm"
+                variant="ghost"
+                className="!text-bad"
                 onClick={() => {
                   void confirmAction({
                     title: `Revoke ${t.name}?`,
@@ -597,20 +603,20 @@ function TokensSection() {
                   }).then((ok) => ok && revoke.mutate(t.id));
                 }}
               >
-                Revoke
-              </button>
+                Revoke…
+              </Button>
             </div>
           ))}
           {tokens.data?.length === 0 ? (
             <p className="m-0 px-4 py-6 text-center text-[13px] text-muted">
-              No tokens yet.
+              No tokens yet
             </p>
           ) : null}
         </div>
       </div>
       <aside className="flex max-w-[380px] flex-[1_1_300px] flex-col gap-3.5">
-        <Card as="section" className="flex flex-col gap-3 p-[18px]">
-          <h2 className="m-0 text-[15px] font-semibold">Create a token</h2>
+        <Card as="section" className="flex flex-col gap-3 p-5">
+          <h3 className="m-0 text-[15px] font-medium">Create a token</h3>
           <form
             className="flex flex-col gap-3"
             onSubmit={(e) => {
@@ -681,21 +687,7 @@ function TokensSection() {
             </Button>
           </form>
           {made ? (
-            <div className="flex flex-col gap-2 rounded-[10px] border border-good bg-good-soft p-3">
-              <span className="text-xs font-semibold text-good">
-                Copy it now. It will not be shown again.
-              </span>
-              <code className="font-mono text-xs break-all text-ink">
-                {made}
-              </code>
-              <Button
-                size="sm"
-                className="self-start"
-                onClick={() => void navigator.clipboard.writeText(made)}
-              >
-                Copy token
-              </Button>
-            </div>
+            <OneTimeValue value={made} copy="Copy token" note="Shown only now" />
           ) : null}
         </Card>
       </aside>
@@ -703,84 +695,175 @@ function TokensSection() {
   );
 }
 
+/** A link or token shown once: the value, a copy button, and when it stops being shown. */
+function OneTimeValue({ value, copy, note }: { value: string; copy: string; note: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="flex flex-col gap-2.5 rounded-lg border border-line bg-raised p-3">
+      <code className="font-mono text-xs break-all text-ink">{value}</code>
+      <div className="flex items-center gap-3">
+        <Button
+          size="sm"
+          onClick={() =>
+            void navigator.clipboard.writeText(value).then(() => {
+              setCopied(true);
+              setTimeout(() => setCopied(false), 1600);
+            })
+          }
+        >
+          {copied ? "Copied" : copy}
+        </Button>
+        <span className="flex items-center gap-1.5 text-xs text-muted">
+          <WarnIcon size={14} className="text-warn-ink" />
+          {note}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+type Group = { label: string; items: { key: Tab; label: string }[] };
+
 export function SettingsPage() {
   const [kept, setTab] = useKept<Tab>("settings:tab", "account");
-  // A pairing code from the desktop app's tray opens on Devices, with the code filled in.
-  // ?tab=feedback (the link in a feedback email) opens that tab; a pairing code opens Devices.
+  // ?tab=feedback (the link in a feedback email) opens that tab; a pairing code from the tray opens Devices.
   const asked = new URLSearchParams(location.search).get("tab") as Tab | null;
-  const tab: Tab = asked ?? (new URLSearchParams(location.search).has("pair") && kept === "account" ? "devices" : kept);
+  const wanted: Tab = asked ?? (new URLSearchParams(location.search).has("pair") && kept === "account" ? "devices" : kept);
   const me = useMe();
   const canManageOrg = useCan("org:manage");
   const canEditWorkflows = useCan("workspace:edit");
-  const tabs: { key: Tab; label: string }[] = [
-    { key: "account", label: "Account" },
-    { key: "security", label: "Security" },
-    { key: "notifications", label: "Notifications" },
-    { key: "members", label: "Members" },
-    { key: "tokens", label: "Access tokens" },
-    { key: "devices", label: "Devices" },
-    // Editors read the organisation's variables; owners change them.
-    ...(canEditWorkflows ? [{ key: "variables" as const, label: "Variables" }] : []),
-    // Only owners manage how people sign in.
-    ...(canManageOrg ? [{ key: "sso" as const, label: "Single sign-on" }] : []),
-    // Only owners download or remove on-device speech for the server.
-    ...(canManageOrg ? [{ key: "dictation" as const, label: "Dictation" }] : []),
-    // Owners read what testers send and the errors Ubyss caught.
-    ...(canManageOrg ? [{ key: "feedback" as const, label: "Feedback" }] : []),
+  const groups: Group[] = [
+    {
+      label: "You",
+      items: [
+        { key: "account", label: "Account" },
+        { key: "security", label: "Security" },
+        { key: "notifications", label: "Notifications" },
+        { key: "devices", label: "Devices" },
+        { key: "tokens", label: "Access tokens" },
+      ],
+    },
+    {
+      label: "Organisation",
+      items: [
+        { key: "members", label: "Members" },
+        // Editors read the organisation's variables; owners change them.
+        ...(canEditWorkflows ? [{ key: "variables" as const, label: "Variables" }] : []),
+        // Owners set how many tasks run at once and where the audit trail goes.
+        ...(canManageOrg ? [{ key: "operations" as const, label: "Operations" }] : []),
+        // Owners download or remove on-device speech for the server.
+        ...(canManageOrg ? [{ key: "dictation" as const, label: "Dictation" }] : []),
+        // Owners read what testers send and the errors Ubyss caught.
+        ...(canManageOrg ? [{ key: "feedback" as const, label: "Feedback" }] : []),
+      ],
+    },
+    // Owners decide how people sign in, where secrets live, and keep workspaces in Git.
+    ...(canManageOrg
+      ? [
+          {
+            label: "Access and code",
+            items: [
+              { key: "sso" as const, label: "Single sign-on" },
+              { key: "secret-stores" as const, label: "Secret stores" },
+              { key: "security-check" as const, label: "Security check" },
+              { key: "git" as const, label: "Git" },
+            ],
+          },
+        ]
+      : []),
   ];
+  const all = groups.flatMap((g) => g.items);
+  const tab: Tab = all.some((t) => t.key === wanted) ? wanted : "account";
+  const current = all.find((t) => t.key === tab)!;
+  const pick = (key: Tab) => {
+    if (asked) history.replaceState(null, "", location.pathname);
+    setTab(key);
+  };
   return (
-    <main className="flex-1 flex flex-col gap-5 px-4 py-5 md:px-9 md:py-7">
-      <PageHeader
-        title="Settings"
-        subtitle={`${me.user.name} · ${me.org.name} · ${me.role}`}
-      />
-      <nav
+    <main className="flex flex-1 flex-col gap-6 px-4 py-5 md:px-8 md:py-7">
+      <PageHeader title="Settings" subtitle={`${me.user.name} · ${me.org.name} · ${me.role}`} />
+      {/* Under 1024 px the sections are one row of tabs that scrolls sideways. */}
+      <ScrollRow
         aria-label="Settings sections"
-        className="no-scrollbar flex gap-6 overflow-x-auto whitespace-nowrap border-b border-line"
+        active={tab}
+        wrapClassName="lg:hidden"
+        className="gap-5 border-b border-line"
       >
-        {tabs.map((t) => (
+        {all.map((t) => (
           <button
             key={t.key}
             type="button"
             aria-current={tab === t.key ? "page" : undefined}
-            onClick={() => {
-              if (asked) history.replaceState(null, "", location.pathname);
-              setTab(t.key);
-            }}
+            onClick={() => pick(t.key)}
             className={cx(
-              "-mb-px border-b-2 px-0.5 py-2.5 text-sm",
-              tab === t.key
-                ? "border-accent font-semibold text-accent-ink"
-                : "border-transparent text-ink-2 hover:text-ink",
+              "-mb-px shrink-0 border-b-2 py-2.5 text-sm transition-colors",
+              tab === t.key ? "border-chart text-ink" : "border-transparent text-ink-2 hover:text-ink",
             )}
           >
             {t.label}
           </button>
         ))}
-      </nav>
-      {tab === "account" ? (
-        <AccountSection />
-      ) : tab === "security" ? (
-        <SecuritySection />
-      ) : tab === "notifications" ? (
-        <NotificationsSection />
-      ) : tab === "members" ? (
-        <MembersSection />
-      ) : tab === "sso" ? (
-        <SsoSection />
-      ) : tab === "devices" ? (
-        <DevicesSection />
-      ) : tab === "dictation" ? (
-        <DictationSection />
-      ) : tab === "variables" && canEditWorkflows ? (
-        <div className="max-w-[860px]">
-          <VariablesPanel canEdit={canManageOrg} />
-        </div>
-      ) : tab === "feedback" && canManageOrg ? (
-        <FeedbackSection />
-      ) : (
-        <TokensSection />
-      )}
+      </ScrollRow>
+      <div className="flex min-w-0 items-start gap-10">
+        <nav
+          aria-label="Settings sections"
+          className="sticky top-[calc(var(--bar-h,0px)+24px)] hidden w-52 shrink-0 flex-col gap-5 lg:flex"
+        >
+          {groups.map((g) => (
+            <div key={g.label} className="flex flex-col gap-0.5">
+              <span className="px-3 pb-1 text-xs text-muted">{g.label}</span>
+              {g.items.map((t) => (
+                <button
+                  key={t.key}
+                  type="button"
+                  aria-current={tab === t.key ? "page" : undefined}
+                  onClick={() => pick(t.key)}
+                  className={cx(
+                    "flex h-8 items-center rounded-lg px-3 text-left text-sm transition-colors",
+                    tab === t.key
+                      ? "bg-selected text-ink shadow-[inset_0_0_0_1px_var(--accent-line)]"
+                      : "text-ink-2 hover:bg-surface-2 hover:text-ink",
+                  )}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          ))}
+        </nav>
+        <section aria-label={current.label} className="flex min-w-0 max-w-[1000px] flex-1 flex-col gap-4">
+          <h2 className="m-0 text-lg font-medium max-lg:sr-only">{current.label}</h2>
+          {tab === "account" ? (
+            <AccountSection />
+          ) : tab === "security" ? (
+            <SecuritySection />
+          ) : tab === "notifications" ? (
+            <NotificationsSection />
+          ) : tab === "members" ? (
+            <MembersSection />
+          ) : tab === "sso" ? (
+            <SsoSection />
+          ) : tab === "devices" ? (
+            <DevicesSection />
+          ) : tab === "dictation" ? (
+            <DictationSection />
+          ) : tab === "variables" ? (
+            <VariablesPanel canEdit={canManageOrg} />
+          ) : tab === "operations" ? (
+            <OperationsSection />
+          ) : tab === "secret-stores" ? (
+            <SecretStoresSection />
+          ) : tab === "security-check" ? (
+            <SecurityCheckSection />
+          ) : tab === "git" ? (
+            <GitSection />
+          ) : tab === "feedback" ? (
+            <FeedbackSection />
+          ) : (
+            <TokensSection />
+          )}
+        </section>
+      </div>
     </main>
   );
 }

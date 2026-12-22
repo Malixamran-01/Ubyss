@@ -1,6 +1,7 @@
 {
   "name": "ubyss",
   "private": true,
+  "license": "UNLICENSED",
   "version": "0.1.0",
   "description": "Open-source control plane where models, agents, workflow engines and knowledge work together as one team.",
   "type": "module",

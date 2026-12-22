@@ -69,9 +69,9 @@ export interface ModelInfo {
   pricing?: Pricing;
   /**
    * What the model makes. Omitted means text only. A model listed with
-   * "image" can be the role behind an image step, and so on.
+   * "image" can be the role behind an image step, and so on. "embedding" marks a model only for vector steps.
    */
-  makes?: ("text" | MediaKind)[];
+  makes?: ("text" | MediaKind | "embedding")[];
   /** Flat prices for media, when the provider charges per item rather than per token. */
   mediaPricing?: { perImageUsd?: number; perSecondUsd?: number; perMCharsUsd?: number };
   /** Filled in by Ubyss from the model catalog when the module does not say. */
@@ -94,6 +94,36 @@ export interface ChatMessage {
    * says it `reads` them; text files are put in `content` instead.
    */
   attachments?: MediaFile[];
+  /** An assistant turn that called tools (MVP item 37): the calls, in order. */
+  toolCalls?: ModelToolCall[];
+  /** A user turn carrying what those calls returned. */
+  toolResults?: { id: string; content: string; isError?: boolean }[];
+}
+
+/** Texts to turn into vectors, in order (MVP item 38). */
+export interface EmbedRequest {
+  model: string;
+  input: string[];
+}
+
+export interface EmbedResult {
+  /** One vector per input, in the same order. */
+  vectors: number[][];
+  model: string;
+  usage: { inputTokens: number };
+}
+
+/** A tool the model may call (MVP item 37). */
+export interface ModelTool {
+  name: string;
+  description?: string;
+  inputSchema: Record<string, unknown>;
+}
+
+export interface ModelToolCall {
+  id: string;
+  name: string;
+  args: Record<string, unknown>;
 }
 
 export interface GenerateRequest {
@@ -108,10 +138,14 @@ export interface GenerateRequest {
    * approval decider needs. Modules whose models cannot take it ignore it.
    */
   temperature?: number;
+  /** Tools the model may call. Only sent to a module whose port says `toolCalling`. */
+  tools?: ModelTool[];
 }
 
 export interface GenerateResult {
   text: string;
+  /** The tools the model asked to call, when the request offered some. */
+  toolCalls?: ModelToolCall[];
   model: string;
   usage: {
     inputTokens: number;
@@ -173,6 +207,10 @@ export interface ModelPortV1 {
    * leave it out, and steps that ask them for media fail before any spend.
    */
   generateMedia?(req: MediaRequest, ctx: CallContext): Promise<MediaResult>;
+  /** True when generate takes `tools` and returns `toolCalls` natively; otherwise Ubyss uses a JSON protocol. */
+  toolCalling?: boolean;
+  /** Turn texts into vectors for search (MVP item 38). Optional: modules without embedding models leave it out. */
+  embed?(req: EmbedRequest, ctx: CallContext): Promise<EmbedResult>;
   /**
    * The files this module can hand its models with a message (ChatMessage.attachments). A module that leaves it
    * out is never sent files: a step that attaches one fails before any spend, instead of the files being dropped.
@@ -200,16 +238,58 @@ export interface FileInput {
 
 // ----------------------------------------------------------------- Tool port
 
+/**
+ * A typed field of a tool's action (MVP item 35): what the editor shows instead of a free argument. A field with
+ * `dynamic` has its choices loaded live from the account (`options`), reloaded when a field in `dependsOn` changes.
+ * Every field also takes a template, so a task can fill it.
+ */
+export interface ToolField {
+  key: string;
+  label: string;
+  type: "text" | "longtext" | "number" | "boolean" | "select";
+  required?: boolean;
+  help?: string;
+  /** Fixed choices for a select. */
+  choices?: { value: string; label: string }[];
+  /** Choices come from the account, through ToolPortV1.options. */
+  dynamic?: boolean;
+  /** Fields whose values the live choices depend on. */
+  dependsOn?: string[];
+}
+
+export interface ToolOption {
+  value: string;
+  label: string;
+}
+
 export interface ToolInfo {
   name: string;
   description?: string;
   inputSchema: Record<string, unknown>;
   /** Writes default to sensitive until reviewed (SRS 5.1). */
   sensitive?: boolean;
+  /** A short name for people, like "Post a message". */
+  label?: string;
+  /** Typed fields, in order, for the editor (MVP item 35). */
+  fields?: ToolField[];
+}
+
+/** An input schema from typed fields: numbers and booleans may still come as text from a template. */
+export function schemaOfFields(fields: ToolField[]): Record<string, unknown> {
+  return {
+    type: "object",
+    additionalProperties: false,
+    required: fields.filter((f) => f.required).map((f) => f.key),
+    properties: Object.fromEntries(
+      fields.map((f) => [f.key, { ...(f.type === "number" ? { type: ["number", "string"] } : f.type === "boolean" ? { type: ["boolean", "string"] } : { type: "string" }), description: f.help ?? f.label }]),
+    ),
+  };
 }
 
 export interface ToolPortV1 {
   listTools(): Promise<ToolInfo[]>;
+  /** Live choices for a dynamic field, given the values already chosen (MVP item 35). */
+  options?(tool: string, field: string, values: Record<string, string>, ctx: { signal?: AbortSignal }): Promise<ToolOption[]>;
   call(name: string, args: Record<string, unknown>, ctx: CallContext): Promise<{ data: unknown; files?: MediaFile[] }>;
 }
 
@@ -523,8 +603,8 @@ export interface TriggerReceipt {
 }
 
 export interface TriggerPortV1 {
-  /** The other system calls Ubyss's address, or Ubyss asks it every minute. */
-  receiveMode: "webhook" | "poll";
+  /** The other system calls Ubyss's address, Ubyss asks it every minute, or events come in through the connection's chat channel. */
+  receiveMode: "webhook" | "poll" | "channel";
   /** The kinds of event it can send, each with a sample. */
   eventTypes(): TriggerEventType[];
   /** Check and read a webhook request. Throws an auth error when its signature is wrong. */

@@ -419,4 +419,6 @@ export function megaModule(open: (email: string, password: string) => Promise<Me
 export const mega: UbyssModule = megaModule();
 
 /** Every cloud storage module. */
-export const cloudStorage: UbyssModule[] = [s3Storage, webdavStorage, googleDrive, dropbox, oneDrive, mega];
+export { googleSheets, googleDriveFiles } from "./google-watch";
+import { googleDriveFiles, googleSheets } from "./google-watch";
+export const cloudStorage: UbyssModule[] = [s3Storage, webdavStorage, googleDrive, dropbox, oneDrive, mega, googleSheets, googleDriveFiles];

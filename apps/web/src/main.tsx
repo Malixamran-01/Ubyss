@@ -1,3 +1,4 @@
+import { loadBrand } from "./ui/brand";
 import "./lib/legacy-storage";
 import { ConnectAgentPage } from "./features/connect/ConnectAgentPage";
 import { reportError } from "./lib/feedback";
@@ -126,6 +127,21 @@ const routeTree = root.addChildren([
   }),
   createRoute({
     getParentRoute: () => root,
+    path: "/f/$token",
+    component: () => null,
+  }),
+  createRoute({
+    getParentRoute: () => root,
+    path: "/r/$token",
+    component: () => null,
+  }),
+  createRoute({
+    getParentRoute: () => root,
+    path: "/c/$token",
+    component: () => null,
+  }),
+  createRoute({
+    getParentRoute: () => root,
     path: "/reset/$token",
     component: () => <Navigate to="/" />,
   }),
@@ -162,6 +178,9 @@ const routeTree = root.addChildren([
       getParentRoute: () => workspace,
       path: "/workflows/$key",
       component: WorkflowEditor,
+      // ?run=<task id> opens the editor with that task's brief and step outputs as its data, to debug it.
+      validateSearch: (s: Record<string, unknown>): { run?: string } =>
+        typeof s.run === "string" && s.run ? { run: s.run } : {},
     }),
     createRoute({
       getParentRoute: () => workspace,
@@ -193,6 +212,8 @@ const router = createRouter({
 });
 
 markDesktop();
+// The name, logo and accent this server shows (MVP item 52).
+loadBrand();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

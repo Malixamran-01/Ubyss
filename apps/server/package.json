@@ -29,6 +29,7 @@
     "@ubyss/module-telegram": "*",
     "@ubyss/module-github": "*",
     "@ubyss/module-feed": "*",
+    "@ubyss/module-database-rows": "*",
     "@ubyss/module-signed-webhook": "*",
     "@ubyss/module-email": "*",
     "@ubyss/module-sidecar-dock": "*",

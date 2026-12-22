@@ -83,10 +83,10 @@ export function NotificationsSection() {
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
       <Card as="section" aria-labelledby="n-where" className="flex flex-col p-5">
-        <h2 id="n-where" className="m-0 mb-1 text-[15px] font-semibold">
+        <h3 id="n-where" className="m-0 mb-2 flex items-center gap-1.5 text-[15px] font-medium">
           Where you hear about things
-        </h2>
-        <p className="m-0 mb-2 text-xs text-muted">Everything lands in your inbox. These add a nudge on top.</p>
+          <Info label="About where you hear about things">Everything lands in your inbox. These add a nudge on top</Info>
+        </h3>
 
         <Row
           title={
@@ -181,9 +181,9 @@ export function NotificationsSection() {
       <div className="flex flex-col gap-4">
         <Card as="section" aria-labelledby="n-quiet" className="flex flex-col gap-3 p-5">
           <div className="flex items-center justify-between gap-2">
-            <h2 id="n-quiet" className="m-0 text-[15px] font-semibold">
+            <h3 id="n-quiet" className="m-0 text-[15px] font-medium">
               Quiet hours
-            </h2>
+            </h3>
             {quietNow && <Pill tone="accent">Quiet now</Pill>}
           </div>
           <label className="flex items-center gap-2 text-[13px] font-semibold">
@@ -216,17 +216,18 @@ export function NotificationsSection() {
               />
             </div>
           )}
-          <p className="m-0 text-xs text-muted">
-            Ordinary items wait until quiet hours end. Safety checks still ring. Times are in {prefs.timeZone === zone ? zone : `${prefs.timeZone} (this browser is in ${zone})`}.
+          <p className="m-0 flex items-center gap-1.5 text-xs text-muted">
+            Times in {prefs.timeZone === zone ? zone : `${prefs.timeZone} (this browser: ${zone})`}
+            <Info label="About quiet hours">Ordinary items wait until quiet hours end. Safety checks still ring</Info>
           </p>
         </Card>
 
         <Card as="section" aria-labelledby="n-rules" className="flex flex-col gap-2 p-5">
-          <h2 id="n-rules" className="flex items-center gap-1.5 m-0 text-[15px] font-semibold">
+          <h3 id="n-rules" className="flex items-center gap-1.5 m-0 text-[15px] font-medium">
             Per workspace
             <Info label="About per workspace">How loud each workspace may be for you. Nothing is ever hidden from the inbox.</Info>
-          </h2>
-          {workspaces.data?.length === 0 && <p className="m-0 text-[13px] text-muted">No workspaces yet.</p>}
+          </h3>
+          {workspaces.data?.length === 0 && <p className="m-0 text-[13px] text-muted">No workspaces yet</p>}
           {workspaces.data?.map((w) => (
             <div key={w.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-line-soft py-2 last:border-b-0">
               <label htmlFor={`rule-${w.id}`} className="text-[13px] font-medium">

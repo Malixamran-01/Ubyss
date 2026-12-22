@@ -1,4 +1,4 @@
-import { NodeCallError, type CallContext, type GenerateRequest, type GenerateResult, type ModelInfo } from "@ubyss/contract";
+import { NodeCallError, type CallContext, type EmbedRequest, type EmbedResult, type GenerateRequest, type GenerateResult, type ModelInfo } from "@ubyss/contract";
 import { defineModule, httpError, requireString, statusForError, type ModuleContext } from "@ubyss/module-sdk";
 export { modelStudioMedia } from "./model-studio";
 import { describeModel, generateMedia } from "./media";
@@ -33,6 +33,8 @@ export default defineModule({
         model: {
           listModels: () => client.listModels(),
           generate: (req, call) => client.generate(req, call),
+          toolCalling: true,
+          embed: (req, call) => client.embed(req, call),
           // Images as data URIs work on OpenAI, OpenRouter, Ollama and LM Studio; PDFs only on hosted APIs.
           reads: { image: true, pdf: !ctx.config.localPreset },
           generateMedia: (req, call) =>
@@ -118,10 +120,16 @@ class OpenAICompatibleClient {
       throw new NodeCallError("invalid_request", "A model and at least one message are required.", false);
     }
 
-    const messages = [
+    type Wire = { role: string; content: unknown; tool_calls?: unknown; tool_call_id?: string };
+    const messages: Wire[] = [
       ...(req.system ? [{ role: "system", content: req.system }] : []),
-      ...req.messages.map((m) =>
-        m.attachments?.length
+      ...req.messages.flatMap((m): Wire[] =>
+        // A turn that called tools, and one "tool" message per result (MVP item 37).
+        m.toolCalls?.length
+          ? [{ role: "assistant", content: m.content || null, tool_calls: m.toolCalls.map((c) => ({ id: c.id, type: "function", function: { name: c.name, arguments: JSON.stringify(c.args) } })) }]
+          : m.toolResults?.length
+            ? m.toolResults.map((r) => ({ role: "tool", tool_call_id: r.id, content: r.content }))
+            : [m.attachments?.length
           ? {
               role: m.role,
               content: [
@@ -133,7 +141,7 @@ class OpenAICompatibleClient {
                 { type: "text", text: m.content },
               ],
             }
-          : { role: m.role, content: m.content },
+          : { role: m.role, content: m.content }],
       ),
     ];
     const body: Record<string, unknown> = {
@@ -144,6 +152,7 @@ class OpenAICompatibleClient {
       stream_options: { include_usage: true },
     };
     if (req.responseFormat === "json") body.response_format = { type: "json_object" };
+    if (req.tools?.length) body.tools = req.tools.map((t) => ({ type: "function", function: { name: t.name, ...(t.description ? { description: t.description } : {}), parameters: { type: "object", ...t.inputSchema } } }));
 
     const res = await this.request(`${this.baseUrl}/chat/completions`, {
       method: "POST",
@@ -155,10 +164,12 @@ class OpenAICompatibleClient {
     let text = "";
     let stopReason = "unknown";
     let usage: { prompt_tokens?: number; completion_tokens?: number } | undefined;
+    // Streamed tool calls arrive in pieces, keyed by their index.
+    const calls = new Map<number, { id: string; name: string; args: string }>();
     for await (const data of readSse(res, call.signal)) {
       if (data === "[DONE]") break;
       let chunk: {
-        choices?: { delta?: { content?: string | null }; finish_reason?: string | null }[];
+        choices?: { delta?: { content?: string | null; tool_calls?: { index?: number; id?: string; function?: { name?: string; arguments?: string } }[] }; finish_reason?: string | null }[];
         usage?: { prompt_tokens?: number; completion_tokens?: number } | null;
       };
       try {
@@ -172,12 +183,31 @@ class OpenAICompatibleClient {
         text += delta;
         call.emit({ type: "text_delta", data: delta });
       }
+      for (const piece of choice?.delta?.tool_calls ?? []) {
+        const at = piece.index ?? 0;
+        const call = calls.get(at) ?? { id: "", name: "", args: "" };
+        if (piece.id) call.id = piece.id;
+        if (piece.function?.name) call.name += piece.function.name;
+        if (piece.function?.arguments) call.args += piece.function.arguments;
+        calls.set(at, call);
+      }
       if (choice?.finish_reason) stopReason = choice.finish_reason;
       if (chunk.usage) usage = chunk.usage;
     }
 
     if (stopReason === "content_filter") throw new NodeCallError("refused", "The provider's content filter declined this request.", false);
     text = answerOf(text);
+    const toolCalls = [...calls.entries()].sort((a, b) => a[0] - b[0]).map(([at, c]) => {
+      let args: Record<string, unknown> = {};
+      try {
+        const parsed: unknown = c.args ? JSON.parse(c.args) : {};
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) args = parsed as Record<string, unknown>;
+      } catch {
+        args = { _unparsed: c.args.slice(0, 2_000) };
+      }
+      return { id: c.id || `call_${at}`, name: c.name, args };
+    });
+    const called = toolCalls.length ? { toolCalls } : {};
 
     if (usage && Number.isInteger(usage.prompt_tokens) && Number.isInteger(usage.completion_tokens)) {
       return {
@@ -186,6 +216,7 @@ class OpenAICompatibleClient {
         usage: { inputTokens: usage.prompt_tokens!, outputTokens: usage.completion_tokens! },
         usageSource: "reported",
         stopReason,
+        ...called,
       };
     }
     // Some servers send no usage. Count characters and say so (COST-006).
@@ -196,7 +227,22 @@ class OpenAICompatibleClient {
       usage: { inputTokens: Math.ceil(promptChars / 4), outputTokens: Math.ceil(text.length / 4) },
       usageSource: "estimated",
       stopReason,
+      ...called,
     };
+  }
+
+  /** Vectors from /embeddings (MVP item 38): OpenAI, OpenRouter, Ollama, LM Studio and most others answer it. */
+  async embed(req: EmbedRequest, call: CallContext): Promise<EmbedResult> {
+    if (call.signal.aborted) throw new NodeCallError("cancelled", "The call was cancelled.", false);
+    if (!req.model || req.input.length === 0) throw new NodeCallError("invalid_request", "A model and at least one text are required.", false);
+    const res = await this.request(`${this.baseUrl}/embeddings`, { method: "POST", headers: this.headers(), body: JSON.stringify({ model: req.model, input: req.input }), signal: call.signal });
+    const body = (await res.json().catch(() => ({}))) as { data?: { index?: number; embedding?: number[] }[]; model?: string; usage?: { prompt_tokens?: number } };
+    const rows = [...(body.data ?? [])].sort((a, b) => (a.index ?? 0) - (b.index ?? 0));
+    if (rows.length !== req.input.length || rows.some((r) => !Array.isArray(r.embedding) || !r.embedding.length)) {
+      throw new NodeCallError("internal", `${new URL(this.baseUrl).host} did not return a vector for each text. Choose an embedding model, such as text-embedding-3-small or nomic-embed-text.`, false);
+    }
+    const tokens = body.usage?.prompt_tokens;
+    return { vectors: rows.map((r) => r.embedding!), model: body.model ?? req.model, usage: { inputTokens: Number.isInteger(tokens) ? tokens! : Math.ceil(req.input.join(" ").length / 4) } };
   }
 
   private async request(url: string, init: RequestInit): Promise<Response> {

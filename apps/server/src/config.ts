@@ -32,6 +32,8 @@ export interface ServerConfig {
   otlp: { endpoint: string; headers: Record<string, string> } | null;
   /** Owners may install modules from the app (UBYSS_MODULE_UPLOADS=on). Off by default: it runs their code on this server. */
   moduleUploads: boolean;
+  /** The module marketplace's signed list (UBYSS_MARKETPLACE_URL) and the keys trusted to sign it (UBYSS_MARKETPLACE_KEYS, "id:base64" separated by commas). */
+  marketplace: { url: string | null; keys: string[] };
   /** Command-line agents this server may run (UBYSS_CLI_AGENTS: claude-code, codex, or * for any command). None by default. */
   cliAgents: string[];
   /** The one folder notes connections may read (UBYSS_KNOWLEDGE_DIR); `<data dir>/knowledge` by default. */
@@ -52,6 +54,56 @@ export interface ServerConfig {
   modelsQuotaBytes: number;
   /** Local model calls answered at once (UBYSS_LOCAL_CONCURRENCY). */
   localConcurrency: number | undefined;
+  /**
+   * What this process does (UBYSS_ROLE, MVP item 42): "all" (one process, the default), "api" (serves people and
+   * agents, advances no task) or "worker" (advances tasks; one worker also runs schedules, polling and sweeps).
+   */
+  role: "all" | "api" | "worker";
+  /** Tasks one worker process advances at once (UBYSS_WORKER_CONCURRENCY, 4 by default). */
+  workerConcurrency: number | undefined;
+  /** Bearer token for /metrics (UBYSS_METRICS_TOKEN). Unset: metrics are off. */
+  metricsToken: string | null;
+  /** Remove finished tasks' contents after this many days unless a task type says otherwise (UBYSS_RUN_RETENTION_DAYS). */
+  retentionDays: number | null;
+  /** Hosts log streams may reach on a private network (UBYSS_LOG_STREAM_PRIVATE_HOSTS, comma-separated, or *). */
+  logStreamPrivateHosts: string[];
+  /** Phase 8: private hosts outside secret stores may be on (UBYSS_SECRET_STORE_PRIVATE_HOSTS), and how often values are read again. */
+  secretStorePrivateHosts: string[];
+  secretStoreRefreshSeconds: number;
+  /** The name, logo and accent the app shows (MVP item 52, UBYSS_BRAND_*). */
+  brand: { name: string; logo: string | null; accent: string | null; poweredBy: boolean };
+  /** Sites that may show the app in a frame (UBYSS_EMBED_ORIGINS), and the secret their server signs sign-ins with (UBYSS_EMBED_SECRET). */
+  embedOrigins: string[];
+  embedSecret: string | null;
+}
+
+/** A logo: an https or data: URL as it is, or a file read into a data: URL (256 KB at most). */
+function brandLogo(raw: string | undefined): string | null {
+  const v = raw?.trim();
+  if (!v) return null;
+  if (/^https:\/\//i.test(v) || /^data:image\/(png|svg\+xml|jpeg|webp);base64,/i.test(v)) return v;
+  const type = ({ png: "image/png", svg: "image/svg+xml", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp" } as Record<string, string>)[v.split(".").pop()!.toLowerCase()];
+  if (!type) throw new Error("UBYSS_BRAND_LOGO must be an https URL, a data: URL, or a .png, .svg, .jpg or .webp file.");
+  const bytes = readFileSync(v);
+  if (bytes.length > 256 * 1024) throw new Error("UBYSS_BRAND_LOGO is over 256 KB.");
+  return `data:${type};base64,${bytes.toString("base64")}`;
+}
+
+function embedOrigins(raw: string | undefined): string[] {
+  return (raw ?? "")
+    .split(/[\s,]+/)
+    .filter(Boolean)
+    .map((o) => {
+      const u = new URL(o);
+      if (u.protocol !== "https:" && u.hostname !== "localhost") throw new Error(`UBYSS_EMBED_ORIGINS: ${o} must be an https origin.`);
+      return u.origin;
+    });
+}
+
+function roleFrom(raw: string | undefined): ServerConfig["role"] {
+  const v = (raw ?? "all").trim().toLowerCase();
+  if (v === "all" || v === "api" || v === "worker") return v;
+  throw new Error(`UBYSS_ROLE must be all, api or worker, not "${raw}".`);
 }
 
 const isLocal = (host: string) => ["127.0.0.1", "localhost", "::1"].includes(host);
@@ -98,6 +150,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
         }
       : null,
     moduleUploads: ["1", "true", "on", "yes"].includes((env.UBYSS_MODULE_UPLOADS ?? "").trim().toLowerCase()),
+    marketplace: {
+      url: env.UBYSS_MARKETPLACE_URL?.trim() || null,
+      keys: (env.UBYSS_MARKETPLACE_KEYS ?? "").split(",").map((k) => k.trim()).filter(Boolean),
+    },
     cliAgents: (env.UBYSS_CLI_AGENTS ?? "")
       .split(",")
       .map((a) => a.trim())
@@ -113,6 +169,25 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     modelsQuotaBytes: Math.max(1, Number(env.UBYSS_MODELS_QUOTA_GB) || 200) * 2 ** 30,
     localConcurrency: Number(env.UBYSS_LOCAL_CONCURRENCY) > 0 ? Math.min(16, Math.floor(Number(env.UBYSS_LOCAL_CONCURRENCY))) : undefined,
     modelCatalog: env.UBYSS_MODEL_CATALOG !== "off",
+    role: roleFrom(env.UBYSS_ROLE),
+    workerConcurrency: Number(env.UBYSS_WORKER_CONCURRENCY) > 0 ? Math.min(256, Math.floor(Number(env.UBYSS_WORKER_CONCURRENCY))) : undefined,
+    metricsToken: env.UBYSS_METRICS_TOKEN?.trim() || null,
+    retentionDays: Number(env.UBYSS_RUN_RETENTION_DAYS) > 0 ? Math.floor(Number(env.UBYSS_RUN_RETENTION_DAYS)) : null,
+    logStreamPrivateHosts: (env.UBYSS_LOG_STREAM_PRIVATE_HOSTS ?? "").split(",").map((h) => h.trim()).filter(Boolean),
+    secretStorePrivateHosts: (env.UBYSS_SECRET_STORE_PRIVATE_HOSTS ?? "").split(",").map((h) => h.trim()).filter(Boolean),
+    secretStoreRefreshSeconds: Number(env.UBYSS_SECRET_STORE_REFRESH) >= 30 ? Math.floor(Number(env.UBYSS_SECRET_STORE_REFRESH)) : 300,
+    brand: {
+      name: env.UBYSS_BRAND_NAME?.trim().slice(0, 40) || "Ubyss",
+      logo: brandLogo(env.UBYSS_BRAND_LOGO),
+      accent: /^#[0-9a-f]{6}$/i.test(env.UBYSS_BRAND_ACCENT?.trim() ?? "") ? env.UBYSS_BRAND_ACCENT!.trim().toLowerCase() : null,
+      poweredBy: !["0", "false", "off", "no"].includes((env.UBYSS_BRAND_POWERED_BY ?? "").trim().toLowerCase()),
+    },
+    embedOrigins: embedOrigins(env.UBYSS_EMBED_ORIGINS),
+    embedSecret: (() => {
+      const s = env.UBYSS_EMBED_SECRET?.trim();
+      if (s && s.length < 32) throw new Error("UBYSS_EMBED_SECRET must be at least 32 characters.");
+      return s || null;
+    })(),
     mcpRegistry: env.UBYSS_MCP_REGISTRY === "off" ? null : (env.UBYSS_MCP_REGISTRY ?? "https://registry.modelcontextprotocol.io"),
     sidecars: (env.UBYSS_SIDECARS ?? "")
       .split(";")
@@ -131,6 +206,17 @@ function loadMasterKey(env: NodeJS.ProcessEnv, dataDir: string): Buffer {
   const file = resolve(dataDir, "master.key");
   if (existsSync(file)) return Buffer.from(readFileSync(file, "utf8").trim(), "base64");
   const key = Buffer.from(crypto.getRandomValues(new Uint8Array(32)));
-  writeFileSync(file, key.toString("base64"), { mode: 0o600 });
+  try {
+    // "wx": only one of several servers starting together on a fresh volume makes it; the others read it.
+    writeFileSync(file, key.toString("base64"), { mode: 0o600, flag: "wx" });
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+    for (let i = 0; i < 50; i++) {
+      const text = readFileSync(file, "utf8").trim();
+      if (text) return Buffer.from(text, "base64");
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+    }
+    throw new Error(`${file} is empty.`);
+  }
   return key;
 }

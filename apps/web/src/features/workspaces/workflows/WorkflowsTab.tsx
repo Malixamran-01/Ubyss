@@ -7,9 +7,13 @@ import { api } from "../../../lib/api";
 import { useWorkspaceCan } from "../../../lib/auth";
 import { ago, money } from "../../../lib/format";
 import { useKept } from "../../../lib/kept";
-import { Card, CloseButton, cx, ErrorNote, MenuButton, Modal, Pill, railOf, StepRail, useContextMenu, type MenuItem, Info } from "../../../ui";
+import { Button, Card, CloseButton, cx, Input, ErrorNote, MenuButton, Modal, Pill, railOf, StepRail, useContextMenu, type MenuItem, Info } from "../../../ui";
 import { useWorkspace } from "../WorkspaceLayout";
 import { KIND_LOOK, MEDIA_LABEL } from "./editor/graph";
+import { downloadTaskType, ImportTaskType } from "./ImportTaskType";
+import { GalleryWindow } from "./Gallery";
+import { foldersOf, matchesFilter, PlaceDialog } from "../PlaceDialog";
+import { RunSettingsDialog } from "./RunSettingsDialog";
 
 const label = (s: Step) => (s.kind === "approval" ? s.title : s.key.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase()));
 
@@ -27,6 +31,13 @@ export function WorkflowsTab() {
   const [, setComposerOpen] = useKept(`task:composer-open:${ws.data?.id ?? ""}`, false);
   const [past, setPast] = useState<TaskTypeDto | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [browsing, setBrowsing] = useState(false);
+  const [placing, setPlacing] = useState<TaskTypeDto | null>(null);
+  const [tuning, setTuning] = useState<TaskTypeDto | null>(null);
+  const [query, setQuery] = useState("");
+  const [tag, setTag] = useState<string | null>(null);
+  const exportFile = useMutation({ mutationFn: (tt: TaskTypeDto) => downloadTaskType(ws.data!.id, tt.key) });
   const duplicate = useMutation({
     mutationFn: (tt: TaskTypeDto) => {
       const taken = new Set(ws.data!.taskTypes.map((t) => t.key));
@@ -66,6 +77,9 @@ export function WorkflowsTab() {
           ? [
               { label: "Open editor", to: editorPath, divider: true },
               { label: "Duplicate", onSelect: () => duplicate.mutate(tt) },
+              { label: "Export file", onSelect: () => exportFile.mutate(tt) },
+              { label: "Folder and tags…", onSelect: () => setPlacing(tt) },
+              { label: "Run settings…", onSelect: () => setTuning(tt) },
               { label: "Repeat on a schedule…", to: `/workspaces/${ws.data!.id}/settings` },
             ]
           : []),
@@ -98,6 +112,11 @@ export function WorkflowsTab() {
   if (!ws.data) return null;
   const w = ws.data;
   const roleName = (key: string) => w.roles.find((r) => r.key === key)?.name ?? key;
+  // One level of folders (MVP item 28): named folders in order, then the ones in no folder.
+  const folders = foldersOf(w.taskTypes);
+  const allTags = [...new Set(w.taskTypes.flatMap((t) => t.tags))].sort();
+  const shown = w.taskTypes.filter((t) => matchesFilter(t, query, tag));
+  const groups: [string, TaskTypeDto[]][] = [...folders, ""].map((fo) => [fo, shown.filter((t) => t.folder === fo)] as [string, TaskTypeDto[]]).filter(([, items]) => items.length);
 
   const detail = (s: Step, ttKey: string): string => {
     if (s.kind === "approval") return s.revises.length ? `Approve, or ask for changes and only ${s.revises.join(", ")} re-runs.` : "Approve or reject.";
@@ -105,6 +124,7 @@ export function WorkflowsTab() {
     if (s.kind === "tool") return `Calls the tool chosen for ${roleName(s.role)} with ${Object.keys(s.args).join(", ") || "no arguments"}${s.optional ? " · skipped when no tool is connected" : ""}`;
     if (s.kind === "lookup") return `Looks up to ${s.limit} passages in the source chosen for ${roleName(s.role)}${s.optional ? " · skipped when no source is connected" : ""}`;
     if (s.kind === "workspace") return describeCall(w, s, ttKey, targets.data);
+    if (s.kind === "assistant") return `${roleName(s.role)} works with ${s.tools.length ? `${s.tools.length} tool${s.tools.length === 1 ? "" : "s"}` : "no tools"} for up to ${s.maxTurns} turns${s.memory ? ", and remembers" : ""}.`;
     if (s.kind === "agent") return `Hands the task to the agent filling ${roleName(s.role)} and waits up to ${Math.round(s.timeoutMs / 60000)} min${s.onQuestion === "ask" ? "; its questions come to the inbox" : ""}.`;
     if (s.kind === "automation") return `Starts the workflow chosen for ${roleName(s.role)} with ${Object.keys(s.inputs).join(", ") || "no inputs"} and waits for its result.`;
     if (s.kind === "branch") return `Takes the ${s.mode === "all" ? "matching cases" : "first matching case"} of ${s.cases.map((c) => c.label).join(", ")}, else Else.`;
@@ -127,6 +147,8 @@ export function WorkflowsTab() {
     if (s.kind === "wait") return s.waitFor.mode === "duration" ? "Wait " + s.waitFor.seconds + " seconds" : s.waitFor.mode === "time" ? s.waitFor.at + " " + s.waitFor.timeZone : "Wait for a webhook";
     if (s.kind === "media") return `${MEDIA_LABEL[s.action.do]}. No model, no cost.`;
     if (s.kind === "stop") return s.outcome === "succeed" ? "Ends the task as done." : "Ends the task as failed.";
+    if (s.kind === "vectors") return s.operation === "add" ? `Adds ${s.from === "files" ? "files" : s.from === "links" ? "web pages" : "text"} to the ${s.collection} collection` : s.operation === "search" ? `Finds up to ${s.limit} passages in the ${s.collection} collection` : `Deletes from the ${s.collection} collection`;
+    if (s.kind === "ask") return `Asks ${s.via === "channel" ? "a channel" : s.to || "someone"} and waits up to ${s.timeoutHours} hours`;
     return `Up to ${s.maxTokens.toLocaleString()} output tokens · retries on outages · times out after ${Math.round(s.timeoutMs / 60000)} min`;
   };
 
@@ -141,18 +163,76 @@ export function WorkflowsTab() {
           </Info>
         </p>
         {editable ? (
+          <Button size="sm" variant="ghost" onClick={() => setBrowsing(true)}>
+            Templates
+          </Button>
+        ) : null}
+        {editable ? (
+          <Button size="sm" variant="ghost" onClick={() => setImporting(true)}>
+            Import
+          </Button>
+        ) : null}
+        {editable ? (
           <Link to={`/workspaces/${w.id}/workflows/new`} className="inline-flex h-9 items-center rounded-[9px] bg-accent px-3.5 text-[13px] font-semibold text-on-accent no-underline hover:brightness-110">
             New task type
           </Link>
         ) : null}
       </div>
-      <ErrorNote error={duplicate.error ?? remove.error} />
-      {w.taskTypes.map((tt) => (
+      <ErrorNote error={duplicate.error ?? remove.error ?? exportFile.error} />
+      {editable ? <ImportTaskType open={importing} onClose={() => setImporting(false)} ws={w} /> : null}
+      {editable ? <GalleryWindow open={browsing} onClose={() => setBrowsing(false)} ws={w} /> : null}
+      {w.taskTypes.length > 4 || allTags.length || folders.length ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <Input aria-label="Find a task type" placeholder="Find a task type" value={query} onChange={(e) => setQuery(e.target.value)} className="w-60" />
+          {allTags.length ? (
+            <div className="flex flex-wrap gap-1" role="group" aria-label="Filter by tag">
+              {[null, ...allTags].map((t) => (
+                <button
+                  key={t ?? "all"}
+                  type="button"
+                  aria-pressed={tag === t}
+                  onClick={() => setTag(t)}
+                  className={cx("h-7 rounded-md px-2 text-[13px] transition-colors", tag === t ? "bg-selected text-ink" : "text-ink-2 hover:bg-raised")}
+                >
+                  {t ?? "All"}
+                </button>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+      {w.taskTypes.length && !shown.length ? <p className="m-0 text-[13px] text-muted">No task types match</p> : null}
+      {tuning ? <RunSettingsDialog workspaceId={w.id} tt={tuning} onClose={() => setTuning(null)} /> : null}
+      {placing ? (
+        <PlaceDialog
+          open
+          onClose={() => setPlacing(null)}
+          title={`File ${placing.name}`}
+          folder={placing.folder}
+          tags={placing.tags}
+          folders={folders}
+          onSave={(place) => api.placeTaskType(w.id, placing.key, place).then((next) => qc.setQueryData(["workspace", w.id], next))}
+        />
+      ) : null}
+      {groups.map(([folder, items]) => (
+      <div key={folder || "_none"} className="flex flex-col gap-4">
+      {folders.length ? (
+        <p className="m-0 mt-2 flex items-baseline gap-2 text-sm font-medium text-ink">
+          <span>{folder || "No folder"}</span>
+          <span className="font-mono text-xs font-normal tabular-nums text-muted">{items.length}</span>
+        </p>
+      ) : null}
+      {items.map((tt) => (
         <Card as="section" key={tt.id} className="flex flex-col gap-4 rounded-2xl p-5" {...ctx.bind(tt)}>
           <div className="flex flex-wrap items-start gap-3">
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <h2 className="m-0 text-base font-semibold">{tt.name}</h2>
+              <h2 className="m-0 flex items-baseline gap-2 text-base font-semibold">
+                {tt.name}
+                <span className="font-mono text-xs font-normal text-muted">v{tt.version}</span>
+                {tt.draft ? <span className="text-xs font-normal text-warn-ink">Draft</span> : null}
+              </h2>
               <span className="text-[13px] text-muted">{tt.description}</span>
+              {tt.tags.length ? <span className="text-xs text-muted">{tt.tags.join(" · ")}</span> : null}
             </div>
             {editable ? (
               <Link
@@ -206,6 +286,8 @@ export function WorkflowsTab() {
             ))}
           </ol>
         </Card>
+      ))}
+      </div>
       ))}
       {ctx.menu}
       <PastTasks tt={past} workspaceId={w.id} tasks={past ? ranOf(past) : []} onClose={() => setPast(null)} />

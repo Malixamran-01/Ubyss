@@ -7,6 +7,9 @@ import { authKey } from "../lib/auth";
 import { realtime } from "../lib/realtime";
 import { ErrorNote, Loader } from "../ui";
 import { AppShell } from "./AppShell";
+import { FormPage } from "../features/forms/FormPage";
+import { AskPage } from "../features/forms/AskPage";
+import { ChatPage } from "../features/forms/ChatPage";
 
 /** Shows setup, sign-in or an invite until someone is signed in, then the app. */
 export function AuthGate() {
@@ -25,6 +28,15 @@ export function AuthGate() {
     else realtime.stop();
   }, [signedIn]);
 
+  // A hosted form is for anyone with its address, signed in or not (MVP item 29).
+  const formToken = /^\/f\/([^/]+)/.exec(pathname)?.[1];
+  if (formToken) return <FormPage token={decodeURIComponent(formToken)} />;
+  // An ask step's reply link, the same for anyone (MVP item 31).
+  const askToken = /^\/r\/([^/]+)/.exec(pathname)?.[1];
+  if (askToken) return <AskPage token={decodeURIComponent(askToken)} />;
+  // An embedded chat, on its own page or in a site's frame (MVP item 30).
+  const chatToken = /^\/c\/([^/]+)$/.exec(pathname)?.[1];
+  if (chatToken) return <ChatPage token={decodeURIComponent(chatToken)} />;
   if (state.isLoading) return (
     <main className="grid min-h-[calc(100dvh-var(--bar-h))] place-items-center text-ink">
       <Loader size={112} motion="peek" label="Starting Ubyss" />

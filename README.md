@@ -84,3 +84,9 @@ The task timeline separates execution time from time spent waiting for review. I
 - [Roadmap](docs/after-mvp.md)
 
 Screenshots use sample workspaces and simulated model responses.
+
+## Licence and your own brand
+
+Ubyss is proprietary: all rights are reserved (see [LICENSE](LICENSE)). You may read the code, but copying, modifying, hosting it for others or reselling it needs the copyright holder's written permission.
+
+Running Ubyss under your own name, logo and accent, or inside another product, is a setting rather than a fork: see [Embedding and your own brand](docs/setup.md#embedding-and-your-own-brand). It is for deployments the copyright holder has agreed to; by default the sign-in screen says "Powered by Ubyss", and turning that off is part of that agreement.

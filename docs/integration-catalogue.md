@@ -26,3 +26,26 @@ Choose Connections → Add a connection → Free. Follow the provider link and e
 - For images and video, use an Alibaba Cloud Model Studio Singapore key. Z-Image Turbo accepts a text prompt and Wan 2.1 Turbo makes five-second clips from text.
 
 Check [trial eligibility](https://www.alibabacloud.com/help/en/model-studio/new-free-quota) and enable **Free Quota Only** before running if you want to avoid charges. Otherwise pay-as-you-go billing can apply after credits expire or run out. Ubyss estimates media spend at list prices and cannot see the provider's remaining trial balance.
+
+## Module marketplace
+
+A server lists reviewed modules from a signed index when its admin sets `UBYSS_MARKETPLACE_URL` (the index.json
+address) and `UBYSS_MARKETPLACE_KEYS` (`id:base64` public keys, comma separated). Installing also needs
+`UBYSS_MODULE_UPLOADS=on`. The server refuses a list that is unsigned, expired or older than one it has seen, and a
+package whose SHA-256 or manifest differs from its entry.
+
+Publishing (`scripts/marketplace-sign.mjs`): `keygen <name>` once, `hash <module.mjs>` per package, list it in
+index.json (`version: 1`, `issuedAt`, `expiresAt` at most 90 days ahead, `modules[]` with id, name, version,
+publisher, https url, sha256), then `sign <name>.key index.json` and host both files.
+
+### Review rules
+
+A module is listed only when a reviewer has checked all of these against the exact file that is hashed:
+
+1. One self-contained JavaScript file of at most 512 kB, no minified or obfuscated code, no `eval`, `Function` or dynamic `import`.
+2. Its manifest names every host it reaches in `permissions.egress`, and every secret it reads in `permissions.secrets`.
+3. It sends a secret only to the service that issued it, and logs no secret, brief or output.
+4. Writing, sending, paying or deleting tools are marked `sensitive`, so rules ask first by default.
+5. It reports cost in its usage where the service charges, and states the period of any figure it shows.
+6. The id's publisher part is the publisher's own; a new version keeps the id and raises the version.
+7. The publisher answers security reports; a module with a known flaw is removed from the next list.

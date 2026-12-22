@@ -18,6 +18,7 @@ import {
   type Step,
   type StepKind,
   type TaskTypeDto,
+  type TaskTypeInput,
   type WorkflowDefinition,
 } from "@ubyss/contract";
 import type { TilePalette } from "../../../../lib/palette";
@@ -44,6 +45,8 @@ export const KIND_LOOK: Record<StepKind, { label: string; short: string; mark: M
   tool: { label: "Tool step", short: "T", mark: "tool", palette: "teal", help: "Calls one tool, such as a web search.", brief: "Calls one tool", group: "Work" },
   lookup: { label: "Look up", short: "Lk", mark: "lookup", palette: "amber", help: "Finds the passages that answer a question in a knowledge source, such as your notes or docs.", brief: "Searches a knowledge source", group: "Work" },
   workspace: { label: "Run a workspace", short: "W", mark: "workspace", palette: "violet", help: "Runs a task type of a workspace as a sub-task, this one included, and optionally waits for it.", brief: "Runs a workspace task", group: "Work" },
+  assistant: { label: "Built-in agent", short: "Ai", mark: "agent", palette: "blue", help: "A model that calls tools and task types in a loop until it answers. Each call follows the workspace's rules.", brief: "A model that uses tools", group: "Work" },
+  vectors: { label: "Vector store", short: "V", mark: "lookup", palette: "teal", help: "Adds text, files or web pages to a collection of this workspace, finds the passages closest in meaning to a question, or deletes them.", brief: "Stores and searches by meaning", group: "Work" },
   agent: { label: "Agent", short: "Ag", mark: "agent", palette: "green", help: "Hands the task to an outside agent and waits, however long it takes. Its questions come to your inbox.", brief: "Hands work to an agent", group: "Work" },
   automation: { label: "Automation", short: "Au", mark: "workflow", palette: "sky", help: "Starts a workflow in an outside engine and waits for its result.", brief: "Runs an outside workflow", group: "Work" },
   text: { label: "Text", short: "Tx", mark: "text", palette: "mint", help: "Writes text from a template, with no model and no cost.", brief: "Fills in a template", group: "Work" },
@@ -58,6 +61,7 @@ export const KIND_LOOK: Record<StepKind, { label: string; short: string; mark: M
   respond: { label: "Respond", short: "R", mark: "tool", palette: "teal", help: "Reply to a webhook caller.", brief: "Sends a webhook reply", group: "Logic" },
   wait: { label: "Wait", short: "W", mark: "approval", palette: "amber", help: "Pause until a time or a webhook call.", brief: "Pauses the task", group: "Logic" },
   approval: { label: "Approval", short: "A", mark: "approval", palette: "amber", help: "Stops and asks a person to approve, reject or ask for changes.", brief: "Asks a person", group: "People" },
+  ask: { label: "Ask", short: "?", mark: "approval", palette: "amber", help: "Sends a question by email or to a channel, with a link to answer, and waits for the answer.", brief: "Asks anyone", group: "People" },
 };
 
 /** Where a step can take files from: the brief's file fields, and earlier steps that make files. */
@@ -109,9 +113,50 @@ export function setLoop(draft: Draft, key: string, loop: Loop | undefined): Draf
 
 export const newLoop = (to: string): Loop => ({ to, max: 3, onMax: "continue", carry: true, until: { match: "all", rules: [{ field: "", op: "contains", value: "DONE", ignoreCase: true }] } });
 
+/** What the editor opens: the saved draft when there is one, else the published version (MVP item 23). */
+export function editorSource(tt: TaskTypeDto): TaskTypeDto {
+  if (!tt.draft) return tt;
+  const d = tt.draft;
+  return { ...tt, key: d.key, name: d.name, description: d.description ?? "", inputFields: d.inputFields, workflow: d.workflow, steps: d.workflow.steps };
+}
+
+/** What changed from one version of a task type to another, in a few plain lines. */
+export function compareTaskTypes(from: TaskTypeInput, to: TaskTypeInput): string[] {
+  const out: string[] = [];
+  if (from.name !== to.name) out.push(`Name: ${from.name} → ${to.name}`);
+  if (from.key !== to.key) out.push(`Key: ${from.key} → ${to.key}`);
+  if ((from.description ?? "") !== (to.description ?? "")) out.push("Description changed");
+  const fieldKeys = (t: TaskTypeInput) => t.inputFields.map((f) => f.key);
+  for (const k of fieldKeys(to)) if (!fieldKeys(from).includes(k)) out.push(`Brief field added: ${k}`);
+  for (const k of fieldKeys(from)) if (!fieldKeys(to).includes(k)) out.push(`Brief field removed: ${k}`);
+  for (const f of to.inputFields) {
+    const old = from.inputFields.find((x) => x.key === f.key);
+    if (old && JSON.stringify(old) !== JSON.stringify(f)) out.push(`Brief field changed: ${f.key}`);
+  }
+  const before = new Map(from.workflow.steps.map((s) => [s.key, s]));
+  const after = new Map(to.workflow.steps.map((s) => [s.key, s]));
+  for (const [k, s] of after) if (!before.has(k)) out.push(`Step added: ${titleOf(s)}`);
+  for (const [k, s] of before) if (!after.has(k)) out.push(`Step removed: ${titleOf(s)}`);
+  for (const [k, s] of after) {
+    const old = before.get(k);
+    if (!old) continue;
+    const a = old as Record<string, unknown>;
+    const b = s as Record<string, unknown>;
+    const fields = [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((f) => JSON.stringify(a[f]) !== JSON.stringify(b[f]));
+    if (fields.length) out.push(`${titleOf(s)}: ${fields.join(", ")}`);
+  }
+  if ((from.workflow.output ?? "") !== (to.workflow.output ?? "")) out.push("The task's result comes from another step");
+  return out;
+}
+
 export function draftFrom(tt: TaskTypeDto): Draft {
   const def = explicitNeeds(tt.workflow);
   return { key: tt.key, name: tt.name, description: tt.description, inputFields: tt.inputFields, workflow: { ...def, layout: autoLayout(def, 280, 132, nodeHeight) } };
+}
+
+/** Lay every step out again from its connectors; notes and frames stay where they are (MVP item 25). */
+export function tidy(d: Draft): Draft {
+  return { ...d, workflow: { ...d.workflow, layout: autoLayout({ steps: d.workflow.steps, layout: { _brief: d.workflow.layout._brief ?? { x: 40, y: 40 } } }, 280, 132, nodeHeight) } };
 }
 
 export function newDraft(roles: RoleDto[], taken: string[]): Draft {
@@ -172,8 +217,16 @@ export function makeStep(kind: StepKind, def: WorkflowDefinition, roles: RoleDto
     case "store": return { ...base, kind, key: uniqueKey(def, "store"), table: "memory", operation: "get", record: "cursor", value: "" };
     case "respond": return { ...base, kind, key: uniqueKey(def, "respond"), body: "", status: 200, headers: {}, file: false };
     case "wait": return { ...base, kind, key: uniqueKey(def, "wait"), waitFor: { mode: "duration", seconds: 60 } };
+    case "ask":
+      return { ...base, kind, key: uniqueKey(def, "ask"), via: "email", to: "", question: from ? `Please look at this:\n\n${from}` : "Your question", reply: "text", choices: ["Yes", "No"], timeoutHours: 72 };
     case "workspace":
       return { ...base, kind, key: uniqueKey(def, "subtask"), workspace: "self", taskType: "", inputs: {}, timeoutMs: 24 * 3_600_000 };
+    case "assistant": {
+      const tools = roles.find((r) => r.port === "tool@1");
+      return { ...base, kind, key: uniqueKey(def, "agent"), role: model?.key ?? "", prompt: from, tools: tools ? [{ role: tools.key, tool: "*" }] : [], maxTurns: 8, output: "text", maxTokens: 4_000, timeoutMs: 300_000 };
+    }
+    case "vectors":
+      return { ...base, kind, key: uniqueKey(def, "search_docs"), role: model?.key ?? "", model: "text-embedding-3-small", collection: "docs", operation: "search", source: "", from: "text", doc: "", chunkSize: 1_000, overlap: 150, query: from, limit: 5, format: "text", timeoutMs: 300_000 };
     case "agent": {
       const role = roles.find((r) => r.port === "agent@1");
       return { ...base, kind, key: uniqueKey(def, "agent"), role: role?.key ?? "", prompt: from, data: {}, onQuestion: "ask", timeoutMs: 3_600_000 };

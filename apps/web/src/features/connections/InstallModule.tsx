@@ -9,7 +9,7 @@ import { moduleLook } from "../../lib/palette";
 import { Button, Card, ErrorNote, Pill, SectionTitle, Tile } from "../../ui";
 
 /** What the file says it is and may do, read on the server without installing it. */
-function Preview({ module, replaces, blocked }: { module: ModuleDto; replaces: string | null; blocked: string | null }) {
+export function Preview({ module, replaces, blocked }: { module: ModuleDto; replaces: string | null; blocked: string | null }) {
   const label = (key: string) => module.configFields.find((f) => f.key === key)?.label ?? key;
   const reach = module.permissions.egress.map((e) => {
     const m = /^\{config\.([A-Za-z0-9_]+)(\[\])?\}$/.exec(e);

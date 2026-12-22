@@ -21,7 +21,7 @@ export interface Harness {
 }
 
 export async function harness(
-  opts: { modules?: UbyssModule[]; orchestrator?: OrchestratorOptions; fetch?: typeof fetch; model?: string; notifications?: NotifierOptions; files?: UbyssOptions["files"] } = {},
+  opts: { modules?: UbyssModule[]; orchestrator?: OrchestratorOptions; fetch?: typeof fetch; model?: string; notifications?: NotifierOptions; files?: UbyssOptions["files"]; production?: UbyssOptions["production"]; admin?: UbyssOptions["admin"] } = {},
 ): Promise<Harness> {
   const db = await createTestDb();
   const ubyss = await createUbyss({
@@ -31,6 +31,8 @@ export async function harness(
     ...(opts.fetch ? { fetch: opts.fetch } : {}),
     ...(opts.notifications ? { notifications: opts.notifications } : {}),
     ...(opts.files ? { files: opts.files } : {}),
+    ...(opts.production ? { production: opts.production } : {}),
+    ...(opts.admin ? { admin: opts.admin } : {}),
     orchestrator: { defaultRetry: { maxAttempts: 3, backoffMs: 0, factor: 1 }, ...opts.orchestrator },
   });
   const actor = await ubyss.bootstrapOwner();

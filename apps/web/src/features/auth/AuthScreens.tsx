@@ -1,6 +1,6 @@
 import type { AuthStateDto, MfaChallengeDto } from "@ubyss/contract";
 import { usePageTitle } from "../../lib/page-title";
-import { Brand } from "../../ui/brand";
+import { Brand, useBrand } from "../../ui/brand";
 import { browserSupportsWebAuthn, startAuthentication, type PublicKeyCredentialRequestOptionsJSON } from "@simplewebauthn/browser";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
@@ -9,6 +9,7 @@ import { Button, ErrorNote, Field, Input } from "../../ui";
 
 /** Centered card on the warm background, with the Ubyss mark. */
 function AuthCard({ title, subtitle, children }: { title: string; subtitle?: ReactNode; children: ReactNode }) {
+  const brand = useBrand();
   return (
     <main className="flex min-h-[var(--app-h)] items-center justify-center bg-bg px-4 py-10">
       <div className="flex w-full max-w-[420px] flex-col gap-6">
@@ -20,6 +21,7 @@ function AuthCard({ title, subtitle, children }: { title: string; subtitle?: Rea
           </header>
           {children}
         </section>
+        {brand && brand.name !== "Ubyss" && brand.poweredBy ? <p className="m-0 text-center text-xs text-muted">Powered by Ubyss</p> : null}
       </div>
     </main>
   );

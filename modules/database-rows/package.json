@@ -1,0 +1,15 @@
+{
+  "name": "@ubyss/module-database-rows",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Events from a Postgres table: each new row can start a task.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@ubyss/contract": "*",
+    "@ubyss/module-sdk": "*",
+    "pg": "^8.23.0"
+  }
+}

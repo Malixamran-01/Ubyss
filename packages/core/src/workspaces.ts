@@ -1,6 +1,10 @@
 import {
   newId,
   portForStep,
+  type PlaceInput,
+  type RolePort,
+  readTaskTypeFile,
+  type TaskTypeFile,
   resolveNeeds,
   taskTypeTemplateSchema,
   upstreamOf,
@@ -13,6 +17,12 @@ import {
   type TaskTypeInput,
   type RoleDto,
   type TaskTypeDto,
+  type TaskTypeRunSettings,
+  type RunRetention,
+  DEFAULT_RETENTION,
+  type TaskTypeTemplate,
+  type TaskTypeVersionDetailDto,
+  type TaskTypeVersionDto,
   type TemplateDto,
   type WorkflowDefinition,
   type WorkspaceDetailDto,
@@ -20,9 +30,11 @@ import {
   type WorkspaceTemplate,
   workspaceTemplateSchema,
 } from "@ubyss/contract";
+import { z } from "zod";
 import { iso, json, num, type Db, type Queryable } from "@ubyss/db";
 import { accessStore } from "./store";
 import { audit } from "./connections";
+import { emit } from "./events";
 import { conflict, invalid, notFound, type Actor } from "./errors";
 import { referencedSteps, templateProblems } from "./render";
 import { schemaProblem } from "./json-shape";
@@ -59,6 +71,8 @@ interface WorkspaceRow {
   name: string;
   description: string;
   template_key: string | null;
+  folder?: string;
+  tags?: string[];
   planner_enabled: boolean;
   public_links: boolean;
   budget_task_usd: string | number;
@@ -89,6 +103,36 @@ interface TaskTypeRow {
   description: string;
   input_fields: InputField[];
   workflow: WorkflowDefinition;
+  folder?: string;
+  tags?: string[];
+  mcp?: boolean;
+  version?: number;
+  draft?: TaskTypeDraft | null;
+  draft_at?: Date | null;
+  max_running?: number | null;
+  retention?: Partial<RunRetention> | null;
+  minutes_saved?: string | number | null;
+}
+
+/** A task type's limits, retention and minutes saved (Phase 7), as sent. */
+export const runSettingsSchema = z.object({
+  maxRunning: z.number().int().min(1).max(10_000).nullable(),
+  retention: z.object({
+    saveSucceeded: z.boolean(),
+    saveFailed: z.boolean(),
+    saveTests: z.boolean(),
+    maxAgeDays: z.number().int().min(1).max(3650).nullable(),
+    keepLast: z.number().int().min(1).max(1_000_000).nullable(),
+  }),
+  minutesSaved: z.number().min(0).max(100_000).nullable(),
+});
+
+/** Unpublished edits (MVP item 23): the whole task type as the editor last saved it, and what stops publishing it. */
+const ROLE_FILE_PORTS = new Set<string>(["model@1", "tool@1", "agent@1", "workflow@1", "knowledge@1"]);
+
+interface TaskTypeDraft {
+  template: TaskTypeInput;
+  problems: string[];
 }
 
 export interface RoleAssignment {
@@ -295,6 +339,7 @@ export class Workspaces {
         ],
       );
       if (avatar) await writeAvatar(q, id, avatar);
+      if (input.defaultNode?.connectionId && this.connections) await this.connections.allowInWorkspace(q, actor, input.defaultNode.connectionId, id);
       for (const role of template.roles) {
         // The default node is a model, so it only fills roles on the Model port.
         const node = role.port === "model@1" ? input.defaultNode : undefined;
@@ -316,10 +361,16 @@ export class Workspaces {
         );
       }
       for (const tt of template.taskTypes) {
+        const ttId = newId();
         await q.query(
           `insert into task_types (id, workspace_id, key, name, description, input_fields, workflow)
            values ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb)`,
-          [newId(), id, tt.key, tt.name, tt.description, json(tt.inputFields), json(tt.workflow)],
+          [ttId, id, tt.key, tt.name, tt.description, json(tt.inputFields), json(tt.workflow)],
+        );
+        await q.query(
+          `insert into task_type_versions (id, task_type_id, version, key, name, description, input_fields, workflow, note, created_by)
+           values ($1, $2, 1, $3, $4, $5, $6::jsonb, $7::jsonb, $8, $9)`,
+          [newId(), ttId, tt.key, tt.name, tt.description, json(tt.inputFields), json(tt.workflow), "From the template", actor.userId],
         );
       }
       await this.snapshot(q, actor, id, 1);
@@ -333,7 +384,7 @@ export class Workspaces {
     if (assignment.effort && !EFFORTS.has(assignment.effort)) throw invalid([`Unknown effort "${assignment.effort}".`]);
     await this.db.tx(async (q) => {
       await this.row(q, actor, workspaceId);
-      if (assignment.connectionId) await this.assertConnection(q, actor, assignment.connectionId);
+      if (assignment.connectionId) await this.assertConnection(q, actor, assignment.connectionId, workspaceId);
       const updated = await q.query(
         `update roles set connection_id = $3, model = $4, effort = coalesce($5, effort) where workspace_id = $1 and key = $2 returning id`,
         [workspaceId, roleKey, assignment.connectionId, assignment.model, assignment.effort ?? null],
@@ -473,45 +524,169 @@ export class Workspaces {
    * The workspace gets a new version; tasks already running keep the
    * workflow they started with.
    */
-  async saveTaskType(actor: Actor, workspaceId: string, currentKey: string | null, input: TaskTypeInput): Promise<WorkspaceDetailDto> {
+  async saveTaskType(actor: Actor, workspaceId: string, currentKey: string | null, input: TaskTypeInput, note = ""): Promise<WorkspaceDetailDto> {
+    await this.editGuard?.(actor);
+    const tt = this.parseTaskType(input, "This workflow cannot be saved yet");
+    await this.db.tx((q) => this.publishIn(q, actor, workspaceId, currentKey, tt, note));
+    return this.get(actor, workspaceId);
+  }
+
+  /** Check a task type's shape and tidy its layout: positions only for steps that exist, so a stale layout never grows. */
+  private parseTaskType(input: TaskTypeInput, title: string): TaskTypeTemplate {
     const parsed = taskTypeTemplateSchema.safeParse({ ...input, description: input.description ?? "" });
-    if (!parsed.success) {
-      throw invalid(parsed.error.issues.slice(0, 12).map((i) => `${i.path.join(".") || "task type"}: ${i.message}`), "This workflow cannot be saved yet");
-    }
+    if (!parsed.success) throw invalid(parsed.error.issues.slice(0, 12).map((i) => `${i.path.join(".") || "task type"}: ${i.message}`), title);
     const tt = parsed.data;
-    // Positions only for steps that exist, so a stale layout never grows.
     const layout = tt.workflow.layout
       ? Object.fromEntries(Object.entries(tt.workflow.layout).filter(([k]) => k === "_brief" || tt.workflow.steps.some((s) => s.key === k)))
       : undefined;
-    const workflow = { ...tt.workflow, ...(layout ? { layout } : {}) };
+    return { ...tt, workflow: { ...tt.workflow, ...(layout ? { layout } : {}) } };
+  }
+
+  /**
+   * Make a task type live: its workflow column, which tasks and triggers read, and a new version row. Pins are
+   * dropped first, so a published version never holds any (MVP item 20). Clears the draft.
+   */
+  private async publishIn(q: Queryable, actor: Actor, workspaceId: string, currentKey: string | null, tt: TaskTypeTemplate, note: string): Promise<void> {
+    await this.row(q, actor, workspaceId);
+    const { pins: _pins, ...workflow } = tt.workflow as typeof tt.workflow & { pins?: unknown };
+    const problems = await this.checkWorkflow(q, actor, workspaceId, tt.key, tt.inputFields, workflow);
+    if (problems.length) throw invalid(problems, "This workflow cannot be published yet");
+    const [clash] = await q.query<{ key: string }>(`select key from task_types where workspace_id = $1 and key = $2 and archived_at is null`, [workspaceId, tt.key]);
+    let row: { id: string; version: number } | undefined;
+    if (currentKey === null) {
+      if (clash) throw conflict(`This workspace already has a task type with the key "${tt.key}".`);
+      [row] = await q.query<{ id: string; version: number }>(
+        `insert into task_types (id, workspace_id, key, name, description, input_fields, workflow) values ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb) returning id, version`,
+        [newId(), workspaceId, tt.key, tt.name, tt.description, json(tt.inputFields), json(workflow)],
+      );
+    } else {
+      if (clash && tt.key !== currentKey) throw conflict(`This workspace already has a task type with the key "${tt.key}".`);
+      [row] = await q.query<{ id: string; version: number }>(
+        `update task_types set key = $3, name = $4, description = $5, input_fields = $6::jsonb, workflow = $7::jsonb,
+                version = version + 1, draft = null, draft_at = null, draft_by = null
+          where workspace_id = $1 and key = $2 and archived_at is null returning id, version`,
+        [workspaceId, currentKey, tt.key, tt.name, tt.description, json(tt.inputFields), json(workflow)],
+      );
+      if (!row) throw notFound("Task type");
+    }
+    await q.query(
+      `insert into task_type_versions (id, task_type_id, version, key, name, description, input_fields, workflow, note, created_by)
+       values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9, $10)`,
+      [newId(), row!.id, row!.version, tt.key, tt.name, tt.description, json(tt.inputFields), json(workflow), note.slice(0, 200), actor.userId],
+    );
+    await this.bump(q, actor, workspaceId);
+    await audit(q, actor, currentKey ? "task_type.updated" : "task_type.created", workspaceId, { key: tt.key, version: row!.version });
+    // For "task type published" triggers (MVP item 34), sent once this commits.
+    const [who] = actor.userId ? await q.query<{ name: string }>(`select name from users where id = $1`, [actor.userId]) : [];
+    await emit(q, [`system:${actor.orgId}`], {
+      type: "system",
+      orgId: actor.orgId,
+      name: "task_type.published",
+      id: `${row!.id}:${row!.version}`,
+      workspaceId,
+      summary: `${tt.name} version ${row!.version} published`,
+      data: { taskType: { key: tt.key, name: tt.name, version: row!.version }, by: who?.name ?? null },
+    });
+  }
+
+  /**
+   * Save the editor's changes as a draft (MVP item 23). Tasks keep running the published version. A draft may
+   * still have problems; they are kept with it and must be fixed before it can be published.
+   */
+  async saveDraft(actor: Actor, workspaceId: string, key: string, input: TaskTypeInput): Promise<WorkspaceDetailDto> {
+    await this.editGuard?.(actor);
+    const tt = this.parseTaskType(input, "This draft cannot be saved");
     await this.db.tx(async (q) => {
       await this.row(q, actor, workspaceId);
+      const { pins: _pins, ...workflow } = tt.workflow as typeof tt.workflow & { pins?: unknown };
       const problems = await this.checkWorkflow(q, actor, workspaceId, tt.key, tt.inputFields, workflow);
-      if (problems.length) throw invalid(problems, "This workflow cannot be saved yet");
-      const [clash] = await q.query<{ key: string }>(`select key from task_types where workspace_id = $1 and key = $2 and archived_at is null`, [workspaceId, tt.key]);
-      if (currentKey === null) {
-        if (clash) throw conflict(`This workspace already has a task type with the key "${tt.key}".`);
-        await q.query(
-          `insert into task_types (id, workspace_id, key, name, description, input_fields, workflow) values ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb)`,
-          [newId(), workspaceId, tt.key, tt.name, tt.description, json(tt.inputFields), json(workflow)],
-        );
-      } else {
-        if (clash && tt.key !== currentKey) throw conflict(`This workspace already has a task type with the key "${tt.key}".`);
-        const updated = await q.query(
-          `update task_types set key = $3, name = $4, description = $5, input_fields = $6::jsonb, workflow = $7::jsonb
-            where workspace_id = $1 and key = $2 and archived_at is null returning id`,
-          [workspaceId, currentKey, tt.key, tt.name, tt.description, json(tt.inputFields), json(workflow)],
-        );
-        if (updated.length === 0) throw notFound("Task type");
+      if (tt.key !== key) {
+        const [clash] = await q.query(`select 1 from task_types where workspace_id = $1 and key = $2 and archived_at is null`, [workspaceId, tt.key]);
+        if (clash) problems.push(`This workspace already has a task type with the key "${tt.key}".`);
       }
+      const draft: TaskTypeDraft = { template: tt, problems };
+      const saved = await q.query(
+        `update task_types set draft = $3::jsonb, draft_at = now(), draft_by = $4 where workspace_id = $1 and key = $2 and archived_at is null returning id`,
+        [workspaceId, key, json(draft), actor.userId],
+      );
+      if (saved.length === 0) throw notFound("Task type");
       await this.bump(q, actor, workspaceId);
-      await audit(q, actor, currentKey ? "task_type.updated" : "task_type.created", workspaceId, { key: tt.key });
     });
     return this.get(actor, workspaceId);
   }
 
+  /** Throw the draft away; the published version stays as it is. */
+  async discardDraft(actor: Actor, workspaceId: string, key: string): Promise<WorkspaceDetailDto> {
+    await this.db.tx(async (q) => {
+      await this.row(q, actor, workspaceId);
+      const gone = await q.query(
+        `update task_types set draft = null, draft_at = null, draft_by = null where workspace_id = $1 and key = $2 and archived_at is null returning id`,
+        [workspaceId, key],
+      );
+      if (gone.length === 0) throw notFound("Task type");
+      await this.bump(q, actor, workspaceId);
+      await audit(q, actor, "task_type.draft_discarded", workspaceId, { key });
+    });
+    return this.get(actor, workspaceId);
+  }
+
+  /** Publish the draft as the next version. */
+  async publishDraft(actor: Actor, workspaceId: string, key: string, note = ""): Promise<WorkspaceDetailDto> {
+    await this.editGuard?.(actor);
+    await this.db.tx(async (q) => {
+      const [row] = await q.query<{ draft: TaskTypeDraft | null }>(
+        `select draft from task_types where workspace_id = $1 and key = $2 and archived_at is null for update`,
+        [workspaceId, key],
+      );
+      if (!row) throw notFound("Task type");
+      if (!row.draft) throw invalid(["There are no unpublished changes."], "Nothing to publish");
+      await this.publishIn(q, actor, workspaceId, key, this.parseTaskType(row.draft.template, "This draft cannot be published"), note);
+    });
+    return this.get(actor, workspaceId);
+  }
+
+  /** Every published version of a task type, newest first. */
+  async versions(actor: Actor, workspaceId: string, key: string): Promise<TaskTypeVersionDto[]> {
+    const id = await this.taskTypeId(actor, workspaceId, key);
+    const rows = await this.db.query<{ version: number; key: string; name: string; note: string; created_at: Date; by: string | null; steps: number }>(
+      `select v.version, v.key, v.name, v.note, v.created_at, u.name as by, jsonb_array_length(v.workflow->'steps') as steps
+         from task_type_versions v left join users u on u.id = v.created_by
+        where v.task_type_id = $1 order by v.version desc limit 200`,
+      [id],
+    );
+    return rows.map((r) => ({ version: r.version, key: r.key, name: r.name, note: r.note, publishedAt: r.created_at.toISOString(), by: r.by, steps: r.steps }));
+  }
+
+  /** One published version in full, to compare with the draft or restore. */
+  async version(actor: Actor, workspaceId: string, key: string, version: number): Promise<TaskTypeVersionDetailDto> {
+    const id = await this.taskTypeId(actor, workspaceId, key);
+    const [r] = await this.db.query<{ version: number; key: string; name: string; description: string; input_fields: InputField[]; workflow: WorkflowDefinition; note: string; created_at: Date; by: string | null }>(
+      `select v.*, u.name as by from task_type_versions v left join users u on u.id = v.created_by where v.task_type_id = $1 and v.version = $2`,
+      [id, version],
+    );
+    if (!r) throw notFound("Version");
+    return { version: r.version, note: r.note, publishedAt: r.created_at.toISOString(), by: r.by, taskType: { key: r.key, name: r.name, description: r.description, inputFields: r.input_fields, workflow: r.workflow } };
+  }
+
+  /** Put an old version in the draft, to look over and publish. Nothing live changes until then. */
+  async restoreVersion(actor: Actor, workspaceId: string, key: string, version: number): Promise<WorkspaceDetailDto> {
+    await this.editGuard?.(actor);
+    const old = await this.version(actor, workspaceId, key, version);
+    const result = await this.saveDraft(actor, workspaceId, key, old.taskType);
+    await this.db.tx((q) => audit(q, actor, "task_type.version_restored", workspaceId, { key, version }));
+    return result;
+  }
+
+  private async taskTypeId(actor: Actor, workspaceId: string, key: string): Promise<string> {
+    await this.row(this.db, actor, workspaceId);
+    const [t] = await this.db.query<{ id: string }>(`select id from task_types where workspace_id = $1 and key = $2 and archived_at is null`, [workspaceId, key]);
+    if (!t) throw notFound("Task type");
+    return t.id;
+  }
+
   /** Remove a task type. One that past tasks ran is archived instead, so their history stays readable. */
   async deleteTaskType(actor: Actor, workspaceId: string, key: string): Promise<WorkspaceDetailDto> {
+    await this.editGuard?.(actor);
     await this.db.tx(async (q) => {
       await this.row(q, actor, workspaceId);
       const live = await q.query<{ id: string; key: string }>(`select id, key from task_types where workspace_id = $1 and archived_at is null`, [workspaceId]);
@@ -527,6 +702,121 @@ export class Workspaces {
       await audit(q, actor, "task_type.deleted", workspaceId, { key });
     });
     return this.get(actor, workspaceId);
+  }
+
+  /** File a workspace in a folder with tags (MVP item 28). Not a change to what it does, so no version. */
+  async placeWorkspace(actor: Actor, workspaceId: string, input: PlaceInput): Promise<WorkspaceDetailDto> {
+    const place = tidyPlace(input);
+    await this.db.tx(async (q) => {
+      await this.row(q, actor, workspaceId);
+      await q.query(`update workspaces set folder = $2, tags = $3 where id = $1`, [workspaceId, place.folder, place.tags]);
+      await audit(q, actor, "workspace.placed", workspaceId, { ...place });
+    });
+    return this.get(actor, workspaceId);
+  }
+
+  /** File a task type in a folder with tags. Not a change to its workflow, so no new version. */
+  async placeTaskType(actor: Actor, workspaceId: string, key: string, input: PlaceInput): Promise<WorkspaceDetailDto> {
+    const place = tidyPlace(input);
+    await this.db.tx(async (q) => {
+      await this.row(q, actor, workspaceId);
+      const done = await q.query(`update task_types set folder = $3, tags = $4 where workspace_id = $1 and key = $2 and archived_at is null returning id`, [workspaceId, key, place.folder, place.tags]);
+      if (!done.length) throw notFound("Task type");
+      await this.bump(q, actor, workspaceId);
+      await audit(q, actor, "task_type.placed", workspaceId, { key, ...place });
+    });
+    return this.get(actor, workspaceId);
+  }
+
+  /** Offer a task type as a tool at the workspace's MCP address, or stop (MVP item 33). Not a new version. */
+  async offerAsTool(actor: Actor, workspaceId: string, key: string, on: boolean): Promise<WorkspaceDetailDto> {
+    await this.db.tx(async (q) => {
+      await this.row(q, actor, workspaceId);
+      const done = await q.query(`update task_types set mcp = $3 where workspace_id = $1 and key = $2 and archived_at is null returning id`, [workspaceId, key, on]);
+      if (!done.length) throw notFound("Task type");
+      await this.bump(q, actor, workspaceId);
+      await audit(q, actor, on ? "task_type.mcp_on" : "task_type.mcp_off", workspaceId, { key });
+    });
+    return this.get(actor, workspaceId);
+  }
+
+  /** A task type's limit on tasks running at once, how long its runs' contents are kept, and minutes saved (Phase 7). Not a new version. */
+  async setRunSettings(actor: Actor, workspaceId: string, key: string, settings: TaskTypeRunSettings): Promise<WorkspaceDetailDto> {
+    const s = runSettingsSchema.parse(settings);
+    await this.db.tx(async (q) => {
+      await this.row(q, actor, workspaceId);
+      const done = await q.query(
+        `update task_types set max_running = $3, retention = $4::jsonb, minutes_saved = $5 where workspace_id = $1 and key = $2 and archived_at is null returning id`,
+        [workspaceId, key, s.maxRunning, json(s.retention), s.minutesSaved],
+      );
+      if (!done.length) throw notFound("Task type");
+      await this.bump(q, actor, workspaceId);
+      await audit(q, actor, "task_type.run_settings", workspaceId, { key, ...s });
+    });
+    return this.get(actor, workspaceId);
+  }
+
+  /** What would stop a task type file from being published here, without saving anything (MVP item 26). */
+  async checkDraft(actor: Actor, workspaceId: string, file: TaskTypeFile): Promise<string[]> {
+    return this.db.tx(async (q) => {
+      await this.row(q, actor, workspaceId);
+      const have = new Set((await q.query<{ key: string }>(`select key from roles where workspace_id = $1`, [workspaceId])).map((r) => r.key));
+      const added = new Set(file.roles.map((r) => r.key));
+      const { pins: _pins, ...workflow } = file.taskType.workflow;
+      const problems = await this.checkWorkflow(q, actor, workspaceId, file.taskType.key, file.taskType.inputFields, workflow);
+      // Roles the draft adds are not here yet: their "no such role" problems go away once it is imported.
+      return problems.filter((p) => ![...added].some((k) => !have.has(k) && p.includes(`"${k}"`)));
+    });
+  }
+
+  /** A task type as a file, with the roles its steps call (MVP item 24). */
+  // Roles on other ports (images, media) are added by the step that calls them when the file is imported.
+  async exportTaskType(actor: Actor, workspaceId: string, key: string): Promise<TaskTypeFile> {
+    const ws = await this.get(actor, workspaceId);
+    const tt = ws.taskTypes.find((t) => t.key === key);
+    if (!tt) throw notFound("Task type");
+    const used = new Set(tt.workflow.steps.flatMap((s) => ("role" in s && typeof s.role === "string" ? [s.role] : [])));
+    const { pins: _pins, ...workflow } = tt.workflow;
+    return {
+      ubyss: "task-type@1",
+      taskType: { key: tt.key, name: tt.name, description: tt.description, inputFields: tt.inputFields, workflow },
+      roles: ws.roles
+        .filter((r) => used.has(r.key))
+        .flatMap((r) => (ROLE_FILE_PORTS.has(r.port) ? [{ key: r.key, name: r.name, description: r.description, instructions: r.instructions, port: r.port as RolePort }] : [])),
+    };
+  }
+
+  /**
+   * Add a task type from a file (MVP items 24 and 27). A key already taken gets a number; roles it calls that this
+   * workspace lacks are added unfilled, to fill in Team. It is published as version 1 when its checks pass.
+   */
+  async importTaskType(actor: Actor, workspaceId: string, data: unknown, note = "Imported"): Promise<{ workspace: WorkspaceDetailDto; key: string; rolesAdded: string[] }> {
+    await this.editGuard?.(actor);
+    const read = readTaskTypeFile(data);
+    if (!read.ok) throw invalid(read.problems, "This is not a task type file");
+    const { taskType, roles } = read.file;
+    const rolesAdded: string[] = [];
+    let key = taskType.key;
+    await this.db.tx(async (q) => {
+      await this.row(q, actor, workspaceId);
+      const taken = new Set((await q.query<{ key: string }>(`select key from task_types where workspace_id = $1 and archived_at is null`, [workspaceId])).map((r) => r.key));
+      for (let n = 2; taken.has(key); n++) key = `${taskType.key.slice(0, 40)}-${n}`;
+      const have = new Set((await q.query<{ key: string }>(`select key from roles where workspace_id = $1`, [workspaceId])).map((r) => r.key));
+      const needed = new Map<string, string>();
+      for (const s of taskType.workflow.steps) if ("role" in s && typeof s.role === "string") needed.set(s.role, portForStep(s) ?? "model@1");
+      for (const [roleKey, port] of needed) {
+        if (have.has(roleKey)) continue;
+        const r = roles.find((x) => x.key === roleKey);
+        await q.query(`insert into roles (id, workspace_id, key, name, description, instructions, port) values ($1, $2, $3, $4, $5, $6, $7)`, [
+          newId(), workspaceId, roleKey, (r?.name ?? roleKey.replace(/_/g, " ")).slice(0, 120), r?.description ?? "", r?.instructions ?? "", r?.port ?? port,
+        ]);
+        rolesAdded.push(roleKey);
+      }
+      const tt = this.parseTaskType({ ...taskType, key }, "This task type cannot be imported");
+      await this.publishIn(q, actor, workspaceId, null, tt, note);
+      await audit(q, actor, "task_type.imported", workspaceId, { key, rolesAdded });
+    });
+    return { workspace: await this.get(actor, workspaceId), key, rolesAdded };
   }
 
   /** Add a role from the editor. It starts unfilled; fill it in Team or right in the editor. */
@@ -726,10 +1016,18 @@ export class Workspaces {
     await this.snapshot(q, actor, workspaceId, ws!.version);
   }
 
-  private async assertConnection(q: Queryable, actor: Actor, connectionId: string) {
+  private async assertConnection(q: Queryable, actor: Actor, connectionId: string, workspaceId?: string) {
     const rows = await q.query(`select id from connections where id = $1 and org_id = $2`, [connectionId, actor.orgId]);
     if (rows.length === 0) throw invalid(["That connection does not exist."]);
+    // A restricted connection must be shared with the workspace, or with the person bringing it in (MVP item 49).
+    if (workspaceId && this.connections) await this.connections.allowInWorkspace(q, actor, connectionId, workspaceId);
   }
+
+  /** Set by Ubyss: refuses task type changes on an instance that takes them from Git only (MVP item 48). */
+  editGuard?: (actor: Actor) => Promise<void>;
+
+  /** Set by Ubyss, for sharing checks. */
+  connections?: { allowInWorkspace(q: Queryable, actor: Actor, connectionId: string, workspaceId: string): Promise<void> };
 
   private async snapshot(q: Queryable, actor: Actor, workspaceId: string, version: number) {
     const roles = await q.query<RoleRow>(`select key, name, instructions, port, connection_id, model, effort from roles where workspace_id = $1 order by key`, [workspaceId]);
@@ -777,9 +1075,19 @@ export function toTemplateDto(t: WorkspaceTemplate): TemplateDto {
   };
 }
 
+/** A folder name and tags, trimmed, deduplicated and kept short. */
+function tidyPlace(input: PlaceInput): PlaceInput {
+  const folder = input.folder.replace(/\s+/g, " ").trim().slice(0, 60);
+  if (folder.includes("/")) throw invalid(["A folder name cannot hold a slash: folders are one level deep."]);
+  const tags = [...new Set(input.tags.map((t) => t.replace(/\s+/g, " ").trim().toLowerCase().slice(0, 30)).filter(Boolean))].slice(0, 12);
+  return { folder, tags };
+}
+
 function toWorkspaceDto(row: WorkspaceRow & RunCounts, monthSpend: number): WorkspaceDto {
   return {
     avatar: row.avatar,
+    folder: row.folder ?? "",
+    tags: row.tags ?? [],
     private: !!row.private,
     waitingTasks: num(row.waiting_tasks),
     runningTasks: num(row.running_tasks),
@@ -823,6 +1131,16 @@ function toTaskTypeDto(row: TaskTypeRow): TaskTypeDto {
     inputFields: row.input_fields,
     steps: row.workflow.steps,
     workflow: row.workflow,
+    folder: row.folder ?? "",
+    tags: row.tags ?? [],
+    mcp: row.mcp ?? false,
+    version: row.version ?? 1,
+    runs: {
+      maxRunning: row.max_running ?? null,
+      retention: { ...DEFAULT_RETENTION, ...(row.retention ?? {}) },
+      minutesSaved: row.minutes_saved === null || row.minutes_saved === undefined ? null : Number(row.minutes_saved),
+    },
+    draft: row.draft && row.draft_at ? { ...row.draft.template, description: row.draft.template.description ?? "", problems: row.draft.problems, savedAt: row.draft_at.toISOString() } : null,
   };
 }
 
@@ -844,6 +1162,10 @@ export function templatesOf(s: Step): string[] {
   switch (s.kind) {
     case "role":
       return [s.prompt, ...(s.attach ?? [])];
+    case "assistant":
+      return [s.prompt, ...(s.memory ? [s.memory.key] : [])];
+    case "vectors":
+      return [s.source, s.doc, s.query];
     case "approval":
       return [s.show, ...(s.decider ? [s.decider.criteria] : [])];
     case "tool":
@@ -866,6 +1188,7 @@ export function templatesOf(s: Step): string[] {
     case "store": return [s.record, s.value];
     case "respond": return [s.body];
     case "wait": return [];
+    case "ask": return [s.to, s.question];
     case "media":
       return [s.from, ...(s.name ? [s.name] : []), ...(s.action.do === "caption" ? [s.action.text] : [])];
     case "stop":

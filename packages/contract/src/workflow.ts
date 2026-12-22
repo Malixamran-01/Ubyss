@@ -336,6 +336,92 @@ export const classifyStepSchema = z.object({
   pricePerCallUsd: z.number().min(0).optional(),
 });
 
+/**
+ * A built-in agent (MVP item 37): a model that calls tools in a loop until it answers. Its tools are roles whose
+ * nodes give tools (any connection, the REST API, MCP servers) and task types of this workspace; every call goes
+ * through the workspace's Allow / Ask first / Never rules, and every model turn is paid from the task's budget.
+ */
+export const assistantToolSchema = z.union([
+  z.object({
+    /** A role whose node gives tools. */
+    role: z.string().min(1),
+    /** One of its tools, or "*" for all of them. */
+    tool: z.string().min(1).max(200).default("*"),
+  }),
+  z.object({
+    /** A task type of this workspace, started as a sub-task; its output is the tool's result. */
+    taskType: z.string().regex(/^[a-z][a-z0-9_-]*$/),
+    /** What the model is told the tool does. Empty: the task type's own description. */
+    description: z.string().max(500).optional(),
+  }),
+]);
+export type AssistantTool = z.infer<typeof assistantToolSchema>;
+
+export const assistantStepSchema = z.object({
+  ...baseStep,
+  kind: z.literal("assistant"),
+  /** The role whose model thinks and calls the tools. */
+  role: z.string().min(1),
+  prompt: z.string().min(1).max(50_000),
+  tools: z.array(assistantToolSchema).max(20).default([]),
+  /** Model turns at most, counting each round of tool calls as one. */
+  maxTurns: z.number().int().min(1).max(30).default(8),
+  /** Remember the conversation between tasks under a key (a template, such as {{input.customer}}). */
+  memory: z
+    .object({
+      key: z.string().min(1).max(200),
+      /** Messages kept, newest first. */
+      window: z.number().int().min(2).max(100).default(20),
+    })
+    .optional(),
+  output: z.enum(["text", "json"]).default("text"),
+  /** JSON answers: the shape they must have. One answer that does not fit is sent back once to be fixed. */
+  schema: z
+    .record(z.string(), z.unknown())
+    .refine((s) => JSON.stringify(s).length <= 20_000, "An answer shape is at most 20,000 characters")
+    .optional(),
+  maxTokens: z.number().int().min(16).max(128_000).default(4_000),
+  retry: retryPolicySchema.optional(),
+  /** Each model turn and each tool call. */
+  timeoutMs: z.number().int().min(1_000).max(3_600_000).default(300_000),
+});
+export type AssistantStep = z.infer<typeof assistantStepSchema>;
+
+/**
+ * A vector store (MVP item 38): add text, files or web pages to a collection of this workspace (split, then turned
+ * into vectors by a role's embedding model), search it by meaning, or delete from it. Kept in the server's own
+ * Postgres with pgvector.
+ */
+export const vectorStepSchema = z.object({
+  ...baseStep,
+  kind: z.literal("vectors"),
+  /** The role whose connection makes the vectors. */
+  role: z.string().min(1),
+  /** The embedding model on that connection, such as text-embedding-3-small or nomic-embed-text. */
+  model: z.string().min(1).max(200),
+  /** The collection's name in this workspace. */
+  collection: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,59}$/),
+  operation: z.enum(["add", "search", "delete"]),
+  /** add: what to add, as a template: text, file links (such as {{input.document}}) or web links, one per line. */
+  source: z.string().max(200_000).default(""),
+  from: z.enum(["text", "files", "links"]).default("text"),
+  /** add and delete: the document's name in the collection. Adding under a name replaces what was there. */
+  doc: z.string().max(500).default(""),
+  /** add: chunk size and overlap, in characters. */
+  chunkSize: z.number().int().min(100).max(8_000).default(1_000),
+  overlap: z.number().int().min(0).max(2_000).default(150),
+  /** search: what to look for, as a template. */
+  query: z.string().max(10_000).default(""),
+  limit: z.number().int().min(1).max(50).default(5),
+  /** search: leave out passages less alike than this (0 to 1). */
+  minScore: z.number().min(0).max(1).optional(),
+  /** search: passages as text to read, or JSON for later steps. */
+  format: z.enum(["text", "json"]).default("text"),
+  retry: retryPolicySchema.optional(),
+  timeoutMs: z.number().int().min(1_000).max(3_600_000).default(300_000),
+});
+export type VectorStep = z.infer<typeof vectorStepSchema>;
+
 /** Merge (WF-009): brings branches back together without a model. */
 export const mergeStepSchema = z.object({
   ...baseStep,
@@ -539,6 +625,30 @@ export const waitStepSchema = z.object({
   ]),
 });
 
+/**
+ * Ask (MVP item 31): send a question to anyone, by email or to a workspace channel, with a one-time link to a reply
+ * page, and wait until they answer: in words, by choosing, or by filling in fields. The answer is the step's output
+ * (the fields as JSON). Nobody answering in time fails the step, which its failure connector can handle.
+ */
+export const askStepSchema = z.object({
+  ...baseStep,
+  kind: z.literal("ask"),
+  via: z.enum(["email", "channel"]).default("email"),
+  /** Email: addresses, a template, comma between them. */
+  to: z.string().max(1_000).default(""),
+  /** Channel: one of the workspace's channels. */
+  channelId: z.string().max(64).optional(),
+  /** The question, a template in markdown. */
+  question: z.string().min(1).max(10_000),
+  reply: z.enum(["text", "choice", "form"]).default("text"),
+  /** Choice: the answers to pick from. */
+  choices: z.array(z.string().min(1).max(100)).max(10).default(["Yes", "No"]),
+  /** Form: the fields to fill in. */
+  fields: z.lazy(() => z.array(inputFieldSchema).max(30)).optional(),
+  /** How long to wait for an answer. */
+  timeoutHours: z.number().int().min(1).max(720).default(72),
+});
+
 export const mediaStepSchema = z.object({
   ...baseStep,
   kind: z.literal("media"),
@@ -580,6 +690,8 @@ export const stepSchema = z.discriminatedUnion("kind", [
   lookupStepSchema,
   workspaceStepSchema,
   agentStepSchema,
+  assistantStepSchema,
+  vectorStepSchema,
   automationStepSchema,
   branchStepSchema,
   classifyStepSchema,
@@ -588,12 +700,14 @@ export const stepSchema = z.discriminatedUnion("kind", [
   imageStepSchema,
   mediaStepSchema,
   waitStepSchema,
+  askStepSchema,
   respondStepSchema,
   storeStepSchema,
   textStepSchema,
   stopStepSchema,
 ]);
 export type BranchStep = z.infer<typeof branchStepSchema>;
+export type AskStep = z.infer<typeof askStepSchema>;
 export type ClassifyStep = z.infer<typeof classifyStepSchema>;
 export type MergeStep = z.infer<typeof mergeStepSchema>;
 export type TextStep = z.infer<typeof textStepSchema>;
@@ -615,6 +729,8 @@ export function portForStep(s: Step): "model@1" | "tool@1" | "agent@1" | "workfl
   switch (s.kind) {
     case "role":
     case "classify":
+    case "assistant":
+    case "vectors":
       return "model@1";
     case "tool":
       return "tool@1";
@@ -640,13 +756,20 @@ export const canvasNoteSchema = z.object({
   id: z.string().regex(/^[a-z0-9_-]{1,40}$/i),
   x: z.number().min(-100_000).max(100_000),
   y: z.number().min(-100_000).max(100_000),
+  /** Markdown. For a group frame, its first line is the frame's title. */
   text: z.string().max(4_000).default(""),
+  /** A sticky note, or a frame drawn around a group of steps that move with it (MVP item 25). */
+  kind: z.enum(["note", "group"]).optional(),
+  /** A frame's size. Notes size to their text. */
+  w: z.number().min(120).max(10_000).optional(),
+  h: z.number().min(80).max(10_000).optional(),
+  color: z.enum(["amber", "navy", "green", "red", "grey"]).optional(),
 });
 export type CanvasNote = z.infer<typeof canvasNoteSchema>;
 
 /** Steps whose failure a connector can catch: the ones that call something. */
 export const canFail = (s: Step) =>
-  s.kind === "role" || s.kind === "tool" || s.kind === "lookup" || s.kind === "workspace" || s.kind === "classify" || s.kind === "agent" || s.kind === "automation" || s.kind === "code" || s.kind === "image" || s.kind === "media" || (s.kind === "merge" && (s.mode === "key" || s.mode === "position"));
+  s.kind === "role" || s.kind === "tool" || s.kind === "lookup" || s.kind === "workspace" || s.kind === "classify" || s.kind === "assistant" || s.kind === "vectors" || s.kind === "agent" || s.kind === "automation" || s.kind === "code" || s.kind === "image" || s.kind === "media" || (s.kind === "merge" && (s.mode === "key" || s.mode === "position"));
 
 /** The named outputs of a step: an If/Switch's cases and "else", an AI router's categories and "other". */
 export function portsOf(s: Step): { key: string; label: string }[] {
@@ -726,6 +849,11 @@ export const workflowDefinitionSchema = z
     layout: z.record(z.string(), nodePositionSchema).optional(),
     /** Sticky notes on the canvas. */
     notes: z.array(canvasNoteSchema).max(100).optional(),
+    /**
+     * Pinned outputs by step key (MVP item 20): test runs use them instead of running the step. Only drafts hold
+     * pins; publishing drops them, and tasks that are not tests never read them.
+     */
+    pins: z.record(stepKey, z.string().max(65_536)).optional(),
   })
   .superRefine((def, ctx) => {
     const keys = new Set<string>();
@@ -824,8 +952,10 @@ export function upstreamOf(def: Pick<WorkflowDefinition, "steps">, key: string):
  */
 export function truncateWorkflow(def: WorkflowDefinition, until: string): WorkflowDefinition {
   const keep = upstreamOf(def, until);
+  const pins = def.pins ? Object.fromEntries(Object.entries(def.pins).filter(([k]) => keep.has(k))) : undefined;
   return {
     version: 1,
+    ...(pins && Object.keys(pins).length ? { pins } : {}),
     steps: def.steps
       .map((s, i): Step => ({ ...s, needs: s.needs ?? (def.steps[i - 1] ? [def.steps[i - 1]!.key] : []) }))
       .filter((s) => keep.has(s.key))
@@ -836,6 +966,12 @@ export function truncateWorkflow(def: WorkflowDefinition, until: string): Workfl
     output: until,
   };
 }
+
+/**
+ * Steps a pin can stand in for in a test run (MVP item 20): those whose output is plain data. Branches and
+ * classifiers choose a route, approvals wait for people, and image and media steps make files a pin can't hold.
+ */
+export const PINNABLE_KINDS: ReadonlySet<StepKind> = new Set<StepKind>(["role", "tool", "lookup", "agent", "automation", "code", "workspace", "store", "wait", "text", "merge"]);
 
 /** The same workflow with every step's needs written out, so it reads the same as a graph. */
 export function explicitNeeds(def: WorkflowDefinition): WorkflowDefinition {
@@ -884,6 +1020,10 @@ export function renameStep(def: WorkflowDefinition, from: string, to: string): W
     switch (base.kind) {
       case "role":
         return { ...base, prompt: text(base.prompt), ...(base.attach ? { attach: base.attach.map(text) } : {}) };
+      case "assistant":
+        return { ...base, prompt: text(base.prompt), ...(base.memory ? { memory: { ...base.memory, key: text(base.memory.key) } } : {}) };
+      case "vectors":
+        return { ...base, source: text(base.source), doc: text(base.doc), query: text(base.query) };
       case "approval":
         return { ...base, show: text(base.show), revises: base.revises.map(swap) };
       case "tool":
@@ -928,6 +1068,7 @@ export function renameStep(def: WorkflowDefinition, from: string, to: string): W
       case "store": return { ...base, record: text(base.record), value: text(base.value) };
       case "respond": return { ...base, body: text(base.body) };
       case "wait": return base;
+      case "ask": return { ...base, to: text(base.to), question: text(base.question) };
       case "media":
         return {
           ...base,
@@ -944,7 +1085,8 @@ export function renameStep(def: WorkflowDefinition, from: string, to: string): W
     }
   });
   const layout = def.layout ? Object.fromEntries(Object.entries(def.layout).map(([k, v]) => [swap(k), v])) : undefined;
-  return { ...def, steps, ...(def.output ? { output: swap(def.output) } : {}), ...(layout ? { layout } : {}) };
+  const pins = def.pins ? Object.fromEntries(Object.entries(def.pins).map(([k, v]) => [swap(k), v])) : undefined;
+  return { ...def, steps, ...(def.output ? { output: swap(def.output) } : {}), ...(layout ? { layout } : {}), ...(pins ? { pins } : {}) };
 }
 
 /**
@@ -1027,10 +1169,22 @@ function findCycle(needs: Map<string, string[]>): string[] | null {
 export const inputFieldSchema = z.object({
   key: z.string().regex(/^[a-z][a-z0-9_]*$/),
   label: z.string(),
-  /** file: a file chosen when the task starts (at most 50 MB); templates read it as its link. */
-  type: z.enum(["text", "longtext", "file"]).default("text"),
+  /**
+   * file: a file chosen when the task starts (at most 50 MB); templates read it as its link. The others (MVP item
+   * 29) are checked when a task starts and shown as the right control in forms: a choice from `options`, a yes or
+   * no ("yes"/"no"), a number within `min` and `max`, a date (YYYY-MM-DD), an email address or a link.
+   */
+  type: z.enum(["text", "longtext", "file", "number", "email", "url", "date", "select", "checkbox"]).default("text"),
   required: z.boolean().default(true),
   placeholder: z.string().optional(),
+  /** The choices of a select field. */
+  options: z.array(z.string().min(1).max(200)).max(100).optional(),
+  min: z.number().optional(),
+  max: z.number().optional(),
+  /** The page of a hosted form this field is on, from 1 (MVP item 29). */
+  page: z.number().int().min(1).max(20).optional(),
+  /** A short hint under the field in forms. */
+  help: z.string().max(300).optional(),
   /** Set once in the workflow: used whenever a task's brief leaves the field empty. */
   default: z.string().max(50_000).optional(),
 });
@@ -1075,9 +1229,57 @@ export const workspaceTemplateSchema = z.object({
 });
 export type WorkspaceTemplate = z.infer<typeof workspaceTemplateSchema>;
 
+/**
+ * A task type as a file (MVP items 24 and 27): what Export downloads, Import reads, and the gallery ships. It
+ * carries the roles its steps call, so another workspace can add the ones it lacks. Pins never travel.
+ */
+export const taskTypeFileSchema = z.object({
+  ubyss: z.literal("task-type@1"),
+  taskType: taskTypeTemplateSchema,
+  roles: z.array(roleTemplateSchema).max(50).default([]),
+  /** For the gallery: what it is for, in a line, and words to find it by. */
+  summary: z.string().max(200).optional(),
+  tags: z.array(z.string().max(30)).max(8).optional(),
+});
+export type TaskTypeFile = z.infer<typeof taskTypeFileSchema>;
+
+/** Read a task type file, or a bare task type (as the API returns one), into the file shape. */
+export function readTaskTypeFile(data: unknown): { ok: true; file: TaskTypeFile } | { ok: false; problems: string[] } {
+  const wrapped = data && typeof data === "object" && "ubyss" in data ? data : { ubyss: "task-type@1", taskType: data, roles: [] };
+  const parsed = taskTypeFileSchema.safeParse(wrapped);
+  if (parsed.success) return { ok: true, file: parsed.data };
+  return { ok: false, problems: parsed.error.issues.slice(0, 8).map((i) => `${i.path.join(".") || "file"}: ${i.message}`) };
+}
+
 /** Validate a brief against a task type's fields (TASK-001). Returns error messages. */
 /** A file field's value: the link of one uploaded file. */
 export const FILE_LINK = /^(?:https?:\/\/[^/\s]+)?\/v1\/files\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** What is wrong with one typed value, or null. Shared by the server and forms in the browser. */
+export function fieldProblem(field: InputField, value: string): string | null {
+  const v = value.trim();
+  switch (field.type) {
+    case "number": {
+      const n = Number(v);
+      if (!v || !Number.isFinite(n)) return `${field.label} must be a number.`;
+      if (field.min !== undefined && n < field.min) return `${field.label} must be ${field.min} or more.`;
+      if (field.max !== undefined && n > field.max) return `${field.label} must be ${field.max} or less.`;
+      return null;
+    }
+    case "email":
+      return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) ? null : `${field.label} must be an email address.`;
+    case "url":
+      return /^https?:\/\/\S+$/i.test(v) ? null : `${field.label} must be a link starting with http:// or https://.`;
+    case "date":
+      return /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v)) ? null : `${field.label} must be a date (YYYY-MM-DD).`;
+    case "select":
+      return (field.options ?? []).includes(value) ? null : `${field.label} must be one of: ${(field.options ?? []).join(", ")}.`;
+    case "checkbox":
+      return v === "yes" || v === "no" ? null : `${field.label} must be yes or no.`;
+    default:
+      return null;
+  }
+}
 
 export function validateBrief(fields: InputField[], brief: Record<string, unknown>): string[] {
   const errors: string[] = [];
@@ -1089,6 +1291,7 @@ export function validateBrief(fields: InputField[], brief: Record<string, unknow
     }
     if (typeof value !== "string") errors.push(`${field.label} must be text.`);
     else if (field.type === "file" && !FILE_LINK.test(value)) errors.push(`${field.label} needs a file: upload it first and give its link (/v1/files/…).`);
+    else if (fieldProblem(field, value)) errors.push(fieldProblem(field, value)!);
     else if (value.length > 50_000) errors.push(`${field.label} is longer than 50,000 characters.`);
   }
   const known = new Set(fields.map((f) => f.key));

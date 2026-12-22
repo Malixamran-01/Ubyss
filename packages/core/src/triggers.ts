@@ -5,8 +5,16 @@ import { createHash, createHmac, hkdfSync, timingSafeEqual } from "node:crypto";
 import { KEY_SALT, LEGACY_CAUSE_HEADER } from "./legacy";
 import {
   NodeCallError,
+  SYSTEM_EVENTS,
   newId,
   type ChannelRequest,
+  type FormSentDto,
+  type ChatSettings,
+  type FormSettings,
+  type PublicFormDto,
+  validateBrief,
+  withDefaults,
+  type ChannelEvent,
   type IncomingEvent,
   type InputField,
   type TriggerCondition,
@@ -33,6 +41,7 @@ import { isNear, repeatKey, type RepeatKey } from "./repeats";
 import { monthStart } from "./workspaces";
 import type { ListCursor } from "./dto";
 import type { Orchestrator } from "./orchestrator";
+import type { EventBus } from "./events";
 
 /**
  * Triggers (SRS 4.11): what starts a task without a person pressing Run.
@@ -57,7 +66,7 @@ interface TriggerRow {
   workspace_id: string;
   task_type_id: string;
   task_type_name?: string;
-  kind: "schedule" | "webhook" | "event";
+  kind: "schedule" | "webhook" | "event" | "system" | "form" | "chat";
   name: string;
   schedule: TriggerSchedule | null;
   brief: Record<string, string>;
@@ -283,10 +292,48 @@ function checkOptions(o: TriggerOptions | undefined): TriggerOptions {
   const max = Math.round(Number(o?.maxPerHour ?? MAX_PER_HOUR));
   return {
     ...(o?.webhook ? { webhook: o.webhook } : {}),
+    ...(o?.form ? { form: checkForm(o.form) } : {}),
+    ...(o?.chat ? { chat: checkChat(o.chat) } : {}),
     onePerSubject: !!o?.onePerSubject,
     allowBots: !!o?.allowBots,
     maxPerHour: Math.min(600, Math.max(1, Number.isFinite(max) ? max : MAX_PER_HOUR)),
     holdRepeats: o?.holdRepeats !== false,
+  };
+}
+
+/** A chat's settings: sites that may frame it are bare origins (scheme, host, port). */
+function checkChat(c: ChatSettings): ChatSettings {
+  const origins: string[] = [];
+  for (const raw of (c.origins ?? []).slice(0, 20)) {
+    const o = String(raw).trim().replace(/\/+$/, "");
+    if (!o) continue;
+    let url: URL;
+    try {
+      url = new URL(o);
+    } catch {
+      throw invalid([`"${o.slice(0, 100)}" is not a site address, like https://example.com.`]);
+    }
+    if (!/^https?:$/.test(url.protocol) || url.origin !== o) throw invalid([`"${o.slice(0, 100)}" should be a bare site address, like https://example.com.`]);
+    origins.push(url.origin);
+  }
+  const roleKey = String(c.roleKey ?? "").trim();
+  return {
+    title: String(c.title ?? "").trim().slice(0, 120) || "Chat",
+    ...(c.greeting?.trim() ? { greeting: c.greeting.trim().slice(0, 2000) } : {}),
+    origins: [...new Set(origins)],
+    ...(roleKey ? { roleKey: roleKey.slice(0, 64) } : {}),
+  };
+}
+
+/** A form's pages around its fields, trimmed to size. A redirect must be a web address. */
+function checkForm(f: FormSettings): FormSettings {
+  const redirect = String(f.redirect ?? "").trim();
+  if (redirect && !/^https?:\/\/\S+$/i.test(redirect)) throw invalid(["The address to go to after sending must start with http:// or https://."]);
+  return {
+    title: String(f.title ?? "").trim().slice(0, 120) || "Form",
+    ...(f.intro?.trim() ? { intro: f.intro.trim().slice(0, 4000) } : {}),
+    ...(f.finish?.trim() ? { finish: f.finish.trim().slice(0, 4000) } : {}),
+    ...(redirect ? { redirect: redirect.slice(0, 500) } : {}),
   };
 }
 
@@ -403,6 +450,8 @@ export class Triggers {
   /** A connection's trigger port, as one of its organisation's owners would use it. */
   private async port(orgId: string, connectionId: string, userId?: string | null): Promise<{ port: TriggerPortV1; name: string; moduleId: string }> {
     let actorId = userId ?? null;
+    // A personal connection (a Gmail mailbox) is only ever opened as the person it belongs to.
+    if (!actorId) actorId = (await this.db.query<{ personal_user_id: string | null }>(`select personal_user_id from connections where id = $1`, [connectionId]))[0]?.personal_user_id ?? null;
     if (!actorId) {
       const [owner] = await this.db.query<{ user_id: string }>(`select user_id from memberships where org_id = $1 order by (role = 'owner') desc, user_id limit 1`, [orgId]);
       actorId = owner?.user_id ?? null;
@@ -469,7 +518,19 @@ export class Triggers {
   async create(actor: Actor, workspaceId: string, input: TriggerInput): Promise<{ trigger: TriggerDto; hookPath: string | null }> {
     const name = input.name?.trim();
     if (!name) throw invalid(["Give the trigger a name."]);
-    if (input.kind !== "schedule" && input.kind !== "webhook" && input.kind !== "event") throw invalid(["A trigger is a schedule, a webhook or an event."]);
+    if (!["schedule", "webhook", "event", "system", "form", "chat"].includes(input.kind)) throw invalid(["A trigger is a schedule, a webhook, an event, a Ubyss event, a form or a chat."]);
+    // A chat's message fills the first field it is not told otherwise about; {{payload.history}} has the talk so far.
+    if (input.kind === "chat") {
+      const [tt] = await this.db.query<{ input_fields: InputField[] }>(`select input_fields from task_types where id = $1 and workspace_id = $2`, [input.taskTypeId, workspaceId]);
+      const first = (tt?.input_fields ?? []).find((f) => f.type === "text" || f.type === "longtext");
+      const brief = { ...(first ? { [first.key]: "{{payload.message}}" } : {}), ...Object.fromEntries(Object.entries(input.brief ?? {}).filter(([, v]) => v.trim())) };
+      input = { ...input, brief, options: { ...input.options, chat: input.options?.chat ?? { title: input.name, origins: [] } } };
+    }
+    // A form's answers are the brief: each field is filled from the answer of the same name.
+    if (input.kind === "form") {
+      const [tt] = await this.db.query<{ input_fields: InputField[] }>(`select input_fields from task_types where id = $1 and workspace_id = $2`, [input.taskTypeId, workspaceId]);
+      input = { ...input, brief: Object.fromEntries((tt?.input_fields ?? []).map((f) => [f.key, `{{payload.${f.key}}}`])), options: { ...input.options, form: input.options?.form ?? { title: input.name } } };
+    }
     const schedule = input.kind === "schedule" ? checkSchedule(input.schedule) : null;
     let connectionId: string | null = null;
     let eventTypes: string[] = [];
@@ -480,11 +541,12 @@ export class Triggers {
       eventTypes = [...new Set((input.eventTypes ?? []).map((t) => String(t).trim()).filter((t) => /^[A-Za-z0-9_.:*\/-]{1,120}$/.test(t)))].slice(0, 20);
       if (!eventTypes.length) throw invalid(["Choose at least one kind of event."]);
     }
+    if (input.kind === "system") eventTypes = systemTypes(input.eventTypes);
     const filter = input.kind === "schedule" ? null : checkFilter(input.filter);
     const options = checkOptions(input.options);
     const brief = await this.briefFor(workspaceId, input.taskTypeId, input.brief);
     const id = newId();
-    const token = input.kind === "webhook" ? this.hookSecret(id, "url") : null;
+    const token = input.kind === "webhook" ? this.hookSecret(id, "url") : input.kind === "form" || input.kind === "chat" ? this.hookSecret(id, input.kind) : null;
     await this.db.tx(async (q) => {
       await q.query(
         `insert into triggers (id, org_id, workspace_id, task_type_id, kind, name, schedule, brief, token_hash, created_by, next_fire_at, connection_id, event_types, filter, options)
@@ -493,6 +555,8 @@ export class Triggers {
       );
       await audit(q, actor, "trigger.created", workspaceId, { name, kind: input.kind });
     });
+    if (input.kind === "form") return { trigger: this.dto(await this.row(actor, workspaceId, id)), hookPath: `/f/${token}` };
+    if (input.kind === "chat") return { trigger: this.dto(await this.row(actor, workspaceId, id)), hookPath: `/c/${token}` };
     return { trigger: this.dto(await this.row(actor, workspaceId, id)), hookPath: token ? `/v1/hooks/triggers/${token}` + (options.webhook?.path ? "/" + options.webhook.path : "") : null };
   }
 
@@ -511,6 +575,7 @@ export class Triggers {
     if (row.kind === "webhook" && options.webhook && options.webhook.auth !== "url" && row.token_hash !== hash(this.hookSecret(id, "url")))
       throw invalid(["Create a new webhook before enabling extra credentials on this older address."]);
     let eventTypes = row.event_types ?? [];
+    if (row.kind === "system" && patch.eventTypes) eventTypes = systemTypes(patch.eventTypes);
     if (row.kind === "event" && patch.eventTypes) {
       eventTypes = [...new Set(patch.eventTypes.map((t) => String(t).trim()).filter((t) => /^[A-Za-z0-9_.:*\/-]{1,120}$/.test(t)))].slice(0, 20);
       if (!eventTypes.length) throw invalid(["Choose at least one kind of event."]);
@@ -561,12 +626,101 @@ export class Triggers {
 
   async hookAddress(actor: Actor, workspaceId: string, id: string) {
     const row = await this.row(actor, workspaceId, id);
+    if (row.kind === "form") return { path: `/f/${this.hookSecret(id, "form")}`, secret: null };
+    if (row.kind === "chat") return { path: `/c/${this.hookSecret(id, "chat")}`, secret: null };
     const token = this.hookSecret(id, "url");
     if (row.kind !== "webhook" || row.token_hash !== hash(token))
       throw invalid(["This older address was saved only as a hash. Create a new trigger to get a reusable address."]);
     const hook = row.options?.webhook;
     return { path: "/v1/hooks/triggers/" + token + (hook?.path ? "/" + hook.path : ""),
       secret: hook && hook.auth !== "url" ? this.hookSecret(row.id, hook.auth) : null };
+  }
+
+  // ------------------------------------------------------------- hosted forms (MVP item 29)
+
+  private async formRow(token: string): Promise<{ row: TriggerRow; fields: InputField[] }> {
+    const [row] = await this.db.query<TriggerRow & { input_fields: InputField[] }>(
+      `select t.*, tt.name as task_type_name, tt.input_fields from triggers t join task_types tt on tt.id = t.task_type_id
+        where t.token_hash = $1 and t.kind = 'form' and t.enabled and tt.archived_at is null`,
+      [hash(token)],
+    );
+    if (!row) throw notFound("Form");
+    return { row, fields: row.input_fields };
+  }
+
+  /** What a public form shows: its title, intro and the task type's live brief fields. */
+  async form(token: string): Promise<PublicFormDto> {
+    const { row, fields } = await this.formRow(token);
+    const form = row.options?.form ?? { title: row.name };
+    return { title: form.title, intro: form.intro ?? "", fields, pages: Math.max(1, ...fields.map((f) => f.page ?? 1)) };
+  }
+
+  /** A file for a form's file field: kept in the workspace, claimed by the task the form starts. */
+  async formUpload(token: string, file: { name: string; mimeType: string; data: Uint8Array }): Promise<{ link: string }> {
+    const { row, fields } = await this.formRow(token);
+    if (!fields.some((f) => f.type === "file")) throw invalid(["This form takes no files."]);
+    const saved = await saveUpload(this.db, { orgId: row.org_id, workspaceId: row.workspace_id }, file);
+    return { link: fileUrl(saved.id) };
+  }
+
+  /**
+   * Send a form: the answers are checked like any brief, kept as an event and matched at once, so the
+   * person sees the finish page only when a task has started (or the event was held for later).
+   */
+  /**
+   * A chat app's message or button press, for event triggers on its connection (MVP item 32): Telegram pushes
+   * these to its channel's address, so the channel hands them on rather than a second webhook competing for it.
+   */
+  async fromChannel(orgId: string, connectionId: string, e: ChannelEvent): Promise<void> {
+    const [listening] = await this.db.query<{ id: string }>(`select id from triggers where connection_id = $1 and kind = 'event' and enabled limit 1`, [connectionId]);
+    if (!listening) return;
+    const actor = { id: e.from.id, ...(e.from.name ? { name: e.from.name } : {}) };
+    const event: IncomingEvent =
+      e.kind === "message"
+        ? { id: `message:${e.address}:${e.messageId ?? createHash("sha256").update(e.text).digest("hex").slice(0, 16)}`, type: "message.received", subject: e.address, summary: e.text.slice(0, 200), actor,
+            data: { chat: e.address, text: e.text, from: e.from, messageId: e.messageId ?? null, thread: e.thread ?? null, replyTo: e.replyTo ?? null, direct: !!e.direct } }
+        : { id: `button:${e.ack ?? `${e.address}:${e.messageId}:${e.buttonId}:${e.from.id}`}`, type: "button.pressed", subject: e.address, summary: `Pressed ${e.buttonId}`, actor,
+            data: { chat: e.address, button: e.buttonId, from: e.from, messageId: e.messageId ?? null } };
+    const stored = await this.store(this.db, orgId, connectionId, [event]);
+    if (stored.some((s) => !s.duplicate)) await this.processEvents();
+  }
+
+  /** An enabled chat trigger by its address, for the chat page. */
+  async chatRow(token: string): Promise<TriggerRow & { chat: ChatSettings }> {
+    const [row] = await this.db.query<TriggerRow>(
+      `${SELECT} where t.token_hash = $1 and t.kind = 'chat' and t.enabled and tt.archived_at is null`,
+      [hash(token)],
+    );
+    if (!row) throw notFound("Chat");
+    return { ...row, chat: row.options?.chat ?? { title: row.name, origins: [] } };
+  }
+
+  /** A chat message as an event: the chat trigger starts its task with it. Returns the task, or why none started. */
+  async chatEvent(row: TriggerRow, payload: { message: string; history: string; session: string }): Promise<{ runId: string | null; reason: string | null }> {
+    const [event] = await this.store(this.db, row.org_id, `chat:${row.id}`, [{ id: newId(), type: "chat.message", summary: payload.message.slice(0, 200), data: payload }]);
+    await this.processEvents();
+    const [match] = await this.db.query<{ outcome: TriggerOutcome; reason: string | null; run_id: string | null }>(
+      `select outcome, reason, run_id from trigger_matches where event_id = $1 and trigger_id = $2`,
+      [event!.eventId, row.id],
+    );
+    return { runId: match?.run_id ?? null, reason: match?.run_id ? null : (match?.reason ?? "The chat could not start a task") };
+  }
+
+  async submitForm(token: string, values: Record<string, unknown>): Promise<FormSentDto> {
+    const { row, fields } = await this.formRow(token);
+    const answers: Record<string, string> = {};
+    for (const f of fields) {
+      const v = values[f.key];
+      if (typeof v === "string" && v !== "") answers[f.key] = v.slice(0, 50_000);
+    }
+    const problems = validateBrief(fields, withDefaults(fields, answers));
+    if (problems.length) throw invalid(problems, "Some answers need another look");
+    const [event] = await this.store(this.db, row.org_id, `form:${row.id}`, [{ id: newId(), type: "form.submitted", summary: `${row.options?.form?.title ?? row.name} sent`, data: answers }]);
+    await this.processEvents();
+    const [match] = await this.db.query<{ outcome: TriggerOutcome; reason: string | null }>(`select outcome, reason from trigger_matches where event_id = $1 and trigger_id = $2`, [event!.eventId, row.id]);
+    if (match?.outcome === "failed") throw new UbyssError(503, "This form cannot take answers right now", "Try again later.");
+    const form = row.options?.form;
+    return { finish: form?.finish ?? "Thank you. Your answers were sent.", redirect: form?.redirect ?? null };
   }
 
   async acceptHook(token: string, req: { method: string; path: string; origin?: string; authorization?: string; key?: string; payload: unknown; headers: Record<string, string> }) {
@@ -700,7 +854,7 @@ export class Triggers {
       const external = String(e.id ?? "").slice(0, 300) || newId();
       const key = repeatKey({ type: String(e.type || "event"), subject: e.subject ?? null, summary: e.summary ?? null, data: e.data });
       // No cause header (most apps drop it): an event repeating what a task just wrote is that task's echo.
-      const echo = cause || e.actor?.self ? null : await echoOf(q, orgId, { summary: e.summary ?? null, data: e.data }, new Date()).catch(() => null);
+      const echo = cause || e.actor?.self || source.startsWith("system:") ? null : await echoOf(q, orgId, { summary: e.summary ?? null, data: e.data }, new Date()).catch(() => null);
       const [row] = await q.query<{ id: string; inserted: boolean }>(
         `insert into trigger_events (id, org_id, source, external_id, type, subject, summary, link, actor, data, fingerprint, simhash, cause_run_id, echo_of)
          values ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10::jsonb, $11, $12, $13, $14)
@@ -775,6 +929,14 @@ export class Triggers {
 
   /** The triggers an event is for. */
   private async triggersFor(ev: EventRow): Promise<TriggerRow[]> {
+    if (ev.source.startsWith("chat:")) return this.db.query<TriggerRow>(`${SELECT} where t.id = $1 and t.kind = 'chat' and t.enabled`, [ev.source.slice("chat:".length)]);
+    if (ev.source.startsWith("form:")) return this.db.query<TriggerRow>(`${SELECT} where t.id = $1 and t.kind = 'form' and t.enabled`, [ev.source.slice("form:".length)]);
+    if (ev.source.startsWith("system:")) {
+      // Ubyss's own events: a task's failure or a publish only reach triggers in that workspace.
+      const rows = await this.db.query<TriggerRow>(`${SELECT} where t.kind = 'system' and t.enabled and t.org_id = $1`, [ev.org_id]);
+      const ws = (ev.data as { workspaceId?: string } | null)?.workspaceId;
+      return rows.filter((r) => typeMatches(r.event_types ?? [], ev.type) && (!ws || r.workspace_id === ws));
+    }
     if (ev.source.startsWith("webhook:")) {
       return this.db.query<TriggerRow>(`${SELECT} where t.id = $1 and t.kind = 'webhook' and t.enabled`, [ev.source.slice("webhook:".length)]);
     }
@@ -917,6 +1079,10 @@ export class Triggers {
   }
 
   private briefOf(row: TriggerRow, ctx: { payload?: unknown; event?: unknown }, at: Date): Record<string, string> {
+    // A form's answers are its brief, whatever fields the task type has gained since the form was made.
+    if (row.kind === "form" && ctx.payload && typeof ctx.payload === "object") {
+      return Object.fromEntries(Object.entries(ctx.payload as Record<string, unknown>).filter(([, v]) => typeof v === "string")) as Record<string, string>;
+    }
     const zone = (row.schedule?.mode === "daily" || row.schedule?.mode === "cron") ? row.schedule.timeZone : "UTC";
     const clock = localClock(at, zone);
     const time = `${String(Math.floor(clock.minutes / 60)).padStart(2, "0")}:${String(clock.minutes % 60).padStart(2, "0")}`;
@@ -1071,9 +1237,9 @@ export class Triggers {
 
   /** The latest real event this trigger could have had, or else the sample of its first kind of event. */
   private async testEvent(actor: Actor, row: TriggerRow): Promise<{ event: IncomingEvent & { received_at?: Date }; usedSample: boolean }> {
-    const source = row.kind === "webhook" ? `webhook:${row.id}` : row.connection_id;
+    const source = row.kind === "webhook" ? `webhook:${row.id}` : row.kind === "form" || row.kind === "chat" ? `${row.kind}:${row.id}` : row.kind === "system" ? `system:${row.org_id}` : row.connection_id;
     const recent = await this.db.query<EventRow>(`select * from trigger_events where source = $1 and org_id = $2 order by received_at desc limit 50`, [source, row.org_id]);
-    const real = row.kind === "event" ? recent.find((e) => typeMatches(row.event_types ?? [], e.type)) : recent[0];
+    const real = row.kind === "event" || row.kind === "system" ? recent.find((e) => typeMatches(row.event_types ?? [], e.type)) : recent[0];
     if (real) {
       return { event: { id: real.external_id, type: real.type, subject: real.subject ?? undefined, summary: real.summary ?? undefined, link: real.link ?? undefined, actor: real.actor ?? undefined, data: real.data, received_at: real.received_at }, usedSample: false };
     }
@@ -1083,7 +1249,13 @@ export class Triggers {
       const sample = types.find((t) => typeMatches(row.event_types ?? [], t.type)) ?? types[0];
       if (sample) return { event: sample.sample, usedSample: true };
     }
+    if (row.kind === "system") {
+      const sample = SYSTEM_EVENTS.find((t) => typeMatches(row.event_types ?? [], t.type)) ?? SYSTEM_EVENTS[0];
+      return { event: { id: "sample", type: sample.type, summary: sample.label, data: { ...sample.sample, ...("workspaceId" in sample.sample ? { workspaceId: row.workspace_id } : {}) } }, usedSample: true };
+    }
     if (row.kind === "webhook") throw invalid(["Nothing has called this address yet, so there is no event to try it with."]);
+    if (row.kind === "form") throw invalid(["Nobody has sent the form yet, so there is no answer to try it with."]);
+    if (row.kind === "chat") throw invalid(["Nobody has written in the chat yet, so there is no message to try it with."]);
     throw invalid(["There is no event to try it with yet."]);
   }
 
@@ -1188,9 +1360,74 @@ export class Triggers {
     void this.processEvents().catch(() => {});
   }
 
+  /**
+   * Ubyss as an event source (MVP item 34): a task that failed, a task type published (written to the outbox with
+   * the publish), and this server starting. Each is kept like any other event, so filters, limits and the log apply.
+   * A failed task's event names it as the cause, so a trigger never restarts after a task it started fails.
+   */
+  listen(bus: EventBus): () => void {
+    return bus.subscribe("*", (env) => {
+      const e = env.event;
+      if (e.type === "system") {
+        void this.systemEvent(e.orgId, { id: `${e.name}:${e.id}`, type: e.name, summary: e.summary, data: { ...(e.data as object), ...(e.workspaceId ? { workspaceId: e.workspaceId } : {}) } }).catch((err) =>
+          console.error("[triggers] could not keep a Ubyss event", err),
+        );
+      } else if (e.type === "run.updated" && e.run.status === "failed" && !e.run.test) {
+        void this.taskFailed(e.run.id).catch((err) => console.error("[triggers] could not keep a failed task", err));
+      }
+    });
+  }
+
+  private async systemEvent(orgId: string, ev: IncomingEvent, cause: string | null = null): Promise<void> {
+    const [wanted] = await this.db.query(`select 1 from triggers where kind = 'system' and enabled and org_id = $1 limit 1`, [orgId]);
+    if (!wanted) return;
+    await this.store(this.db, orgId, `system:${orgId}`, [ev], cause);
+    this.processSoon();
+  }
+
+  private async taskFailed(runId: string): Promise<void> {
+    const [r] = await this.db.query<{ org_id: string; workspace_id: string; title: string; key: string; root_run_id: string | null }>(
+      `select r.org_id, r.workspace_id, r.title, tt.key, r.root_run_id from runs r join task_types tt on tt.id = r.task_type_id where r.id = $1`,
+      [runId],
+    );
+    // Sub-tasks report through the task that started them.
+    if (!r || (r.root_run_id && r.root_run_id !== runId)) return;
+    const [step] = await this.db.query<{ key: string; error: string | null }>(
+      `select step_key as key, error from run_steps where run_id = $1 and status = 'failed' order by finished_at desc nulls last limit 1`,
+      [runId],
+    );
+    await this.systemEvent(
+      r.org_id,
+      {
+        id: `task.failed:${runId}`,
+        type: "task.failed",
+        subject: runId,
+        summary: `${r.title} failed`,
+        link: `/workspaces/${r.workspace_id}/tasks?task=${runId}`,
+        data: { workspaceId: r.workspace_id, task: { id: runId, title: r.title, taskType: r.key, link: `/workspaces/${r.workspace_id}/tasks?task=${runId}` }, error: step?.error ?? null, step: step?.key ?? null },
+      },
+      runId,
+    );
+  }
+
+  /** "Ubyss started", once per start, for every organisation with a trigger listening. */
+  async started(version = ""): Promise<void> {
+    const startedAt = new Date().toISOString();
+    const orgs = await this.db.query<{ org_id: string }>(`select distinct org_id from triggers where kind = 'system' and enabled and 'ubyss.started' = any(event_types)`);
+    for (const o of orgs) await this.systemEvent(o.org_id, { id: `ubyss.started:${startedAt}`, type: "ubyss.started", summary: "Ubyss started", data: { startedAt, version } });
+  }
+
   async stop(): Promise<void> {
     for (const t of this.timers) clearInterval(t);
     this.timers = [];
     await this.processing?.catch(() => {});
   }
+}
+
+/** The Ubyss events a system trigger may listen for. */
+function systemTypes(types: string[] | undefined): string[] {
+  const known = new Set<string>(SYSTEM_EVENTS.map((e) => e.type));
+  const out = [...new Set((types ?? []).filter((t) => known.has(t)))];
+  if (!out.length) throw invalid(["Choose at least one Ubyss event."]);
+  return out;
 }

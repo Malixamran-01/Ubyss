@@ -6,7 +6,8 @@
   "description": "Node call contract, port definitions, workflow schema, events and API types shared by every Ubyss package.",
   "exports": {
     ".": "./src/index.ts",
-    "./cron": "./src/cron.ts"
+    "./cron": "./src/cron.ts",
+    "./render": "./src/render.ts"
   },
   "dependencies": {
     "croner": "^11.2.0",

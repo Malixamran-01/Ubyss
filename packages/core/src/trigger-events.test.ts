@@ -238,3 +238,32 @@ describe("event triggers", () => {
     await expect(h.ubyss.triggers.create(h.actor, h.workspaceId, { name: "x", kind: "event", taskTypeId: h.taskTypeId, connectionId, eventTypes: [], brief: { topic: "t" } })).rejects.toThrow(/at least one kind/);
   });
 });
+
+describe("events from a chat channel (MVP item 32)", () => {
+  it("hands a chat app's messages and presses to event triggers on its connection, once each", async () => {
+    const mod = defineModule({
+      manifest: { id: "test/chat-events", version: "1.0.0", name: "Test chat", ports: ["trigger@1"], docks: ["protocol"] },
+      create: () => ({ ports: { trigger: { receiveMode: "channel" as const, eventTypes: () => [{ type: "message.received", label: "New message", sample }] } }, health: async () => ({ status: "working" as const, detail: "Ready" }) }),
+    });
+    h = await harness({ modules: [mod] });
+    const conn = await h.ubyss.connections.create(h.actor, { moduleId: "test/chat-events", name: "Bot", values: {} });
+    const from = { id: "123", name: "Ada" };
+    // No trigger yet: nothing is kept.
+    await h.ubyss.triggers.fromChannel(h.actor.orgId, conn.id, { kind: "message", address: "-100", from, text: "too early", messageId: "1" });
+    expect(await h.ubyss.db.query(`select id from trigger_events`)).toHaveLength(0);
+    const { trigger } = await h.ubyss.triggers.create(h.actor, h.workspaceId, {
+      name: "Orders chat", kind: "event", taskTypeId: h.taskTypeId, connectionId: conn.id, eventTypes: ["message.received"],
+      brief: { topic: "{{event.data.text}}", audience: "{{event.actor.name}}" },
+    });
+    const sources = await h.ubyss.triggers.sources(h.actor, true);
+    expect(sources.find((s) => s.connectionId === conn.id)).toMatchObject({ receiveMode: "channel", hookUrl: null });
+    await h.ubyss.triggers.fromChannel(h.actor.orgId, conn.id, { kind: "message", address: "-100", from, text: "Check today's orders", messageId: "2" });
+    await h.ubyss.triggers.fromChannel(h.actor.orgId, conn.id, { kind: "message", address: "-100", from, text: "Check today's orders", messageId: "2" });
+    await h.ubyss.triggers.fromChannel(h.actor.orgId, conn.id, { kind: "button", address: "-100", from, buttonId: "approve", messageId: "3", ack: "cb1" });
+    await h.settle();
+    const log = await h.ubyss.triggers.events(h.actor, h.workspaceId, trigger.id);
+    expect(log.map((e) => e.outcome)).toEqual(["started"]);
+    const [run] = await h.ubyss.db.query<{ brief: Record<string, string> }>(`select brief from runs`);
+    expect(run!.brief).toMatchObject({ topic: "Check today's orders", audience: "Ada" });
+  });
+});

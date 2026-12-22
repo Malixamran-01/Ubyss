@@ -39,7 +39,8 @@ test("budget preview, locking, execution and measured performance", async ({ pag
   const toggle = page.getByRole("switch", { name: /Enable cost-aware planner/ });
   await page.goto(url + "/settings");
   await expect(toggle).not.toBeChecked();
-  await expect(page.getByText(/still in testing/i)).toBeVisible();
+  await expect(page.locator("#planner-help")).toContainText("A budget and model choice per step");
+  await expect(page.getByText("Beta", { exact: true })).toBeVisible();
   await toggle.locator("xpath=ancestor::section[1]").screenshot({path:test.info().outputPath("settings.png")});
   await checkAccess("section:has(#planner-help)");
   await toggle.click();
@@ -145,7 +146,7 @@ test("budget preview, locking, execution and measured performance", async ({ pag
   await page.goto(url + "/workflows/draft");
   await page.getByRole("button", { name: /^Write Assistant/i }).click();
   await page.getByText("Task budget", { exact: true }).click();
-  const words = page.getByLabel("Target length in words");
+  const words = page.getByRole("textbox", { name: "Target length in words" });
   await words.fill("400");
   await words.press("Tab");
   await expect(words).toHaveValue("400");

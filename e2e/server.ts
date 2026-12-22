@@ -29,6 +29,11 @@ export default async function globalSetup() {
       UBYSS_PUBLIC_URL: `http://127.0.0.1:${port}`,
       // The sample agent, as a sidecar, so agent steps and their questions have real content.
       UBYSS_SIDECARS: SAMPLE_SIDECAR,
+      // Log streams in the tests send to a receiver on this machine; /metrics answers this token.
+      UBYSS_LOG_STREAM_PRIVATE_HOSTS: "127.0.0.1",
+      UBYSS_SECRET_STORE_PRIVATE_HOSTS: "127.0.0.1",
+      UBYSS_GIT_FILE_REMOTES: "1",
+      UBYSS_METRICS_TOKEN: "e2e-metrics",
     },
     stdio: ["ignore", "pipe", "pipe"],
   });

@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { NodeCallError, type ChannelEvent, type OutgoingMessage } from "@ubyss/contract";
+import { NodeCallError, schemaOfFields, type ChannelEvent, type OutgoingMessage, type ToolField } from "@ubyss/contract";
 import { defineModule, requireString, statusForError } from "@ubyss/module-sdk";
 
 /**
@@ -118,13 +118,19 @@ export function readSlack(body: string, contentType: string): { events: ChannelE
   };
 }
 
+const POST_FIELDS: ToolField[] = [
+  { key: "channel", label: "Channel", type: "select", required: true, dynamic: true },
+  { key: "text", label: "Message", type: "longtext", required: true, help: "Slack's mrkdwn" },
+  { key: "thread", label: "Reply in thread", type: "text", help: "The ts of the message to answer under. Empty: a new message" },
+];
+
 export default defineModule({
   manifest: {
     id: "ubyss/slack",
     version: "1.0.0",
     name: "Slack",
-    description: "A Slack app that posts results and approvals to channels. Messages and mentions start tasks; its buttons answer approvals.",
-    ports: ["channel@1"],
+    description: "A Slack app that posts results and approvals to channels. Messages and mentions start tasks; its buttons answer approvals. Workflows can post to any channel it is in.",
+    ports: ["channel@1", "tool@1"],
     docks: ["protocol"],
     config: [
       { key: "botToken", label: "Bot token", type: "secret", required: true, placeholder: "xoxb-…", help: "Your Slack app's Bot User OAuth Token, from OAuth & Permissions." },
@@ -180,6 +186,38 @@ export default defineModule({
 
     return {
       ports: {
+        // Typed actions (MVP item 35): the channel is chosen from the workspace's list.
+        tool: {
+          async listTools() {
+            return [{ name: "post_message", label: "Post a message", description: "Post a message to a Slack channel the app is in.", sensitive: true, fields: POST_FIELDS, inputSchema: schemaOfFields(POST_FIELDS) }];
+          },
+          async options(tool, field, _values, opts) {
+            if (tool !== "post_message" || field !== "channel") return [];
+            const out: { value: string; label: string }[] = [];
+            let cursor = "";
+            for (let i = 0; i < 5; i++) {
+              const page = await call<{ channels: { id: string; name: string; is_private?: boolean; is_member?: boolean }[]; response_metadata?: { next_cursor?: string } }>(
+                "conversations.list",
+                { types: "public_channel,private_channel", exclude_archived: true, limit: 200, ...(cursor ? { cursor } : {}) },
+                opts.signal,
+              );
+              for (const c of page.channels) out.push({ value: c.id, label: `#${c.name}${c.is_private ? " (private)" : ""}${c.is_member ? "" : ", app not in it"}` });
+              cursor = page.response_metadata?.next_cursor ?? "";
+              if (!cursor) break;
+            }
+            return out.sort((a, b) => a.label.localeCompare(b.label));
+          },
+          async call(name, args, callCtx) {
+            if (callCtx.signal.aborted) throw new NodeCallError("cancelled", "The call was cancelled.", false);
+            if (name !== "post_message") throw new NodeCallError("invalid_request", `Slack has no tool called ${name}.`, false);
+            const channel = String(args.channel ?? "").trim();
+            const text = String(args.text ?? "").trim();
+            if (!channel || !text) throw new NodeCallError("invalid_request", "Choose a channel and write the message.", false);
+            const thread = String(args.thread ?? "").trim();
+            const sent = await call<{ ts: string; channel: string }>("chat.postMessage", { channel, text, ...(thread ? { thread_ts: thread } : {}) }, callCtx.signal);
+            return { data: { channel: sent.channel, ts: sent.ts } };
+          },
+        },
         channel: {
           receiveMode: "webhook",
 

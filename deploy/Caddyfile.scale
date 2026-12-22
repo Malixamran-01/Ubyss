@@ -1,0 +1,18 @@
+# The load balancer of the scale profile (compose.scale.yaml): plain HTTP on :8787 to every API process.
+# With compose.hosted.yaml as well, its Caddy serves HTTPS and this one is only for the local network.
+:8787 {
+	reverse_proxy {
+		# Docker's DNS gives every replica of the "ubyss" service; Caddy reads it again every 10 s.
+		dynamic a ubyss 8787 {
+			refresh 10s
+		}
+		lb_policy least_conn
+		lb_retries 2
+		fail_duration 10s
+		# Live updates (a WebSocket) and the Local Bridge stay open.
+		flush_interval -1
+	}
+	request_body {
+		max_size 200MB
+	}
+}

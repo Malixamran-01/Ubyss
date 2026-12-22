@@ -1,3 +1,8 @@
+import { TypedToolFields } from "./TypedToolFields";
+import { AssistantFields } from "./AssistantFields";
+import { VectorFields } from "./VectorFields";
+import { AskFields } from "./AskFields";
+import { FIELD_TYPES } from "../../tasks/BriefInput";
 import {
   edgesOf,
   fitToolArgs,
@@ -18,7 +23,11 @@ import {
   type WorkspaceStep,
 } from "@ubyss/contract";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { createContext, useContext, useId, useRef, useState, type ReactNode } from "react";
+import { createContext, lazy, Suspense, useContext, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { render, templateProblems } from "@ubyss/contract/render";
+import type { CodeSampleDto } from "@ubyss/contract";
+import { asJson, pathsOf, peek, useEditorSample } from "./sample";
+import type { TemplateName } from "./TemplateEditor";
 import { api } from "../../../../lib/api";
 import { useWorkspaceCan } from "../../../../lib/auth";
 import { ClockIcon } from "../../../../ui/icons";
@@ -52,6 +61,29 @@ interface Ref {
 /** The variable names a workflow here can read (secrets left out), for the chips under templates and code. */
 export const EditorVars = createContext<string[]>([]);
 
+const TemplateEditor = lazy(() => import("./TemplateEditor"));
+
+/** What a template box can complete: its references, plus the fields of earlier steps' JSON output in the sample. */
+function namesFor(refs: Ref[], sample: CodeSampleDto | null): TemplateName[] {
+  const out: TemplateName[] = [];
+  for (const r of refs) {
+    const label = r.token.replace(/^\{\{\s*|\s*\}\}$/g, "");
+    out.push({ label, detail: r.label });
+    const m = /^steps\.([a-z0-9_]+)\.output$/i.exec(label);
+    const json = m ? asJson(sample?.steps[m[1]!]) : undefined;
+    if (json !== undefined) for (const p of pathsOf(json, 40)) out.push({ label: label + p.path, detail: peek(p.value) });
+    const b = /^input\.([a-z0-9_]+)$/i.exec(label);
+    const brief = b ? asJson(sample?.input[b[1]!]) : undefined;
+    if (brief !== undefined) for (const p of pathsOf(brief, 20)) out.push({ label: label + p.path, detail: peek(p.value) });
+  }
+  out.push({ label: "today", detail: "the date" }, { label: "now", detail: "the moment the step runs" });
+  return out;
+}
+
+/**
+ * A template box (MVP item 19): references marked and completed as you type, the server's template checks as you
+ * type, buttons that insert references, and a preview rendered with a past task's data by the same renderer tasks use.
+ */
 export function TemplateField({
   label,
   value,
@@ -71,9 +103,15 @@ export function TemplateField({
 }) {
   const id = useId();
   const ref = useRef<HTMLTextAreaElement>(null);
+  const editor = useRef<{ insert: (text: string) => void } | null>(null);
   const vars = useContext(EditorVars);
+  const sample = useEditorSample();
+  const [previewing, setPreviewing] = useState(false);
   refs = [...refs, ...vars.map((k) => ({ label: `vars.${k}`, token: `{{vars.${k}}}` }))];
+  const names = useMemo(() => namesFor(refs, sample), [JSON.stringify(refs), sample]); // eslint-disable-line react-hooks/exhaustive-deps
+  const problems = useMemo(() => templateProblems(value), [value]);
   const insert = (token: string) => {
+    if (editor.current) return editor.current.insert(token);
     const el = ref.current;
     const at = el?.selectionStart ?? value.length;
     const end = el?.selectionEnd ?? at;
@@ -83,17 +121,45 @@ export function TemplateField({
       el?.setSelectionRange(at + token.length, at + token.length);
     });
   };
+  const fallback = (
+    <textarea
+      id={id}
+      ref={ref}
+      rows={rows}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      className={cx("min-h-16 w-full resize-y rounded-[10px] border border-line-strong bg-surface px-3 py-2 text-[13px] leading-relaxed text-ink", mono && "font-mono")}
+    />
+  );
   return (
     <Field label={label} htmlFor={id} help={help}>
-      <textarea
-        id={id}
-        ref={ref}
-        rows={rows}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className={cx("min-h-16 w-full resize-y rounded-[10px] border border-line-strong bg-surface px-3 py-2 text-[13px] leading-relaxed text-ink", mono && "font-mono")}
-      />
-      {refs.length ? (
+      <Suspense fallback={fallback}>
+        <TemplateEditor
+          id={id}
+          value={value}
+          onChange={onChange}
+          names={names}
+          label={label}
+          rows={rows}
+          {...(mono ? { mono } : {})}
+          onReady={(e) => (editor.current = e)}
+        />
+      </Suspense>
+      {problems.length ? (
+        <div className="flex flex-col gap-1">
+          {problems.slice(0, 2).map((p) => (
+            <span key={p.ref + p.problem} className="flex items-start gap-2 text-[13px] text-ink">
+              <span className="mt-0.5 shrink-0 text-bad">
+                <StatusGlyph glyph="fail" size={14} />
+              </span>
+              <span>
+                <span className="font-mono text-xs">{p.ref}</span> {p.problem}
+              </span>
+            </span>
+          ))}
+        </div>
+      ) : null}
+      {refs.length || sample?.from ? (
         <div className="flex flex-wrap gap-1" role="group" aria-label={`Insert into ${label}`}>
           {refs.map((r) => (
             <button
@@ -105,9 +171,37 @@ export function TemplateField({
               + {r.label}
             </button>
           ))}
+          {sample?.from && value.includes("{{") ? (
+            <button
+              type="button"
+              aria-expanded={previewing}
+              onClick={() => setPreviewing((p) => !p)}
+              className="ml-auto rounded-md px-1.5 py-0.5 text-[12px] text-accent-ink hover:bg-raised"
+            >
+              {previewing ? "Hide preview" : "Preview"}
+            </button>
+          ) : null}
         </div>
       ) : null}
+      {previewing && sample?.from ? <TemplatePreview template={value} sample={sample} /> : null}
     </Field>
+  );
+}
+
+/** The template filled in with the sample task's brief and outputs, by the renderer tasks use. */
+function TemplatePreview({ template, sample }: { template: string; sample: CodeSampleDto }) {
+  const text = useMemo(() => {
+    try {
+      return render(template, { input: sample.input, steps: Object.fromEntries(Object.entries(sample.steps).map(([k, output]) => [k, { output }])) });
+    } catch {
+      return template;
+    }
+  }, [template, sample]);
+  return (
+    <div className="flex flex-col gap-1">
+      <span className="text-xs text-muted">With the data of {sample.from?.title}</span>
+      <pre className="m-0 max-h-60 overflow-auto rounded-lg border border-line bg-sunken p-3 font-sans text-[13px] leading-relaxed whitespace-pre-wrap text-ink-2">{text || " "}</pre>
+    </div>
   );
 }
 
@@ -285,6 +379,21 @@ export function TaskTypePanel({ draft, onChange }: { draft: Draft; onChange: (d:
               <Input aria-label={`Field ${i + 1} label`} value={f.label} onChange={(e) => setField(i, { label: e.target.value })} className="!h-8 text-[13px]" />
               <Input aria-label={`Field ${i + 1} key`} value={f.key} onChange={(e) => setField(i, { key: toKey(e.target.value) })} className="!h-8 w-32 font-mono text-[12px]" />
             </div>
+            {f.type === "select" ? (
+              <Input
+                aria-label={`Field ${i + 1} choices`}
+                value={(f.options ?? []).join(", ")}
+                onChange={(e) => setField(i, { options: e.target.value.split(",").map((x) => x.trim()).filter(Boolean) })}
+                placeholder="Choices, separated by commas"
+                className="!h-8 text-[13px]"
+              />
+            ) : null}
+            {f.type === "number" ? (
+              <div className="flex gap-2">
+                <Input aria-label={`Field ${i + 1} lowest`} type="number" placeholder="Lowest" value={f.min ?? ""} onChange={(e) => setField(i, { min: e.target.value === "" ? undefined : Number(e.target.value) })} className="!h-8 font-mono text-[12px]" />
+                <Input aria-label={`Field ${i + 1} highest`} type="number" placeholder="Highest" value={f.max ?? ""} onChange={(e) => setField(i, { max: e.target.value === "" ? undefined : Number(e.target.value) })} className="!h-8 font-mono text-[12px]" />
+              </div>
+            ) : null}
             {i > 0 && f.type !== "file" ? (
               <Input
                 aria-label={`Field ${i + 1} default`}
@@ -295,17 +404,34 @@ export function TaskTypePanel({ draft, onChange }: { draft: Draft; onChange: (d:
               />
             ) : null}
             <div className="flex flex-wrap items-center gap-3 text-xs">
-              <Segmented
-                label={`Field ${i + 1} type`}
+              <select
+                aria-label={`Field ${i + 1} type`}
                 value={f.type}
-                onChange={(type) => setField(i, type === "file" ? { type, default: undefined } : { type })}
-                options={[
-                  { value: "text", label: "Text" },
-                  { value: "longtext", label: "Long text" },
-                  // The first field is the task's main box, so it stays text.
-                  ...(i > 0 ? [{ value: "file" as const, label: "File" }] : []),
-                ]}
-              />
+                onChange={(e) => {
+                  const type = e.target.value as InputField["type"];
+                  setField(i, type === "file" ? { type, default: undefined } : type === "select" && !f.options?.length ? { type, options: ["First", "Second"] } : { type });
+                }}
+                className="h-8 rounded-lg border border-line bg-surface px-2 text-[13px] text-ink"
+              >
+                {FIELD_TYPES.filter((t) => i > 0 || t.first).map((t) => (
+                  <option key={t.value} value={t.value}>
+                    {t.label}
+                  </option>
+                ))}
+              </select>
+              <label className="flex items-center gap-1.5">
+                Page
+                <input
+                  type="number"
+                  min={1}
+                  max={20}
+                  aria-label={`Field ${i + 1} form page`}
+                  value={f.page ?? 1}
+                  onChange={(e) => setField(i, { page: Math.max(1, Math.min(20, Number(e.target.value) || 1)) })}
+                  className="h-7 w-12 rounded-md border border-line bg-surface px-1.5 font-mono text-xs text-ink"
+                />
+                <Info label="About form pages">Hosted forms show one page at a time, in this order. Tasks started any other way ignore it.</Info>
+              </label>
               <label className="flex items-center gap-1.5">
                 <input type="checkbox" checked={f.required} onChange={(e) => setField(i, { required: e.target.checked })} /> Required
               </label>
@@ -420,6 +546,8 @@ export function StepPanel({
       {step.kind === "lookup" ? <LookupFields draft={draft} step={step} ws={ws} onChange={onChange} /> : null}
       {step.kind === "approval" ? <ApprovalFields draft={draft} step={step} ws={ws} before={before} onChange={onChange} /> : null}
       {step.kind === "workspace" ? <WorkspaceFields draft={draft} step={step} ws={ws} targets={targets} onChange={onChange} /> : null}
+      {step.kind === "assistant" ? <AssistantFields draft={draft} step={step} ws={ws} onChange={onChange} /> : null}
+      {step.kind === "vectors" ? <VectorFields draft={draft} step={step} ws={ws} onChange={onChange} /> : null}
       {step.kind === "agent" ? <AgentFields draft={draft} step={step} ws={ws} onChange={onChange} /> : null}
       {step.kind === "automation" ? <AutomationFields draft={draft} step={step} ws={ws} onChange={onChange} /> : null}
       {step.kind === "branch" ? <BranchFields draft={draft} step={step} onChange={onChange} /> : null}
@@ -484,6 +612,7 @@ export function StepPanel({
           </>}
         </>
       ) : null}
+      {step.kind === "ask" ? <AskFields draft={draft} step={step} onChange={onChange} /> : null}
       {step.kind === "media" ? <MediaFields draft={draft} step={step} onChange={onChange} /> : null}
       {step.kind === "stop" ? <StopFields draft={draft} step={step} onChange={onChange} /> : null}
 
@@ -1015,7 +1144,9 @@ function ToolFields({ draft, step, ws, onChange }: { draft: Draft; step: Extract
           {http.encoding === "json" && http.response !== "file" && <NumberField label="Items per batch" value={http.batchSize} min={0} max={1000} onChange={batchSize => onChange({ ...step, http: { ...http, batchSize } })} help="Zero sends one request. Batching needs a JSON array." />}
         </>}
         {(http.method === "GET" ? http.pages > 1 : !!http.batchSize) && <NumberField label="Pause between requests (ms)" min={0} max={3600000} value={http.pauseMs} onChange={pauseMs => onChange({ ...step, http: { ...http, pauseMs } })} />}
-      </> : <section className="flex flex-col gap-2" aria-label="Tool arguments">
+      </> : tool?.fields?.length && role?.connectionId ? (
+        <TypedToolFields draft={draft} step={step} tool={tool} connectionId={role.connectionId} onChange={onChange} />
+      ) : <section className="flex flex-col gap-2" aria-label="Tool arguments">
         <span className="text-[13px] font-medium">Arguments</span>
         {fit && fit.missing.length ? (
           <div role="alert" className="flex flex-col gap-2 rounded-[10px] border border-line bg-raised p-3 text-[13px]">
@@ -1052,8 +1183,7 @@ function ToolFields({ draft, step, ws, onChange }: { draft: Draft; step: Extract
                 Remove
               </Button>
             </div>
-            <TemplateField label={k || "Value"} value={v} onChange={(val) => setArgs(args.map((a, j) => (j === i ? [a[0], val] : a)))} refs={refsFor(draft, step.key)} rows={2} />
-            {inputs.find((f) => f.key === k)?.description ? <span className="text-xs text-muted">{inputs.find((f) => f.key === k)!.description}</span> : null}
+            <TemplateField label={k || "Value"} value={v} onChange={(val) => setArgs(args.map((a, j) => (j === i ? [a[0], val] : a)))} refs={refsFor(draft, step.key)} rows={2} help={inputs.find((f) => f.key === k)?.description || undefined} />
           </div>
         ))}
         {unused.length ? (
@@ -1550,7 +1680,7 @@ const STARTER_SHAPE = {
  * The shape a JSON step's answer must have (JSON Schema). Kept as text while it is typed, saved when it reads as
  * an object; later steps then read its fields as {{steps.key.output.field}}.
  */
-function AnswerShape({ step, onChange }: { step: RoleStep; onChange: (s: RoleStep) => void }) {
+export function AnswerShape<S extends { key: string; schema?: Record<string, unknown> }>({ step, onChange }: { step: S; onChange: (s: S) => void }) {
   const id = useId();
   const [textValue, setText] = useState(() => (step.schema ? JSON.stringify(step.schema, null, 2) : ""));
   const [problem, setProblem] = useState("");
@@ -1558,14 +1688,14 @@ function AnswerShape({ step, onChange }: { step: RoleStep; onChange: (s: RoleSte
     const { schema: _s, ...rest } = step;
     if (!raw.trim()) {
       setProblem("");
-      if (step.schema) onChange(rest);
+      if (step.schema) onChange(rest as S);
       return;
     }
     try {
       const parsed: unknown = JSON.parse(raw);
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("The shape is a JSON object, such as { \"type\": \"object\" }");
       setProblem("");
-      onChange({ ...rest, schema: parsed as Record<string, unknown> });
+      onChange({ ...rest, schema: parsed as Record<string, unknown> } as S);
     } catch (err) {
       setProblem(err instanceof SyntaxError ? `This is not JSON yet: ${err.message}` : (err as Error).message);
     }

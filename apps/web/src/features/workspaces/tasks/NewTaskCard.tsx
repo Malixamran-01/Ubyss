@@ -1,6 +1,7 @@
 import * as Icons from "../../../ui/icons";
 import { WorkspaceAvatar } from "../../../ui/WorkspaceAvatar";
 import { BudgetDialog, type BudgetSettings } from "./BudgetDialog";
+import { BriefInput } from "./BriefInput";
 import type { TaskPlanInput, WorkspaceDetailDto, WorkspaceDto } from "@ubyss/contract";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -275,10 +276,8 @@ export function NewTaskCard({
                             {f.label}
                             {f.type === "file" ? (
                               <BriefFile workspaceId={ws.id} label={f.label} value={brief[f.key] ?? ""} onChange={(v) => set(f.key, v)} />
-                            ) : f.type === "longtext" ? (
-                              <textarea {...props} rows={3} onChange={(e) => set(f.key, e.target.value)} className={cx(props.className, "resize-y py-2")} />
                             ) : (
-                              <input {...props} onChange={(e) => set(f.key, e.target.value)} className={cx(props.className, "h-8")} />
+                              <BriefInput field={f} value={props.value} placeholder={props.placeholder} onChange={(v) => set(f.key, v)} />
                             )}
                           </label>
                         );

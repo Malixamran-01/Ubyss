@@ -1,4 +1,5 @@
 import * as Icons from "../../ui/icons";
+import { ScrollRow } from "../../ui";
 import { desktop } from "../../lib/desktop";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -167,7 +168,7 @@ export function WorkspaceLayout() {
         <span className="mx-2 h-5 w-px shrink-0 bg-line max-sm:hidden" aria-hidden />
         </>}
         {/* The tabs scroll sideways on narrow screens instead of wrapping. */}
-        <nav aria-label="Workspace sections" className="no-scrollbar flex h-full min-w-0 flex-1 gap-5 overflow-x-auto whitespace-nowrap">
+        <ScrollRow aria-label="Workspace sections" active={pathname} wrapClassName="h-full flex-1" className="h-full gap-5">
           {tabs.map((t) => {
             const on =
               t.to === ""
@@ -189,7 +190,7 @@ export function WorkspaceLayout() {
               </Link>
             );
           })}
-        </nav>
+        </ScrollRow>
         {split ? <PanelToggles mode={panel} onToggle={togglePanel} /> : null}
       </header>
       {/* Keep the composer mounted when the workspace crosses the split-view breakpoint. */}

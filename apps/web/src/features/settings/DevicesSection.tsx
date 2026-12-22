@@ -41,9 +41,9 @@ export function DevicesSection() {
         className="flex flex-col gap-3 p-5"
         aria-labelledby="pair-title"
       >
-        <h2 id="pair-title" className="m-0 text-base font-semibold">
+        <h3 id="pair-title" className="m-0 text-[15px] font-medium">
           Pair a device
-        </h2>
+        </h3>
         <p className="m-0 text-[13px] text-muted">
           {bridge.where.replace("your computer", "the computer")}, run{" "}
           <code className="text-[12px]">
@@ -85,7 +85,7 @@ export function DevicesSection() {
           </Button>
         </form>
         {claim.data ? (
-          <p role="status" className="m-0 text-[13px] font-semibold text-good">
+          <p role="status" className="m-0 text-[13px] text-ink">
             {fromDesktop
               ? `Now choose Allow in the Ubyss app on “${claim.data.name}”. It appears below once confirmed`
               : `Now type y in the terminal on “${claim.data.name}” to confirm. It appears below once confirmed`}
@@ -99,12 +99,12 @@ export function DevicesSection() {
         className="flex flex-col gap-3 p-5"
         aria-labelledby="devices-title"
       >
-        <h2 id="devices-title" className="m-0 text-base font-semibold">
+        <h3 id="devices-title" className="m-0 text-[15px] font-medium">
           Paired devices
-        </h2>
+        </h3>
         {devices.error ? <ErrorNote error={devices.error} /> : null}
         {devices.data?.length === 0 ? (
-          <p className="m-0 text-[13px] text-muted">None yet.</p>
+          <p className="m-0 text-[13px] text-muted">No devices yet</p>
         ) : null}
         <ul className="m-0 flex list-none flex-col gap-2 p-0">
           {devices.data?.map((d) => (
@@ -160,13 +160,13 @@ export function DevicesSection() {
         className="flex flex-col gap-2 p-5"
         aria-labelledby="targets-title"
       >
-        <h2 id="targets-title" className="flex items-center gap-1.5 m-0 text-base font-semibold">
+        <h3 id="targets-title" className="flex items-center gap-1.5 m-0 text-[15px] font-medium">
           Adding targets on a device
           <Info label="About adding targets on a device">Only the person at the computer can add a target; this server cannot.
           To use your own Claude, ChatGPT or Copilot plan, add it from
           Connections, which walks you through it. For anything else, add a
           “Local Bridge target” connection with the device and target name</Info>
-        </h2>
+        </h3>
         {/* Long commands scroll sideways on a phone, so the block takes keyboard focus. */}
         <pre
           tabIndex={0}

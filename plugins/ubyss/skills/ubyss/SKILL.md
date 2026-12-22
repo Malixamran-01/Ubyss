@@ -77,6 +77,10 @@ Worked workflows: [examples/](examples/).
   chose that; do not ask them to widen it unless they want you to approve.
 - **Change what exists only when asked.** Replacing a task type rewrites it for everyone in the workspace:
   read it first (`GET /v1/workspaces/:id`), change only what was asked, keep its `layout` and `notes`.
+  When a person has an unpublished draft (`draft` on the task type), PUT replaces what is live but not their
+  draft: tell them. To try a change first, save it as a draft and test it (reference/recipes.md, Drafts).
+- **Pins are for test runs.** Never rely on `pins` in a published workflow: publishing drops them and real
+  tasks never read them.
 - **Write tools act on the world.** A workflow step that posts, sends, files or deletes something outside
   should sit after an approval step unless the user wants it automatic. Ubyss warns about this too.
 - **Never loop on Ubyss from Ubyss.** Do not build a trigger that starts the task whose output fires it;
@@ -87,6 +91,14 @@ Worked workflows: [examples/](examples/).
   random and drift. Give a JSON step a `schema` so later steps can rely on its fields. See reference/workflows.md,
   Templates, Code steps and Answer shapes; examples/content-plan.json shows all three. Join lists with a merge
   step (`mode: "key"`) or the code helpers (`mergeByKey`, `compare`, `groupBy`), not a model.
+- **Limits, retention and log streams are the owner's call.** Change `/v1/org/run-limit`, a task type's run settings or
+  log streams only when asked: a lower limit queues everyone's tasks, retention erases contents for good, and a stream
+  sends the audit trail out of Ubyss. A task that stays `queued` with `held` is waiting for a place, not stuck.
+- **Secret stores, sharing, Git and read-only are the owner's call too.** Never paste a key you read from a store
+  into a field: write the `{{secret:<store>.<name>}}` reference. Don't open a restricted connection to the
+  organisation, force a Git push or pull, or turn read-only off unless asked. On a read-only instance, task type
+  edits fail with 403: change them in development and push. A 403 calling a connection from a workspace means it
+  isn't shared there; ask its owner.
 - **Put repeated values in variables, and never put keys in prompts.** A brand name, tone or time zone used by
   several steps goes in a variable (`{{vars.brand_tone}}`); an API key is a secret variable, which templates and
   code can never read.
@@ -116,7 +128,21 @@ Worked workflows: [examples/](examples/).
 - **Never touch passwords.** Password reset links (`POST /v1/org/members/:userId/password-reset`) are for
   an owner to hand over themselves; never create one unless the user asks for that person, never send it
   anywhere yourself, and never call the public reset routes for someone else.
+- **Ask outsiders with an ask step, not an approval.** Customers and suppliers have no account; `"kind": "ask"`
+  sends them a one-time reply link by email or to a channel. Ask only addresses the user gave you or the brief
+  holds; never invent recipients.
+- **Public addresses are permission.** A form, chat or MCP address starts tasks as the person who made it. Share
+  one only where the user said, and set a chat's `origins` to the sites they named.
 - **Feedback is the user's voice.** Send `POST /v1/feedback` only with words the user gave you for it.
+- **The built-in agent is still under the rules.** Give an `assistant` step only the tools the job needs; never
+  turn a tool's rule to Allow so an agent can skip a person's check.
+- **Evaluations run real tasks.** Each row of a dataset is a task with real cost; estimate, and run a draft only
+  when the user asked to compare it.
+- **Use saved credentials, never copy keys.** When the user has a saved credential for a service, connect with its
+  reference instead of asking for the key again; never widen its `allowedHosts` unless they ask.
+- **Starter allowance is shared.** When a call fails with "starter allowance is used up", tell the user to add their
+  own key; never try another starter connection to get round it. Install marketplace modules only when the user
+  asked for that module.
 - **Report plainly.** Give task ids as links `<base>/workspaces/<wsId>/tasks/<taskId>`, costs with their period,
   and who a task is waiting on.
 

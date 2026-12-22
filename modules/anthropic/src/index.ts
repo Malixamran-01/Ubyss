@@ -54,6 +54,7 @@ export default defineModule({
         model: {
           listModels: () => claude.listModels(),
           generate: (req, call) => claude.generate(req, call),
+          toolCalling: true,
           // Images and PDFs go to Claude as content blocks (MVP item 6).
           reads: { image: true, pdf: true },
         },
@@ -137,8 +138,14 @@ class ClaudeModel {
           model: req.model,
           max_tokens: req.maxTokens,
           ...(system ? { system } : {}),
+          ...(req.tools?.length ? { tools: req.tools.map((t) => ({ name: t.name, ...(t.description ? { description: t.description } : {}), input_schema: { type: "object" as const, ...t.inputSchema } })) } : {}),
           messages: req.messages.map((m) =>
-            m.attachments?.length
+            // A turn that called tools, and the turn carrying their results (MVP item 37).
+            m.toolCalls?.length
+              ? { role: "assistant" as const, content: [...(m.content ? [{ type: "text" as const, text: m.content }] : []), ...m.toolCalls.map((c) => ({ type: "tool_use" as const, id: c.id, name: c.name, input: c.args }))] }
+              : m.toolResults?.length
+                ? { role: "user" as const, content: m.toolResults.map((r) => ({ type: "tool_result" as const, tool_use_id: r.id, content: r.content, ...(r.isError ? { is_error: true } : {}) })) }
+                : m.attachments?.length
               ? {
                   role: m.role,
                   content: [
@@ -169,9 +176,13 @@ class ClaudeModel {
         .filter((block): block is Extract<typeof block, { type: "text" }> => block.type === "text")
         .map((block) => block.text)
         .join("");
+      const toolCalls = message.content
+        .filter((block): block is Extract<typeof block, { type: "tool_use" }> => block.type === "tool_use")
+        .map((block) => ({ id: block.id, name: block.name, args: (block.input ?? {}) as Record<string, unknown> }));
 
       return {
         text,
+        ...(toolCalls.length ? { toolCalls } : {}),
         model: message.model,
         usage: {
           inputTokens: message.usage.input_tokens,

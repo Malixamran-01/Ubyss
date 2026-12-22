@@ -23,7 +23,7 @@ const make = (fetchImpl: typeof fetch) => slack.create({ config: {}, secrets: { 
 describe("slack channel", () => {
   it("passes the conformance kit", async () => {
     const { fetchImpl } = fakeSlack();
-    const report = await runConformance(slack, { secrets: { botToken: "xoxb-1", signingSecret: "shh" }, fetch: fetchImpl });
+    const report = await runConformance(slack, { secrets: { botToken: "xoxb-1", signingSecret: "shh" }, fetch: fetchImpl, toolArgs: { channel: "C1", text: "Hello" } });
     expect(report.checks.filter((c) => !c.passed)).toEqual([]);
   });
 

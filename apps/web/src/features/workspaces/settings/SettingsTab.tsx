@@ -13,6 +13,9 @@ import { VariablesPanel } from "../../settings/VariablesPanel";
 import { PublicLinksCard } from "../files/PublicLinks";
 import { StoreCard } from "./StoreCard";
 import { StorageCard } from "./StorageCard";
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { foldersOf, PlaceDialog } from "../PlaceDialog";
 
 export function SettingsTab() {
   const { workspaceId, ws } = useWorkspace();
@@ -44,6 +47,8 @@ export function SettingsTab() {
       URL.revokeObjectURL(url);
     },
   });
+  const all = useQuery({ queryKey: ["workspaces"], queryFn: api.workspaces });
+  const [placing, setPlacing] = useState(false);
   if (!ws.data) return null;
 
   return (
@@ -53,6 +58,24 @@ export function SettingsTab() {
         <AvatarPicker key={workspaceId} id={workspaceId} value={ws.data.avatar ?? defaultAvatar(workspaceId)}
           onChange={value => changeAvatar.mutate(value)} disabled={changeAvatar.isPending} />
         <ErrorNote error={changeAvatar.error} />
+      </Card>}
+      {canEdit && <Card as="section" className="flex flex-col gap-3 p-5">
+        <div className="flex items-center gap-3">
+          <h2 className="m-0 mr-auto text-[15px] font-medium">Folder and tags</h2>
+          <Button size="sm" variant="ghost" onClick={() => setPlacing(true)}>Change…</Button>
+        </div>
+        <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-[13px]">
+          <dt className="text-ink-2">Folder</dt>
+          <dd className="m-0 text-ink">{ws.data.folder || <span className="text-muted">None</span>}</dd>
+          <dt className="text-ink-2">Tags</dt>
+          <dd className="m-0 text-ink">{ws.data.tags.length ? ws.data.tags.join(", ") : <span className="text-muted">None</span>}</dd>
+        </dl>
+        <PlaceDialog open={placing} onClose={() => setPlacing(false)} title={`File ${ws.data.name}`} folder={ws.data.folder} tags={ws.data.tags}
+          folders={foldersOf(all.data ?? [])}
+          onSave={place => api.placeWorkspace(workspaceId, place).then(next => {
+            qc.setQueryData(["workspace", next.id], next);
+            void qc.invalidateQueries({ queryKey: ["workspaces"] });
+          })} />
       </Card>}
       <BudgetCard ws={ws.data} />
       <Card as="section" className="flex flex-col gap-4 p-5">

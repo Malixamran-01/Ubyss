@@ -1,0 +1,16 @@
+{
+  "name": "@ubyss/cli",
+  "version": "0.1.0",
+  "description": "The ubyss command: export and import workspaces, run tasks, the security check and Git environments",
+  "type": "module",
+  "bin": {
+    "ubyss": "./ubyss.mjs"
+  },
+  "files": [
+    "ubyss.mjs"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "license": "UNLICENSED"
+}

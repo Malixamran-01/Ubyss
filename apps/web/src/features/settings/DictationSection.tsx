@@ -28,13 +28,13 @@ export function DictationSection() {
   return (
     <div className="flex max-w-[760px] flex-col gap-4">
       <Card as="section" className="flex flex-col gap-3 p-5" aria-labelledby="speech-title">
-        <h2 id="speech-title" className="flex items-center gap-1.5 m-0 text-base font-semibold">
+        <h3 id="speech-title" className="flex items-center gap-1.5 m-0 text-[15px] font-medium">
           On-device speech
           <Info label="About on-device speech">Dictation can turn speech into text in the browser, with nothing sent to a speech service. It needs{" "}
           {s?.model ?? "Whisper Small"} on this server
           {s ? <> (<span className="font-mono tabular-nums">{mb(s.sizeBytes)}</span>)</> : null}. Without it,
           people choose a speech connection instead</Info>
-        </h2>
+        </h3>
         <ErrorNote error={status.error ?? install.error ?? remove.error} />
         {!s ? (
           <Loader />

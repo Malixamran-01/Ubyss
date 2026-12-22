@@ -1,5 +1,6 @@
 import { PGlite } from "@electric-sql/pglite";
 import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
+import { vector } from "@electric-sql/pglite-pgvector";
 import pg from "pg";
 import { migrations } from "./migrations";
 
@@ -28,7 +29,8 @@ export async function createDb(url: string, opts: { schema?: string; dropSchemaO
   if (url.startsWith("pglite:")) {
     const target = url.slice("pglite:".length);
     // pg_trgm gives search its typo matching; it is part of Postgres, and PGlite loads it here.
-    const extensions = { pg_trgm };
+    // vector stores embeddings for search steps (MVP item 38); Docker runs Postgres with pgvector.
+    const extensions = { pg_trgm, vector };
     const lite = target === "memory" || target === "" ? new PGlite({ extensions }) : new PGlite(target, { extensions });
     await lite.waitReady;
     return new PgliteDb(lite);
@@ -49,13 +51,29 @@ export async function createDb(url: string, opts: { schema?: string; dropSchemaO
   throw new Error(`Unsupported database URL "${url}". Use pglite:memory, pglite:<dir> or postgres://…`);
 }
 
+let migratedTemplate: Promise<Blob> | undefined;
+async function makeTemplate(): Promise<Blob> {
+  const lite = new PGlite({ extensions: { pg_trgm, vector } });
+  await lite.waitReady;
+  await migrate(new PgliteDb(lite));
+  const dump = await lite.dumpDataDir("none");
+  await lite.close();
+  return dump;
+}
+
 /**
  * A fresh database for one test: in-memory PGlite by default, or its own
  * schema on a real Postgres when UBYSS_TEST_DATABASE_URL is set (dropped on close).
  */
 export async function createTestDb(): Promise<Db> {
   const url = process.env.UBYSS_TEST_DATABASE_URL ?? process.env.CONCLAVE_TEST_DATABASE_URL;
-  if (!url) return createDb("pglite:memory");
+  if (!url) {
+    // Each test process migrates one database once and copies it, instead of replaying every migration per
+    // test: under a full parallel run that replay is what pushed slow tests past their timeout.
+    const lite = new PGlite({ extensions: { pg_trgm, vector }, loadDataDir: await (migratedTemplate ??= makeTemplate()) });
+    await lite.waitReady;
+    return new PgliteDb(lite);
+  }
   const schema = `t_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
   return createDb(url, { schema, dropSchemaOnClose: true });
 }
@@ -125,17 +143,28 @@ class PostgresDb implements Db {
 }
 
 /** Apply pending migrations in order. Migrations are forward-only (SRS 9.6). */
+/** Held while migrating, so several servers starting at once (MVP item 42) apply each migration once. */
+const MIGRATE_LOCK = 72_628_410;
+
 export async function migrate(db: Db): Promise<string[]> {
-  await db.query(`create table if not exists schema_migrations (id text primary key, applied_at timestamptz not null default now())`);
+  await db.tx(async (q) => {
+    await q.query(`select pg_advisory_xact_lock($1)`, [MIGRATE_LOCK]);
+    await q.query(`create table if not exists schema_migrations (id text primary key, applied_at timestamptz not null default now())`);
+  });
   const done = new Set((await db.query<{ id: string }>(`select id from schema_migrations`)).map((r) => r.id));
   const applied: string[] = [];
   for (const m of migrations) {
     if (done.has(m.id)) continue;
-    await db.tx(async (q) => {
+    const ran = await db.tx(async (q) => {
+      await q.query(`select pg_advisory_xact_lock($1)`, [MIGRATE_LOCK]);
+      // Another server may have applied it while this one waited for the lock.
+      const [already] = await q.query(`select 1 from schema_migrations where id = $1`, [m.id]);
+      if (already) return false;
       for (const statement of splitStatements(m.sql)) await q.query(statement);
       await q.query(`insert into schema_migrations (id) values ($1)`, [m.id]);
+      return true;
     });
-    applied.push(m.id);
+    if (ran) applied.push(m.id);
   }
   return applied;
 }

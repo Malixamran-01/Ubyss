@@ -14,8 +14,11 @@ Every step has a `key` (lowercase letters, digits, underscores, starting with a 
 | `tool` | one tool of a tool role | `role`, `args` (each value a template), `files` (argument → file links) | the tool's result |
 | `lookup` | a knowledge role | `role`, `query`, `limit` | numbered passages with where each came from |
 | `agent` | an outside agent (A2A, Claude Code, Codex…) | `role`, `prompt`, `data`, `onQuestion` (`ask`/`fail`), `maxCostUsd`, `attach` (files for the agent) | the agent's answer |
+| `assistant` | a model role that calls tools in a loop (the built-in agent) | `role`, `prompt`, `tools` (`{role, tool}` or `{taskType}`), `maxTurns` (1–30, default 8), `memory` (`key`, `window`), `output` (`text`/`json`), `schema`, `maxTokens` | its final answer |
+| `vectors` | a model role's embeddings, into the workspace's vector store | `role`, `collection`, `operation` (`add`/`search`/`delete`), `from` (`text`/`files`/`links`), `source`, `doc`, `chunkSize`, `overlap`, `query`, `limit`, `minScore`, `format` | add: chunks stored; search: numbered passages, or JSON |
 | `automation` | an outside workflow (n8n, a webhook) | `role`, `inputs`, `files` (input → file links), `maxCostUsd` | its result |
 | `workspace` | a task type, here (`"self"`) or in another workspace | `workspace`, `taskType`, `inputs`, `until`, `repeat` | the sub-task's output |
+| `ask` | anyone, by email or a workspace channel | `via` (`email`/`channel`), `to` (addresses, a template) or `channelId`, `question` (markdown template), `reply` (`text`, `choice` with `choices`, `form` with `fields`), `timeoutHours` (1–720, default 72) | the answer: text, the chosen word, or the fields as JSON |
 | `approval` | a person, or a model role (`decider`) | `title`, `show` (template), `revises` (keys re-run on "changes"), `urgent`, `decider` | — |
 | `branch` | nothing (If / Switch) | `value`, `cases[{key,label,when}]`, `mode` (`first`/`all`) | outputs: each case key, `else` |
 | `classify` | a model picks a category | `role`, `value`, `categories[{key,label,description}]`, `other` | outputs: each category, `other` |
@@ -25,6 +28,16 @@ Every step has a `key` (lowercase letters, digits, underscores, starting with a 
 | `text` | nothing, no cost | `template` | the rendered text |
 | `code` | JavaScript in a sandbox, no cost | `code`, `output` (`json`/`text`), `timeoutMs` (100–10,000, default 2,000), `memoryMb` (8–256), `seed` | what it returns |
 | `stop` | nothing | `outcome` (`succeed`/`fail`), `message` | ends the task |
+
+An `ask` step sends the question with a one-time link to a reply page (`/r/…`) and waits; the task waits on a
+person meanwhile. The first answer is the step's output, and the link stops working. Nobody answering by
+`timeoutHours` fails the step: give it an `error` connector to handle that. Email needs SMTP on the server. A
+`choice` answer feeds a branch well (`{{steps.ask.output}}` is "Yes" or "No"). Use an approval for people in the
+workspace; use ask for anyone else (a customer, a supplier).
+
+Brief fields (`inputFields`) have a `type`: `text`, `longtext`, `number` (`min`, `max`), `email`, `url`,
+`date`, `select` (`options`), `checkbox`, `file`; plus `required`, `help`, `default` and `page` (1–20, the page
+of a hosted form it sits on). The first field must be `text` or `longtext`.
 
 An approval with a `decider` is answered by a model instead of a person:
 `"decider": { "role": "<a model role>", "criteria": "<what must hold to approve; a template>", "whenUnsure": "ask" }`.
@@ -178,6 +191,26 @@ name other files are refused. While it runs, the task shows how far it has got. 
 past the end gives the file's length) and is not retried. Needs ffmpeg on the server: the Docker image has it;
 elsewhere install it or set `UBYSS_FFMPEG`.
 
+## Built-in agent steps
+
+`"kind": "assistant"` gives a model role a set of tools and lets it call them until it answers, at most
+`maxTurns` turns. Each entry in `tools` is a tool role with one tool (`{"role": "crm", "tool": "find_contact"}`)
+or all of its tools (`"tool": "*"`), or a task type in this workspace (`{"taskType": "research", "description": "…"}`),
+which runs as a sub-task. Every call goes through the workspace's rules: a tool on Never is hidden from the model,
+one on Ask first waits for a person, and each turn is reserved, settled and in the ledger. Models with native tool
+calls (Claude, OpenAI-compatible) use them; others answer in a JSON protocol. `memory` keeps the conversation
+under a key (a template, such as `"customer:{{input.email}}"`) across tasks, the last `window` messages. With
+`"output": "json"` and a `schema`, a wrong answer gets one fixing retry.
+
+## Vector steps
+
+`"kind": "vectors"` stores and searches text by meaning in the workspace's own Postgres (pgvector), with the
+embedding model of a model role (OpenAI-compatible, Ollama). `add` splits `source` (text, files from a brief or
+step, or web links) into chunks of `chunkSize` characters with `overlap`, under `doc` (re-adding a doc replaces
+it); PDFs, HTML and text are read. `search` returns the `limit` closest chunks scoring at least `minScore`, as
+numbered passages or JSON (`format`). `delete` removes a doc, or the collection. `GET /v1/workspaces/:id/collections`
+lists collections. Use one embedding model per collection: searches compare only chunks of the same size.
+
 ## Variables
 
 `{{vars.name}}` in a template and `vars.name` in code read a variable: the organisation's (Settings, Variables;
@@ -260,6 +293,13 @@ On a `workspace` step:
 
 `until: "<step key>"` runs the called workflow only up to that step. A workflow can call itself (`"self"`) if
 the inner run stops before reaching the call again. Sub-tasks nest at most 5 deep, 100 per task.
+
+## Pins and notes
+
+`workflow.pins` (drafts only) maps step keys to outputs that test runs use instead of running those steps; any
+step but an approval, a branch, a classifier, an image or a media step can be pinned. `workflow.notes` are the
+canvas's sticky notes (markdown, a `color`) and group frames (`"kind": "group"`, with `w` and `h`; the first
+line of `text` is the frame's title). Neither changes what a task does.
 
 ## Validation
 

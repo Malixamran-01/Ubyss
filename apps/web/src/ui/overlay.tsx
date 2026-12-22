@@ -758,7 +758,12 @@ export function Drawer({ open, onClose, label, children, width = 520 }: { open: 
 }
 
 /** `top`: above menus and popovers too, for a question asked from inside one (a confirm). */
-export function Modal({ open, onClose, label, children, width = 480, top }: { open: boolean; onClose: () => void; label: string; children: ReactNode; width?: number; top?: boolean }) {
+/**
+ * A window. Give `height` to any window whose content changes while it is open (a search, filters, tabs, a list
+ * that loads): it then keeps one size, and the part inside that changes scrolls instead of the window resizing and
+ * jumping. Windows that only hold a fixed form fit their content.
+ */
+export function Modal({ open, onClose, label, children, width = 480, height, top }: { open: boolean; onClose: () => void; label: string; children: ReactNode; width?: number; height?: number; top?: boolean }) {
   const ref = useDialog(open, onClose);
   if (!open) return null;
   return createPortal(
@@ -771,7 +776,7 @@ export function Modal({ open, onClose, label, children, width = 480, top }: { op
         aria-label={label}
         tabIndex={-1}
         className="float-in relative flex max-h-full max-w-full flex-col overflow-y-auto overscroll-contain rounded-2xl border border-line-strong bg-surface shadow-[var(--shadow-float)] focus:outline-none"
-        style={{ width }}
+        style={{ width, ...(height ? { height: `min(${height}px, 100%)` } : {}) }}
       >
         {children}
       </div>
@@ -839,7 +844,7 @@ export function Info({ children, label = "More about this", width = 280, classNa
       aria-describedby={at ? id : undefined}
       aria-expanded={!!at}
       className={cx(
-        "inline-flex size-4 shrink-0 items-center justify-center rounded-full align-[-2px] text-muted transition-colors duration-150 hover:text-ink-2 focus-visible:text-ink-2 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent-ink",
+        "-m-1 inline-flex size-6 shrink-0 items-center justify-center rounded-full align-[-6px] text-muted transition-colors duration-150 hover:text-ink-2 focus-visible:text-ink-2 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent-ink",
         className,
       )}
       onPointerEnter={(e) => e.pointerType === "mouse" && open(250)}

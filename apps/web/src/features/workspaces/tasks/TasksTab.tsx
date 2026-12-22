@@ -99,6 +99,8 @@ function subline(t: RunSummaryDto, meId: string): { text: string; bad?: boolean 
     return { text: `${t.taskTypeName} · finished ${ago(t.finishedAt)}` };
   const at = Math.min(t.stepsDone + 1, t.stepsTotal);
   const now = t.currentStep ? stepLabel(t.currentStep) : null;
+  if (t.status === "queued" && t.held)
+    return { text: `Waiting for a place · ${t.held.by === "organisation" ? "organisation" : "task type"} limit` };
   if (t.status === "waiting")
     return { text: `${now ?? "Review"}${isMine(t, meId) ? "" : ` · ${t.createdBy!.name}`} · since ${clock(t.createdAt)}` };
   return { text: `${now ? `${now} · ` : ""}step ${at} of ${t.stepsTotal}` };
@@ -120,7 +122,9 @@ function RailCard({ t }: { t: RunSummaryDto }) {
         ? `Stopped at step ${Math.min(t.stepsDone + 1, t.stepsTotal)}`
         : t.status === "cancelled"
           ? "Cancelled"
-          : `${t.status === "waiting" ? "Waiting at" : "On"} step ${Math.min(t.stepsDone + 1, t.stepsTotal)}${t.currentStep ? `: ${stepLabel(t.currentStep)}` : ""}`;
+          : t.held
+            ? `Waiting for a place under the ${t.held.by === "organisation" ? "organisation's" : "task type's"} limit`
+            : `${t.status === "waiting" ? "Waiting at" : "On"} step ${Math.min(t.stepsDone + 1, t.stepsTotal)}${t.currentStep ? `: ${stepLabel(t.currentStep)}` : ""}`;
   return (
     <div className="flex flex-col gap-3">
       <StepRail segs={railOf(t)} max={16} />
@@ -155,6 +159,7 @@ export function TasksTab() {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const canRun = useWorkspaceCan(ws.data, "task:run");
+  const canEdit = useWorkspaceCan(ws.data, "workspace:edit");
   const canDecide = useWorkspaceCan(ws.data, "approval:decide");
   const me = useMe();
   // Tasks opened in place in the list; each shows its steps and what needs you.
@@ -231,6 +236,9 @@ export function TasksTab() {
           label: "Open the full trace",
           to: `/workspaces/${workspaceId}/tasks/${t.id}/trace`,
         },
+        ...(canEdit && ws.data?.taskTypes.some((x) => x.id === t.taskTypeId)
+          ? [{ label: "Debug in editor", onSelect: () => void navigate({ to: `/workspaces/${workspaceId}/workflows/${ws.data!.taskTypes.find((x) => x.id === t.taskTypeId)!.key}`, search: { run: t.id } }) }]
+          : []),
         ...(canRun && (t.status === "failed" || t.status === "cancelled")
           ? [{ label: "Resume where it stopped", onSelect: () => resume.mutate(t), divider: true }]
           : []),

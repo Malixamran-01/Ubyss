@@ -1,5 +1,5 @@
 import "./legacy-env";
-import { createUbyss, remoteSigningKey, serverStoreFrom, smtpMailer } from "@ubyss/core";
+import { createUbyss, internalUrl, remoteSigningKey, serverStoreFrom, smtpMailer, starterFromEnv } from "@ubyss/core";
 import { createDb } from "@ubyss/db";
 import a2a from "@ubyss/module-a2a";
 import anthropic from "@ubyss/module-anthropic";
@@ -13,6 +13,7 @@ import mockModel from "@ubyss/module-mock-model";
 import n8n from "@ubyss/module-n8n";
 import { notesModule } from "@ubyss/module-notes";
 import { cloudStorage } from "@ubyss/module-cloud-storage";
+import databaseRows from "@ubyss/module-database-rows";
 import searchEndpoint from "@ubyss/module-search-endpoint";
 import slack from "@ubyss/module-slack";
 import telegram from "@ubyss/module-telegram";
@@ -27,6 +28,7 @@ import { ed25519Signer } from "@ubyss/module-sdk";
 import { sidecarDock } from "@ubyss/module-sidecar-dock";
 import webhookWorkflow from "@ubyss/module-webhook-workflow";
 import { buildApp } from "./app";
+import { workerServer } from "./worker-server";
 import { BridgeHub, bridgeDock } from "./bridge";
 import { IdentityProviders } from "./auth/oidc";
 import { SamlSignIn, samlFromEnv } from "./auth/saml";
@@ -34,6 +36,7 @@ import { loadConfig, repoRoot } from "./config";
 import { LocalSpeech } from "./speech-model";
 import { loadInstalledModules } from "./modules";
 import { ModuleUploads } from "./uploads";
+import { Marketplace } from "./marketplace";
 import { join, resolve } from "node:path";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
@@ -60,9 +63,10 @@ const bridge = new BridgeHub();
 const remoteSigner = ed25519Signer(remoteSigningKey(config.masterKey));
 // One engine for every Local models connection; the native library loads on first use.
 const local = new LocalModels({ modelsDir: config.modelsDir, enabled: config.localModels, quotaBytes: config.modelsQuotaBytes, concurrency: config.localConcurrency });
+const starter = starterFromEnv(process.env);
 const ubyss = await createUbyss({
   db,
-  modules: [anthropic, openaiCompatible, modelStudioMedia, chatgptPlan, ollama, localModels(local), mcp, httpApi, mockModel, cliAgent({ allowed: config.cliAgents }), a2a, n8n, notesModule({ baseDir: config.knowledgeDir }), searchEndpoint, webhookWorkflow, slack, telegram, email, gmail, ...speechModules(process.env.UBYSS_SPEECH_URL, process.env.UBYSS_SPEECH_MODEL), github, feed, signedWebhook, remoteDock({ signer: remoteSigner }), sidecarDock({ allowed: config.sidecars }), bridgeDock(bridge), ...cloudStorage],
+  modules: [anthropic, openaiCompatible, modelStudioMedia, chatgptPlan, ollama, localModels(local), mcp, httpApi, mockModel, cliAgent({ allowed: config.cliAgents }), a2a, n8n, notesModule({ baseDir: config.knowledgeDir }), searchEndpoint, webhookWorkflow, slack, telegram, email, gmail, ...speechModules(process.env.UBYSS_SPEECH_URL, process.env.UBYSS_SPEECH_MODEL), github, feed, databaseRows, signedWebhook, remoteDock({ signer: remoteSigner }), sidecarDock({ allowed: config.sidecars }), bridgeDock(bridge), ...cloudStorage],
   // Where file bytes live (MVP item 10): UBYSS_FILES = db (default) | disk | s3; UBYSS_WORKSPACE_STORAGE_MB caps each workspace.
   files: {
     store: serverStoreFrom(process.env, config.dataDir),
@@ -72,7 +76,19 @@ const ubyss = await createUbyss({
   gmail: { clientId: process.env.UBYSS_GMAIL_CLIENT_ID ?? "", clientSecret: process.env.UBYSS_GMAIL_CLIENT_SECRET ?? "" },
   plugins: { registry: config.mcpRegistry, publicUrl: config.publicUrl, hostId: hostIdIn(config.dataDir) },
   ...(config.modelCatalog ? {} : { catalog: false as const }),
+  // Starter connections for every organisation, from UBYSS_STARTER_CONNECTIONS (MVP item 40).
+  ...(starter ? { starter } : {}),
   masterKey: config.masterKey,
+  // Phase 7: a default retention, and private hosts log streams may reach (a syslog server on this network).
+  production: { retentionDays: config.retentionDays, logStreams: { privateHosts: config.logStreamPrivateHosts } },
+  // Phase 8: secret stores, Git working copies in the data folder, and facts the security check reads.
+  admin: {
+    secretStores: { privateHosts: config.secretStorePrivateHosts, refreshSeconds: config.secretStoreRefreshSeconds },
+    gitDir: resolve(config.dataDir, "git"),
+    // Repositories on this machine (file://), for tests and a local mirror only.
+    ...(process.env.UBYSS_GIT_FILE_REMOTES === "1" ? { allowFileRemotes: true } : {}),
+    instance: { publicUrl: config.publicUrl, moduleUploads: config.moduleUploads, sidecars: config.sidecars, cliAgents: config.cliAgents, metricsToken: config.metricsToken, signupDomains: config.signupDomains },
+  },
   signupDomains: config.signupDomains,
   ...(config.otlp ? { otel: config.otlp } : {}),
   webauthn: { rpId: new URL(config.publicUrl).hostname, rpName: "Ubyss", origins: config.webauthnOrigins },
@@ -88,9 +104,35 @@ const installed = await loadInstalledModules({ dir: config.modulesDir, specs: co
 for (const { module } of installed.modules) ubyss.registry.install(module, "installed");
 // Modules owners installed from the app run in their own processes, never inside the server.
 const uploads = new ModuleUploads(ubyss, resolve(config.modulesDir, "uploaded"), config.moduleUploads);
+// Reviewed modules from a signed list (MVP item 41), installed through the same checks as uploads.
+const marketplace = new Marketplace(uploads, { url: config.marketplace.url, keys: config.marketplace.keys, dir: resolve(config.modulesDir, "uploaded") });
 const restored = await uploads.loadAll();
 await ubyss.bootstrapOwner();
-ubyss.startBackground();
+// One process does everything by default; UBYSS_ROLE=api or worker splits the work (MVP item 42).
+ubyss.startBackground({
+  role: config.role,
+  ...(config.workerConcurrency ? { concurrency: config.workerConcurrency } : {}),
+  ...(config.role === "worker" ? {} : { processUrl: internalUrl(config.port) }),
+});
+// Workers run bridge steps too: they reach devices through the API process holding each one's socket.
+bridge.attach(ubyss.devices);
+if (config.role !== "all") {
+  bridge.join(db, ubyss.processes()!, config.masterKey);
+  // Modules an owner installs through one process reach the others from the shared folder.
+  setInterval(() => void uploads.sync().catch(() => {}), 30_000).unref();
+}
+if (config.role === "worker") {
+  const app = await workerServer(ubyss, config.metricsToken);
+  await app.listen({ host: config.host, port: config.port });
+  console.log(`Ubyss worker ${ubyss.processes()!.id} is advancing tasks (${config.workerConcurrency ?? 4} at once; health on ${config.host}:${config.port}, database: ${db.kind})`);
+  const shutdown = async () => {
+    await ubyss.stop();
+    await app.close();
+    process.exit(0);
+  };
+  process.once("SIGTERM", () => void shutdown());
+  process.once("SIGINT", () => void shutdown());
+} else {
 
 // SAML (ACC-001): a broken setup stops the server with the reason, rather than a sign-in button that fails.
 const samlSettings = await samlFromEnv(process.env, config.publicUrl);
@@ -98,6 +140,10 @@ const saml = samlSettings ? new SamlSignIn(samlSettings) : null;
 
 const app = await buildApp({
   ubyss,
+  metricsToken: config.metricsToken,
+  brand: config.brand,
+  embedOrigins: config.embedOrigins,
+  embedSecret: config.embedSecret,
   providers: new IdentityProviders(config.providers, config.publicUrl),
   saml,
   publicUrl: config.publicUrl,
@@ -106,6 +152,7 @@ const app = await buildApp({
   logger: true,
   bridge,
   uploads,
+  marketplace,
   localModels: local,
   // Downloaded from Settings into the data folder; a development copy in the web app is served too.
   speech: new LocalSpeech(config.dataDir, [config.webDist, resolve(repoRoot, "apps/web/public")].filter((d): d is string => !!d)),
@@ -149,3 +196,4 @@ process.on("message", (m) => {
   if (m === "shutdown") void shutdown();
 });
 process.channel?.unref();
+}

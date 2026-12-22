@@ -646,6 +646,7 @@ export function PageHeader({
 
 export * from "./overlay";
 export * from "./rail";
+export { ScrollRow } from "./scroll-row";
 
 /**
  * A section that folds. The title row says what is inside and, folded, a short summary of it, so

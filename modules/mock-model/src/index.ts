@@ -43,7 +43,23 @@ export default defineModule({
             return [
               ...Object.entries(PRICING).map(([id, pricing]) => ({ id, displayName: id, pricing })),
               { id: "mock-image", displayName: "mock-image", makes: ["image" as const], mediaPricing: { perImageUsd: IMAGE_PRICE_USD } },
+              { id: "mock-embed", displayName: "mock-embed", makes: ["embedding" as const], pricing: { inputPerMTok: 0.02, outputPerMTok: 0 } },
             ];
+          },
+          // Vectors without a model (MVP item 38): each word adds to one of 384 slots, so texts sharing words are near.
+          async embed(req, call) {
+            if (call.signal.aborted) throw new NodeCallError("cancelled", "The call was cancelled.", false);
+            const vectors = req.input.map((text) => {
+              const v = new Array<number>(384).fill(0);
+              for (const word of text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []) {
+                let h = 2166136261;
+                for (const ch of word) h = Math.imul(h ^ ch.codePointAt(0)!, 16777619);
+                v[(h >>> 0) % 384]! += 1;
+              }
+              const norm = Math.hypot(...v) || 1;
+              return v.map((x) => x / norm);
+            });
+            return { vectors, model: "mock-embed", usage: { inputTokens: Math.ceil(req.input.join(" ").length / 4) } };
           },
           async generateMedia(req, call) {
             if (call.signal.aborted) throw new NodeCallError("cancelled", "The call was cancelled.", false);
@@ -82,7 +98,11 @@ export default defineModule({
             // Tests script an approval decider's answer: [[decide:approve]], reject, changes or unsure.
             const decide = /\[\[decide:(approve|reject|changes|unsure)\]\]/.exec(prompt);
             const read = req.messages.flatMap((m) => m.attachments ?? []).map((f) => `${f.name ?? "file"} ${f.mimeType}`);
-            const text = decide
+            // Tests script a whole answer: [[json:<base64>]]; the last one in the conversation wins.
+            const scripted = [...prompt.matchAll(/\[\[json:([A-Za-z0-9+/=]+)\]\]/g)].at(-1)?.[1];
+            const text = scripted
+              ? Buffer.from(scripted, "base64").toString("utf8")
+              : decide
               ? JSON.stringify({ decision: decide[1], reason: `The mock checked the criteria and chose ${decide[1]}.`, changes: decide[1] === "changes" ? "Add the sources." : "" })
               : req.responseFormat === "json"
                 ? JSON.stringify({ model: req.model, summary: firstLine.slice(0, 120) })

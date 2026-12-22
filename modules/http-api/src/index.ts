@@ -1,4 +1,4 @@
-import { NodeCallError, type MediaFile, type CallContext, type ToolInfo } from "@ubyss/contract";
+import { HTTP_PRESETS, NodeCallError, type MediaFile, type CallContext, type ToolInfo } from "@ubyss/contract";
 import { defineModule, httpError, requireString, statusForError, type ModuleContext } from "@ubyss/module-sdk";
 
 /**
@@ -35,8 +35,32 @@ export default defineModule({
     ports: ["tool@1"],
     docks: ["protocol"],
     config: [
-      { key: "baseUrl", label: "Base URL", type: "url", required: true, placeholder: "https://api.example.com/v1", help: "Every path is read from here." },
-      { key: "authType", label: "Signing", type: "string", default: "bearer", help: "bearer, header, basic, query, path, oauth2 or none." },
+      {
+        key: "preset",
+        label: "Service",
+        type: "select",
+        help: "Fills the address, signing and sign-in for a known service. Anything set below wins",
+        default: "custom",
+        options: [{ value: "custom", label: "Any API" }, ...HTTP_PRESETS.map((p) => ({ value: p.id, label: p.name }))],
+      },
+      { key: "baseUrl", label: "Base URL", type: "url", placeholder: "https://api.example.com/v1", help: "Every path is read from here. Empty: the service's own" },
+      {
+        key: "authType",
+        label: "Signing",
+        type: "select",
+        help: "How each request proves who sends it",
+        default: "auto",
+        options: [
+          { value: "auto", label: "The service's own, or a bearer key" },
+          { value: "bearer", label: "Bearer key" },
+          { value: "header", label: "Key in a header" },
+          { value: "basic", label: "Username and key" },
+          { value: "query", label: "Key in the address" },
+          { value: "path", label: "Key in the path ({token})" },
+          { value: "oauth2", label: "Sign in (OAuth 2)" },
+          { value: "none", label: "None" },
+        ],
+      },
       { key: "authName", label: "Header or parameter name", type: "string", help: "For header and query signing, such as X-API-Key or api_key." },
       { key: "authPrefix", label: "Before the key", type: "string", help: 'Written before the key in the header, such as "Token " or "Bot ".' },
       { key: "username", label: "Username", type: "string", help: "For basic signing. The key is the password." },
@@ -126,7 +150,7 @@ class RestApi {
   }
 
   private get authType(): string {
-    return String(this.ctx.config.authType ?? "bearer").toLowerCase();
+    return String(!this.ctx.config.authType || this.ctx.config.authType === "auto" ? "bearer" : this.ctx.config.authType).toLowerCase();
   }
 
   async listTools(signal?: AbortSignal): Promise<ToolInfo[]> {

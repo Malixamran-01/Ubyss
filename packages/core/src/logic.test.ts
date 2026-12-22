@@ -427,7 +427,7 @@ describe("variables", () => {
     expect(tried).toMatchObject({ ok: true, output: "Hello Asha from Nefol", logs: ["hi"], seed: 5 });
     const runs = await h.ubyss.db.query(`select id from runs`);
     expect(runs).toHaveLength(1);
-    expect(await h.ubyss.codeTry.sample(h.actor, workspace_id, "nothing")).toEqual({ input: {}, steps: {}, from: null });
+    expect(await h.ubyss.codeTry.sample(h.actor, workspace_id, "nothing")).toEqual({ input: {}, steps: {}, stepInputs: {}, from: null });
   });
 });
 

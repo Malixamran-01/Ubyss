@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { brandName, useBrand } from "../ui/brand";
 
 const PAGES: [RegExp, string][] = [
   [/^\/$/, "Home"],
@@ -21,7 +22,8 @@ export function pageName(pathname: string, workspaceName?: string): string | nul
  * desktop app shows the page's name in its title bar.
  */
 export function usePageTitle(name: string | null) {
+  const brand = useBrand();
   useEffect(() => {
-    document.title = name ? `${name} · Ubyss` : "Ubyss";
-  }, [name]);
+    document.title = name ? `${name} · ${brandName()}` : brandName();
+  }, [name, brand]);
 }
