@@ -12,7 +12,7 @@ import type { Orchestrator } from "./orchestrator";
 
 export const MCP_VERSIONS = ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26"] as const;
 /** How long a call waits for its task before answering with the task's id instead. */
-const WAIT_MS = 50_000;
+const WAIT_MS = 25_000;
 
 type Json = null | boolean | number | string | Json[] | { [k: string]: Json };
 interface Request {

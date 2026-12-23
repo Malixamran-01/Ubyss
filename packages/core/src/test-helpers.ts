@@ -21,11 +21,12 @@ export interface Harness {
 }
 
 export async function harness(
-  opts: { modules?: UbyssModule[]; orchestrator?: OrchestratorOptions; fetch?: typeof fetch; model?: string; notifications?: NotifierOptions; files?: UbyssOptions["files"]; production?: UbyssOptions["production"]; admin?: UbyssOptions["admin"] } = {},
+  opts: { edition?: "local"|"cloud"; modules?: UbyssModule[]; orchestrator?: OrchestratorOptions; fetch?: typeof fetch; model?: string; notifications?: NotifierOptions; files?: UbyssOptions["files"]; production?: UbyssOptions["production"]; admin?: UbyssOptions["admin"] } = {},
 ): Promise<Harness> {
   const db = await createTestDb();
   const ubyss = await createUbyss({
     db,
+    edition: opts.edition ?? 'local',
     modules: [mockModel, ...(opts.modules ?? [])],
     masterKey: SecretVault.generateMasterKey(),
     ...(opts.fetch ? { fetch: opts.fetch } : {}),

@@ -88,7 +88,7 @@ interface Config {
   server: BlobStore | null;
   defaultLimit: number;
   /** A connection's storage port, for the organisation that owns it. */
-  connection: ((orgId: string, connectionId: string) => Promise<StoragePortV1>) | null;
+  connection: ((orgId: string, connectionId: string, tx?: Queryable) => Promise<StoragePortV1>) | null;
 }
 let cfg: Config = { server: null, defaultLimit: DEFAULT_WORKSPACE_LIMIT, connection: null };
 
@@ -162,13 +162,14 @@ export interface Placed {
  */
 export async function placeBytes(
   q: Queryable,
-  where: { orgId: string; workspaceId: string },
+  where: { plans: import("./plans").Plans; orgId: string; workspaceId: string },
   file: { id: string; name: string; mimeType: string; data: Uint8Array },
   alsoComing = 0,
 ): Promise<Placed> {
   const [ws] = await q.query<{ storage_connection_id: string | null }>(`select storage_connection_id from workspaces where id = $1 for update`, [where.workspaceId]);
   const { used, limit } = await usageOf(q, where.workspaceId);
   const size = file.data.byteLength;
+  await where.plans.requireRoom(q, where.orgId, "storage", ws?.storage_connection_id && cfg.connection ? 0 : size + alsoComing, undefined, size);
   if (used + size + alsoComing > limit)
     throw new UbyssError(413, "Workspace storage is full", `${mb(used)} of ${mb(limit)} used. Delete old tasks, or raise the limit in workspace settings.`);
   const month = new Date().toISOString().slice(0, 7);
@@ -176,7 +177,7 @@ export async function placeBytes(
   const path = `${where.workspaceId}/${month}/${file.id}-${safe}`;
   try {
     if (ws?.storage_connection_id && cfg.connection) {
-      const port = await cfg.connection(where.orgId, ws.storage_connection_id);
+      const port = await cfg.connection(where.orgId, ws.storage_connection_id, q);
       const { key } = await port.put(path, file.data, file.mimeType);
       return { store: "connection", store_key: key, connection_id: ws.storage_connection_id, data: null };
     }

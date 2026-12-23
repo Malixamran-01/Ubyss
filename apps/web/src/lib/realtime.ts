@@ -187,6 +187,7 @@ class Realtime {
         if (["succeeded", "failed", "cancelled"].includes(run.status)) {
           // Older pages of finished tasks only change when a task settles (or is resumed from one).
           this.invalidateSoon(["tasks", run.workspaceId, "older"]);
+          this.invalidateSoon(["tasks", run.workspaceId, "library"]);
           this.invalidateSoon(["task", run.id]);
           this.invalidateSoon(["workspace", run.workspaceId]);
           this.invalidateSoon(["connections"]);
@@ -194,6 +195,14 @@ class Realtime {
         break;
       }
       case "step.updated": {
+        // Reconcile conditional routes on the server without sending expressions to viewers.
+        const changed = event.step;
+        if (["succeeded","skipped","failed","not_taken"].includes(changed.status)) {
+          const graph = qc.getQueryData<RunDetailDto>(["task", event.runId])?.graph;
+          if (graph && (changed.kind === "branch" || changed.kind === "classify" || graph.edges.some(e => e.from === changed.key && e.type !== "always"))) {
+            this.invalidateSoon(["task", event.runId]);
+          }
+        }
         qc.setQueryData<RunDetailDto>(["task", event.runId], (old) => {
           if (!old) return old;
           const i = old.steps.findIndex((s) => s.id === event.step.id);

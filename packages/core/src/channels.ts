@@ -209,6 +209,8 @@ export class Channels {
     const [conn] = await this.db.query<{ module_id: string; personal_user_id: string | null }>(`select module_id, personal_user_id from connections where id = $1 and org_id = $2`, [connectionId, actor.orgId]);
     if (!conn) errors.push("Choose a chat connection.");
     else if (!this.isChannelModule(conn.module_id)) errors.push("That connection is not a chat or email connection.");
+    // A restricted connection serves only workspaces it is shared with (MVP item 49).
+    else await this.connections.allowInWorkspace(this.db, actor, connectionId, workspaceId);
     const taskTypeId = input.taskTypeId === undefined ? (current?.task_type_id ?? null) : input.taskTypeId || null;
     if (conn?.module_id === "ubyss/gmail") {
       if (conn.personal_user_id !== actor.userId) throw invalid(["Only the Gmail account owner can link this connection."]);
@@ -508,6 +510,8 @@ export class Channels {
   private async sendOne(row: OutRow): Promise<{ sent: boolean; error: string | null }> {
     let delivered = false;
     try {
+      const [ch] = await this.db.query<{ workspace_id: string }>(`select workspace_id from channels where id = $1`, [row.channel_id]);
+      if (ch && !(await this.connections.usableIn(this.db, row.connection_id, ch.workspace_id))) throw new Error("Its connection is no longer shared with this workspace.");
       const { port } = await this.port(row.org_id, row.connection_id, row.created_by);
       const done = await port.send(row.address, row.payload, { signal: AbortSignal.timeout(30_000) });
       delivered = true;
@@ -629,9 +633,12 @@ export class Channels {
   private async handle(orgId: string, connectionId: string, port: ChannelPortV1, event: ChannelEvent, inboxId?: string): Promise<void> {
     if (this.onEvent) await this.onEvent(orgId, connectionId, event).catch((err) => console.warn("[channels] could not pass a message to triggers", err));
     const address = event.address.trim().toLowerCase();
-    const channels = (await this.db.query<ChannelRow>(`${SELECT} where c.connection_id = $1 and c.org_id = $2 and c.enabled order by c.created_at`, [connectionId, orgId])).filter((c) =>
+    const linked = (await this.db.query<ChannelRow>(`${SELECT} where c.connection_id = $1 and c.org_id = $2 and c.enabled order by c.created_at`, [connectionId, orgId])).filter((c) =>
       addressesOf(c.address).includes(address),
     );
+    // Only channels in workspaces the connection is still shared with.
+    const channels: ChannelRow[] = [];
+    for (const c of linked) if (await this.connections.usableIn(this.db, connectionId, c.workspace_id)) channels.push(c);
 
     if (event.kind === "button") {
       const m = /^a:([0-9a-f-]{36}):(approve|reject)$/.exec(event.buttonId);

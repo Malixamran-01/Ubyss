@@ -1,6 +1,7 @@
 import * as Icons from "../../../ui/icons";
 import { ScrollRow } from "../../../ui";
 import { QualityReview } from "./QualityReview";
+import { LiveTask } from "./LiveTask";
 import { topics, type FileDto, type RunDetailDto, type StepDto, type TraceSpanDto } from "@ubyss/contract";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
@@ -8,7 +9,7 @@ import { useEffect, useState } from "react";
 import { useKept } from "../../../lib/kept";
 import { api } from "../../../lib/api";
 import { clock, money, stepLabel } from "../../../lib/format";
-import { useDelta, useTopics } from "../../../lib/realtime";
+import { useConnected, useDelta, useTopics } from "../../../lib/realtime";
 import { useMe, useWorkspaceCan } from "../../../lib/auth";
 import { waiterOf, waitingLabel } from "../../../lib/waiting";
 import { useWorkspace } from "../WorkspaceLayout";
@@ -294,7 +295,13 @@ export function TaskPanel({ taskId, onClose }: { taskId: string; onClose: () => 
   const canEdit = useWorkspaceCan(ws.data, "workspace:edit");
   const [tab, setTab] = useKept<PaneTab>("task:pane:tab", "steps");
   const { step: stepKey } = useSearch({ strict: false }) as { step?: string };
-  const task = useQuery({ queryKey: ["task", taskId], queryFn: () => api.task(taskId) });
+  const [mapId, setMapId] = useState<string>();
+  const connected = useConnected();
+  const task = useQuery({ queryKey: ["task", taskId], queryFn: () => api.task(taskId),
+    refetchInterval: q => {
+      if (mapId !== taskId || !["queued","running","waiting"].includes(q.state.data?.status ?? "")) return false;
+      return connected ? 30000 : 5000;
+    } });
   const inbox = useQuery({ queryKey: ["inbox"], queryFn: api.inbox });
   const live = !!task.data && ["queued", "running", "waiting"].includes(task.data.status);
   const trace = useQuery({
@@ -379,6 +386,12 @@ export function TaskPanel({ taskId, onClose }: { taskId: string; onClose: () => 
 
   return (
     <FileActions.Provider value={ws.data ? (f) => <ShareFile file={f} ws={ws.data!} /> : null}>
+    {mapId === run.id && <LiveTask viewerId={me.user.id} key={run.id} run={run} onClose={() => setMapId(undefined)}
+      detail={step => <StepDetail key={step.id} run={run} step={step} canRun={canRun} canDecide={canDecide} />}
+      recovery={canRun && (run.status === "failed" || run.status === "cancelled") && <>
+        <ResumeBar run={run} again={again} resume={resume} />
+        <ErrorNote error={again.error ?? resume.error} />
+      </>} />}
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex flex-col gap-3 px-5 pt-4 pb-3">
         <div className="flex items-center gap-2">
@@ -420,6 +433,9 @@ export function TaskPanel({ taskId, onClose }: { taskId: string; onClose: () => 
             </Info>
           </span>
         ) : null}
+        <Button className="self-start" size="sm" onClick={() => setMapId(run.id)}>
+          <Icons.WorkflowIcon size={16} />{live ? "View live task" : "View task map"}
+        </Button>
         <StepRail
           segs={railOf({
             status: run.status,
@@ -449,10 +465,11 @@ export function TaskPanel({ taskId, onClose }: { taskId: string; onClose: () => 
               tabIndex={on ? 0 : -1}
               onClick={() => setTab(t.id)}
               className={cx(
-                "-mb-px flex items-center gap-1.5 border-b-2 pt-1 pb-2.5 text-[13px] whitespace-nowrap transition-colors hover:text-ink",
-                on ? "border-chart text-ink" : "border-transparent text-ink-2",
+                "relative -mb-px flex items-center gap-1.5 border-b-2 pt-1 pb-2.5 text-[13px] whitespace-nowrap transition-colors hover:text-ink",
+                on ? "border-transparent text-ink" : "border-transparent text-ink-2",
               )}
             >
+              {on && <span aria-hidden data-glide className="pointer-events-none absolute inset-x-0 -bottom-0.5 h-0.5 origin-left bg-chart" />}
               {t.label}
               {t.count !== undefined && t.count > 0 ? <span className="font-mono text-xs text-muted">{t.count}</span> : null}
               {t.dot ? <span className="h-1.5 w-1.5 rounded-full bg-warn-strong" aria-label="needs you" /> : null}
@@ -501,20 +518,20 @@ export function whoOf(step: StepDto, waiter = "you"): string {
 }
 
 /** One step in full, opened from the task list: what it made, what it cost, and what it waits on. */
-function StepDetail({ run, step, onBack, canDecide, canRun }: { canRun: boolean; run: RunDetailDto; step: StepDto; onBack: () => void; canDecide: boolean }) {
+function StepDetail({ run, step, onBack, canDecide, canRun }: { canRun: boolean; run: RunDetailDto; step: StepDto; onBack?: () => void; canDecide: boolean }) {
   const live = useDelta(run.id, step.key);
-  const text = step.status === "running" ? live : step.output;
+  const text = step.status === "running" ? live || step.output : step.output;
   const who = whoOf(step, waiterOf(run, useMe().user.id));
   return (
     <div className="flex flex-col gap-4">
-      <button
+      {onBack && <button
         type="button"
         onClick={onBack}
         className="flex h-8 w-fit items-center gap-1.5 rounded-lg px-2 -ml-2 text-[13px] text-ink-2 transition-colors hover:bg-raised hover:text-ink"
       >
         <Icons.BackIcon size={16} />
         All steps
-      </button>
+      </button>}
       <div className="flex items-start gap-3">
         <StepMarker step={step} run={run} />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -525,15 +542,12 @@ function StepDetail({ run, step, onBack, canDecide, canRun }: { canRun: boolean;
             {step.attempt > 1 && step.round <= 1 ? ` · attempt ${step.attempt}` : ""}
           </span>
         </div>
-        {step.status === "succeeded" && step.kind !== "approval" ? (
+        {onBack && step.status === "succeeded" && step.kind !== "approval" ? (
           <span className="font-mono text-xs text-ink-2">{money(step.costUsd)}</span>
         ) : null}
       </div>
       {step.decider ? <DeciderLine decider={step.decider} /> : null}
       {step.error ? <PlainErrorText raw={step.error} compact /> : null}
-      {step.approval && step.status === "waiting" ? (
-        <ApprovalPanel approvalId={step.approval.approvalId} runId={run.id} canDecide={canDecide} />
-      ) : null}
       {step.permission ? (
         <ApprovalPanel approvalId={step.permission.approvalId} runId={run.id} canDecide={canDecide} mode="permission" />
       ) : null}
@@ -551,6 +565,7 @@ function StepDetail({ run, step, onBack, canDecide, canRun }: { canRun: boolean;
         </ol>
       ) : null}
       <Files files={step.files} compact />
+      {step.status === "running" && live && <span className="text-xs text-muted">Live output</span>}
       {text ? (
         <Prose text={text} />
       ) : step.status === "running" ? (
@@ -558,8 +573,11 @@ function StepDetail({ run, step, onBack, canDecide, canRun }: { canRun: boolean;
           <Loader size={36} motion="thinking" className="text-ink" />
           {who ? `${who.split(" (")[0]} is working` : "Working"}
         </p>
-      ) : !step.error ? (
+      ) : !step.error && !step.files?.length ? (
         <p className="m-0 text-[13px] text-muted">Nothing written by this step</p>
+      ) : null}
+      {step.approval && step.status === "waiting" ? (
+        <ApprovalPanel approvalId={step.approval.approvalId} runId={run.id} canDecide={canDecide} />
       ) : null}
       {step.code ? (
         <div className="flex flex-col gap-2 border-t border-line-soft pt-3">

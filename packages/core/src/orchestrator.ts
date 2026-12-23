@@ -1,3 +1,4 @@
+import { Plans } from "./plans";
 import type { Asks } from "./asks";
 import { accessStore, records } from "./store";
 import { calibrator, type Observation } from "./calibration";
@@ -77,7 +78,7 @@ import { costOf, effectiveMaxTokens, historicalP90, lengthNote, percentile, pric
 import { ATTACH_TOKENS, plan as makePlan, type PlanModel, type PlanRole, type StepHistory } from "./planner";
 import type { Connections } from "./connections";
 import { audit } from "./connections";
-import { listActiveRuns, listRuns, taskTotals, loadInboxItem, type ListCursor, loadRunDetail, loadRunSummary, toInboxDto, toStepDto, type InboxRow, type RunRow, type StepRow } from "./dto";
+import { listLibrary, listActiveRuns, listRuns, taskTotals, loadInboxItem, type ListCursor, loadRunDetail, loadRunSummary, toInboxDto, toStepDto, type InboxRow, type RunRow, type StepRow } from "./dto";
 import { budgetBlocked, UbyssError, invalid, notFound, type Actor } from "./errors";
 import { claimBriefFiles, fileUrl, loadFiles, saveFiles, type FileRef } from "./files";
 import { emit, type EventBus } from "./events";
@@ -99,6 +100,7 @@ import { fetchPublic } from "./public-fetch";
 import { asModelTool, asPlainMessages, loadMemory, newAgentState, protocolNote, readProtocolCalls, resultText, saveMemory, toolName, type AgentState, type AgentTarget } from "./tool-agent";
 
 export interface OrchestratorOptions {
+  edition?: import("@ubyss/contract").Edition;
   /** Loop guard layer 3 (MESH-012): caps per root run. */
   maxCallsPerRun?: number;
   maxCallsPerNode?: number;
@@ -254,6 +256,7 @@ const INBOX_UNREAD = `(i.read_at is null and not i.resolved and i.kind not in ('
 const INBOX_MS = `date_trunc('milliseconds', i.created_at)`;
 
 export class Orchestrator {
+  readonly plans: Plans;
   private readonly db: Db;
   private readonly engine: ExecutionEngine;
   private readonly connections: Connections;
@@ -276,7 +279,9 @@ export class Orchestrator {
     this.connections = connections;
     this.bus = bus;
     this.policies = new Policies(db);
+    this.plans = new Plans(db, opts.edition ?? "local");
     this.opts = {
+      edition: opts.edition ?? "local",
       maxCallsPerRun: opts.maxCallsPerRun ?? 200,
       maxCallsPerNode: opts.maxCallsPerNode ?? 10,
       maxDepth: opts.maxDepth ?? 5,
@@ -322,6 +327,10 @@ export class Orchestrator {
   /** Activity's overview: the workspace's tasks of the last `days` days, counted on the server so it covers all of them. */
   totals(actor: Actor, workspaceId: string, days: number): Promise<TaskTotalsDto> {
     return taskTotals(this.db, actor.orgId, workspaceId, days);
+  }
+
+  library(actor: Actor, workspaceId: string, query: import("@ubyss/contract").LibraryQuery) {
+    return listLibrary(this.db, actor.orgId, actor.userId, workspaceId, query);
   }
 
   listActive(actor: Actor): Promise<RunSummaryDto[]> {
@@ -555,16 +564,8 @@ export class Orchestrator {
 
   /** Each model step's median tokens over its last 20 successes, and how each model has done on it. */
   private async stepHistory(taskTypeId: string): Promise<Map<string, StepHistory>> {
-    // Bound both aggregations independently of the lifetime task count.
+    const tokens = await this.tokenHistory(this.db, taskTypeId);
     const recent = "(select id from runs where task_type_id = $1 order by created_at desc, id desc limit 200)";
-    const tokens = await this.db.query<{ step_key: string; tin: string | null; tout: string | null }>(
-      `select step_key, percentile_disc(0.5) within group (order by tokens_in) as tin, percentile_disc(0.5) within group (order by tokens_out) as tout
-         from (select s.step_key, s.tokens_in, s.tokens_out, row_number() over (partition by s.step_key order by s.finished_at desc) as n
-                 from run_steps s join ${recent} r on r.id = s.run_id
-                where s.status = 'succeeded' and s.tokens_out > 0) t
-        where n <= 20 group by step_key`,
-      [taskTypeId],
-    );
     const outcomes = await this.db.query<{ step_key: string; connection_id: string; model: string; tries: string; ok: string; reviews: Observation[] | null }>(
       `select s.step_key, s.connection_id, s.input->>'model' as model, count(*) as tries, count(*) filter (where s.status = 'succeeded') as ok,
               jsonb_agg(jsonb_build_object('machine', s.input->'review'->'scores', 'human', f.rating))
@@ -680,6 +681,72 @@ export class Orchestrator {
     return { ...role, connection_id: moved.connectionId, model: moved.model, ...(moved.effort !== undefined ? { effort: moved.effort } : {}) };
   }
 
+  private async tokenHistory(q:Queryable, taskTypeId:string) {
+    // Bound both aggregations independently of the lifetime task count.
+    const recent = "(select id from runs where task_type_id = $1 order by created_at desc, id desc limit 200)";
+    const tokens = await q.query<{ step_key: string; tin: string | null; tout: string | null }>(
+      `select step_key, percentile_disc(0.5) within group (order by tokens_in) as tin, percentile_disc(0.5) within group (order by tokens_out) as tout
+         from (select s.step_key, s.tokens_in, s.tokens_out, row_number() over (partition by s.step_key order by s.finished_at desc) as n
+                 from run_steps s join ${recent} r on r.id = s.run_id
+                where s.status = 'succeeded' and s.tokens_out > 0) t
+        where n <= 20 group by step_key`,
+      [taskTypeId],
+    );
+    return tokens;
+  }
+
+  // Forecast the selected models once, without calling providers or moving any steps.
+  private async forecast(q:Queryable, orgId:string, taskTypeId:string, workflow:WorkflowDefinition,
+    roles:Map<string,RoleRow>, brief:Record<string,string>, plan?:TaskPlanInput|null) {
+    const selected = new Map<string,PlanRole>();
+    const wanted = new Map<string,Set<string>>();
+    for (const step of workflow.steps) {
+      if (!("role" in step)) continue;
+      const role = roles.get(step.role);
+      if (!role) continue;
+      const move = plan?.steps?.[step.key];
+      const connectionId = move?.connectionId ?? role.connection_id;
+      const model = move?.model ?? role.model;
+      if (!connectionId || !model) continue;
+      if (!wanted.has(connectionId)) wanted.set(connectionId,new Set());
+      wanted.get(connectionId)!.add(model);
+      selected.set(step.key,{key:step.key,name:role.name,instructions:role.instructions,connectionId,model,
+        effort:move?.effort !== undefined ? move.effort : role.effort as Effort|null});
+    }
+    const models:PlanModel[]=[];
+    const history=new Map<string,StepHistory>();
+    const rates=new Map<string,number>();
+    if (wanted.size) {
+      const rows=await q.query<{id:string;module_id:string;config:Record<string,unknown>}>(
+        "select id,module_id,config from connections where org_id=$1 and id=any($2)",[orgId,[...wanted.keys()]]);
+      for (const c of rows) {
+        const cached=new Map(this.connections.runtime.cachedModels(c.id).map(m=>[m.id,m]));
+        const rate=c.config?.pricePerCallUsd;
+        if (rate!=null && Number.isFinite(Number(rate))) rates.set(c.id,Number(rate));
+        for (const id of wanted.get(c.id)!) {
+          const info=cached.get(id) ?? this.connections.runtime.catalog?.enrich([{id}],{moduleId:c.module_id,config:c.config})[0];
+          if (info) models.push({connectionId:c.id,connectionName:"",info});
+        }
+      }
+      for (const t of await this.tokenHistory(q,taskTypeId)) history.set(t.step_key,{
+        inputTokens:t.tin===null?null:num(t.tin),outputTokens:t.tout===null?null:num(t.tout),outcomes:new Map()});
+    }
+    const steps=workflow.steps.map(s=>s.kind==="role" || s.kind==="classify" ? {...s,role:s.key} : s);
+    const result=makePlan({steps,roles:selected,models,history,briefChars:Object.values(brief).join(" ").length,
+      fixedUsd:0,unpriced:0,limitUsd:Infinity,keep:steps.map(s=>s.key),pricesCheckedAt:null});
+    const prices=new Map(result.steps.map(s=>[s.key,s.usual.usd]));
+    const estimates=Object.fromEntries(steps.map(s=>{
+      let value=prices.get(s.key) ?? null;
+      if (s.disabled || workflow.pins?.[s.key]!==undefined) value=0;
+      else if (s.kind==="tool" || s.kind==="lookup") {
+        const rate=s.pricePerCallUsd ?? rates.get(selected.get(s.key)?.connectionId ?? "");
+        if (rate!==undefined) value=requestBound(s)*rate;
+      } else if ((s.kind==="approval" && !s.decider) || ["branch","merge","text","wait","stop","respond"].includes(s.kind)) value=0;
+      return [s.key,value];
+    }));
+    return {...workflow,estimates};
+  }
+
   /** What tools, external calls and sub-tasks are expected to cost: the plan counts them but never moves them. */
   private async fixedCosts(actor: Actor, steps: Step[], roles: Map<string, RoleRow>): Promise<{ fixedUsd: number; unpriced: number }> {
     let fixedUsd = 0;
@@ -782,6 +849,7 @@ export class Orchestrator {
         throw budgetBlocked(`This workspace has used its $${num(ws!.budget_month_usd).toFixed(2)} monthly budget. Raise it in Settings to run more tasks.`);
       }
       await beforeEnqueue?.(q, runId);
+      if (!test) await this.plans.requireRoom(q, actor.orgId, "runs");
       // File fields name uploads of this workspace; the task claims them, so they go when it does.
       const briefFiles = tt.input_fields.filter((f) => f.type === "file" && input.brief[f.key]).map((f) => input.brief[f.key]!.split("/").at(-1)!.toLowerCase());
       const firstField = tt.input_fields.find((f) => f.type !== "file" && input.brief[f.key]);
@@ -796,7 +864,7 @@ export class Orchestrator {
           tt.id,
           title,
           json(input.brief),
-          json(tt.workflow),
+          json(await this.forecast(q,actor.orgId,tt.id,tt.workflow,roles,input.brief,plan)),
           // A plan's budget is a ceiling below the workspace's limit per task, never above it.
           plan?.budgetUsd !== undefined ? Math.min(plan.budgetUsd, num(ws!.budget_task_usd)) : num(ws!.budget_task_usd),
           actor.userId,
@@ -818,6 +886,11 @@ export class Orchestrator {
           !!test,
         ],
       );
+      if (this.opts.edition === "cloud") {
+        await q.query(`insert into run_usage(run_id,org_id,workspace_id,started_at,test)
+          select id,org_id,workspace_id,created_at,test from runs where id=$1 and parent_run_id is null
+          on conflict(run_id) do nothing`, [runId]);
+      }
       await claimBriefFiles(q, { orgId: actor.orgId, workspaceId: input.workspaceId, runId }, briefFiles);
       await this.engine.wake(q, runId);
       await this.emitRun(q, runId);
@@ -892,7 +965,7 @@ export class Orchestrator {
           where t1.id = $1 limit 1`,
         [run.task_type_id],
       );
-      if (latest) def = until ? truncateWorkflow(latest.workflow, until) : latest.workflow;
+      if (latest) def = await this.forecast(q,run.org_id,run.task_type_id,until ? truncateWorkflow(latest.workflow, until) : latest.workflow,await this.roles(q,run.workspace_id),run.brief,run.plan);
     }
     const state: LoadedRun = { run, def, rows, vars: {}, waits: new Map() };
     const g = this.graph(state);
@@ -1108,6 +1181,13 @@ export class Orchestrator {
         const at = [plan.retryAt, plan.callDeadline].filter((d): d is Date => !!d).sort((a, b) => a.getTime() - b.getTime())[0];
         return at ? { kind: "reschedule", at } : { kind: "idle" };
       }
+      // Webhooks and child completions can wake a waiting root without an approval signal.
+      if (this.plans.edition === "cloud" && state.run.status === "waiting" && !state.run.parent_run_id && !state.run.test) {
+        await this.setRunStatus(state.run, "queued");
+        const wait = await this.admit(runId);
+        if (wait) return { kind: "reschedule", at: wait };
+        continue;
+      }
       // Independent steps run in parallel; the DAG decides (SRS 11.2). A Stop step ends the task, so it goes alone.
       const stop = plan.runnable.find((r) => r.step.kind === "stop" && !r.step.disabled);
       if (stop) await this.executeStep(state, stop.step, stop.pending, heartbeat);
@@ -1125,7 +1205,7 @@ export class Orchestrator {
     const linked = linkedSteps(run.workflow.steps.flatMap(readsText));
     if (linked.size) {
       const files = [...this.current(rows)].filter(([key, row]) => linked.has(key) && READABLE.has(row.status)).flatMap(([, row]) => row.files ?? []);
-      state.links = await taskLinks(this.db, run, files).catch(() => new Map<string, string>());
+      state.links = await this.db.tx(q => taskLinks(q, run, files, this.plans)).catch(() => new Map<string, string>());
     }
     return state;
   }
@@ -1396,7 +1476,7 @@ export class Orchestrator {
             await this.insertStep(q, run, revised, num(max?.attempt) + 1, { status: "pending", feedback: note });
           }
         }
-        await q.query(`update runs set status = 'running' where id = $1 and status = 'waiting'`, [runId]);
+        await q.query(`update runs set status = ${this.resumeStatus} where id = $1 and status = 'waiting'`, [runId]);
         await this.emitRun(q, runId);
         await this.touchParent(q, run);
       });
@@ -1695,7 +1775,7 @@ export class Orchestrator {
     await this.db.tx(async (q) => {
       const [live] = await q.query<{ status: string }>(`select status from runs where id = $1 for update`, [run.id]);
       if (live?.status === "cancelled") return;
-      const files = await saveFiles(q, { orgId: run.org_id, workspaceId: run.workspace_id, runId: run.id, stepId: id, stepKey: step.key }, made);
+      const files = await saveFiles(q, { plans: this.plans, orgId: run.org_id, workspaceId: run.workspace_id, runId: run.id, stepId: id, stepKey: step.key }, made);
       await this.updateStep(q, run, id, `status = 'succeeded', output = $2, files = $3::jsonb, input = $4::jsonb, latency_ms = $5, finished_at = now()`, [
         output,
         json(files),
@@ -1768,7 +1848,7 @@ export class Orchestrator {
     await this.db.tx(async (q) => {
       const [live] = await q.query<{ status: string }>(`select status from runs where id = $1 for update`, [run.id]);
       if (live?.status === "cancelled") return;
-      const files = await saveFiles(q, { orgId: run.org_id, workspaceId: run.workspace_id, runId: run.id, stepId: id, stepKey: step.key }, made);
+      const files = await saveFiles(q, { plans: this.plans, orgId: run.org_id, workspaceId: run.workspace_id, runId: run.id, stepId: id, stepKey: step.key }, made);
       await this.updateStep(q, run, id, `status = 'succeeded', output = $2, files = $3::jsonb, input = $4::jsonb, latency_ms = $5, finished_at = now()`, [
         output,
         json(files),
@@ -1799,7 +1879,41 @@ export class Orchestrator {
     const to = render(step.to, ctx).trim();
     const question = render(step.question, ctx).trim();
     const deadline = new Date(Date.now() + step.timeoutHours * 3_600_000);
+    // A brief written by someone outside (a form, chat, webhook, event or channel message) can't choose who gets
+    // email, so the server can't be used as a mail relay: such a task asks only addresses written into the step or
+    // people in the organisation. And at most ASK_EMAILS_PER_HOUR questions an hour per organisation.
+    if (step.via !== "channel") {
+      const [root] = await this.db.query<{ chain: { kind?: string }[] | null }>(`select trigger_chain as chain from runs where id = coalesce($1::uuid, $2::uuid)`, [run.root_run_id ?? null, run.id]);
+      const outside = !!root?.chain?.length && root.chain[0]?.kind !== "schedule";
+      if (outside) {
+        const written = new Set(step.to.toLowerCase().split(/[\s,;]+/).filter(Boolean));
+        const wanted = to.split(",").map((x) => x.trim().toLowerCase()).filter(Boolean);
+        const members = new Set(
+          (await this.db.query<{ email: string }>(`select lower(u.email) as email from users u join memberships m on m.user_id = u.id where m.org_id = $1 and lower(u.email) = any($2::text[])`, [run.org_id, wanted])).map((r) => r.email),
+        );
+        const stranger = wanted.find((a) => !members.has(a) && !written.has(a));
+        if (stranger) return this.failInstant(run, step, pending, `A task started from outside asks only addresses written in the step or people in this organisation, not ${stranger}.`);
+      }
+      const [recent] = await this.db.query<{ n: string }>(
+        `select count(*) as n from run_steps s join runs r on r.id = s.run_id where r.org_id = $1 and s.kind = 'ask' and s.started_at > now() - interval '1 hour'`,
+        [run.org_id],
+      );
+      if (Number(recent?.n ?? 0) >= ASK_EMAILS_PER_HOUR) return this.failInstant(run, step, pending, `This organisation already sent ${ASK_EMAILS_PER_HOUR} questions in the last hour. Try again later.`);
+    }
     const id = await this.db.tx(async (q) => pending?.id ?? (await this.insertStep(q, run, step, await this.nextAttempt(q, run.id, step.key), { status: "pending" })));
+    // Sent once: a worker that stopped between sending and recording it doesn't send the question again.
+    const sentBefore = (pending?.input as { sendingAt?: string } | null)?.sendingAt;
+    if (sentBefore) {
+      await this.db.tx((q) =>
+        this.updateStep(q, run, id, "status = 'waiting', started_at = now(), retry_at = $2, node_label = $3, input = $4::jsonb", [
+          deadline,
+          `Asked ${to}`.slice(0, 200),
+          json({ to, question, reply: step.reply, choices: step.reply === "choice" ? step.choices : [], fields: step.reply === "form" ? (step.fields ?? []) : [] }),
+        ]),
+      );
+      return;
+    }
+    await this.db.tx((q) => this.updateStep(q, run, id, "input = $2::jsonb", [json({ sendingAt: new Date().toISOString() })]));
     let sentTo: string;
     try {
       sentTo = await this.asker.send({ orgId: run.org_id, workspaceId: run.workspace_id, stepId: id, via: step.via, to, ...(step.channelId ? { channelId: step.channelId } : {}), question, deadline });
@@ -2008,12 +2122,18 @@ export class Orchestrator {
     const reserveUsd =
       (movedByPlan || run.plan?.budgetUsd !== undefined ? null : await historicalP90(this.db, run.task_type_id, step.key)) ??
       (step.pricePerCallUsd ?? flatUsd ?? upperBound(pricing, prompt.length + (system?.length ?? 0) + (attached?.files.length ?? 0) * ATTACH_TOKENS * 4, media ? 8_000 : maxTokens));
+    // Cold provider lists can first supply pricing here, before any output or charge exists.
+    const forecastUsd = step.pricePerCallUsd ?? (media ? (media==="video" && flat?.perSecondUsd==null ? undefined : flatUsd)
+      : pricing ? costOf(pricing,{
+        inputTokens: Math.ceil((prompt.length+(system?.length??0))/4)+(attached?.files.length??0)*ATTACH_TOKENS,
+        outputTokens: step.kind==="classify" ? Math.min(16,maxTokens) : Math.max(1,Math.round(maxTokens*.35))
+      }) : undefined);
     const nodeLabel = `${role!.name} · ${conn.name} · ${role!.model}`;
     const idempotencyKey = `${run.id}:${step.key}:${attempt}`;
 
     await this.db.tx(async (q) => {
       const fields = `status = 'running', started_at = now(), role_key = $2, connection_id = $3, node_label = $4, input = $5::jsonb, idempotency_key = $6`;
-      const params = [role!.key, conn.id, nodeLabel, json({ prompt, system: system ?? null, model: role!.model, ...(attached?.names.length ? { attached: attached.names } : {}) }), idempotencyKey];
+      const params = [role!.key, conn.id, nodeLabel, json({ prompt, system: system ?? null, model: role!.model, forecastUsd, ...(attached?.names.length ? { attached: attached.names } : {}) }), idempotencyKey];
       if (!pending) await this.insertStep(q, run, step, attempt, { status: "pending", id: stepId });
       await this.updateStep(q, run, stepId, fields, params);
       await q.query(`update runs set status = 'running', started_at = coalesce(started_at, now()) where id = $1 and status in ('queued', 'waiting')`, [run.id]);
@@ -2143,7 +2263,7 @@ export class Orchestrator {
         const [live] = await q.query<{ status: string }>(`select status from runs where id = $1 for update`, [run.id]);
         if (live?.status === "cancelled") return;
         if (mediaResult) {
-          made.files = await saveFiles(q, { orgId: run.org_id, workspaceId: run.workspace_id, runId: run.id, stepId, stepKey: step.key }, mediaResult.files);
+          made.files = await saveFiles(q, { plans: this.plans, orgId: run.org_id, workspaceId: run.workspace_id, runId: run.id, stepId, stepKey: step.key }, mediaResult.files);
           await q.query(`update run_steps set files = $2::jsonb where id = $1`, [stepId, json(made.files)]);
         }
         const invalidOutput = invalidJson || !!misfit || (step.kind === "classify" && !category);
@@ -2986,7 +3106,7 @@ export class Orchestrator {
         );
         if (write) await q.query("update http_outbox set state='sent' where step_id=$1 and part=$2", [stepId, prior.length]);
         if (downloads?.length) {
-          const refs = await saveFiles(q, { orgId: run.org_id, workspaceId: run.workspace_id, runId: run.id, stepId, stepKey: step.key }, downloads);
+          const refs = await saveFiles(q, { plans: this.plans, orgId: run.org_id, workspaceId: run.workspace_id, runId: run.id, stepId, stepKey: step.key }, downloads);
           await q.query("update run_steps set files=$2::jsonb where id=$1", [stepId, json(refs)]);
         }
         if (http && prior.length + 1 < parts) {
@@ -3673,6 +3793,12 @@ export class Orchestrator {
    * the editor do not count. A task waiting on a person does not take a place. Returns when to look
    * again, or null when it may go on.
    */
+  private get resumeStatus() {
+    return this.plans.edition === "cloud"
+      ? "case when parent_run_id is null and not test then 'queued' else 'running' end"
+      : "'running'";
+  }
+
   private async admit(runId: string): Promise<Date | null> {
     const [r] = await this.db.query<{ org_id: string; task_type_id: string; status: string; parent_run_id: string | null; test: boolean; held_since: Date | null; org_max: number | null; type_max: number | null }>(
       `select r.org_id, r.task_type_id, r.status, r.parent_run_id, r.test, r.held_since, o.max_running as org_max, t.max_running as type_max
@@ -3680,6 +3806,10 @@ export class Orchestrator {
       [runId],
     );
     if (!r || r.status !== "queued" || r.parent_run_id || r.test) return null;
+    if (this.plans.edition === "cloud") {
+      const {limits} = await this.plans.resolve(r.org_id);
+      r.org_max = Math.min(r.org_max ?? Infinity, limits.concurrency!);
+    }
     if (r.org_max === null && r.type_max === null) {
       if (r.held_since) await this.db.query(`update runs set held_since = null, held_by = null where id = $1`, [runId]);
       return null;
@@ -3692,7 +3822,19 @@ export class Orchestrator {
           where org_id = $1 and status = 'running' and parent_run_id is null and not test and id <> $3`,
         [r.org_id, r.task_type_id, runId],
       );
-      const by = r.org_max !== null && Number(c!.org) >= r.org_max ? "organisation" : r.type_max !== null && Number(c!.type) >= r.type_max ? "task type" : null;
+      let by: "organisation" | "task type" | null = r.org_max !== null && Number(c!.org) >= r.org_max ? "organisation" : r.type_max !== null && Number(c!.type) >= r.type_max ? "task type" : null;
+      // First come, first served: a free place goes to the oldest held task, so a newer one waits behind it.
+      if (!by) {
+        const [older] = await q.query<{ org: string; type: string }>(
+          `select count(*) filter (where o.held_by = 'organisation') as org, count(*) filter (where o.task_type_id = $2) as type
+             from runs o, runs me
+            where me.id = $3 and o.org_id = $1 and o.status = 'queued' and o.held_since is not null and o.id <> me.id
+              and o.parent_run_id is null and not o.test and (o.created_at, o.id) < (me.created_at, me.id)`,
+          [r.org_id, r.task_type_id, runId],
+        );
+        if (r.org_max !== null && Number(older?.org ?? 0) > 0 && Number(c!.org) + Number(older!.org) >= r.org_max) by = "organisation";
+        else if (r.type_max !== null && Number(older?.type ?? 0) > 0 && Number(c!.type) + Number(older!.type) >= r.type_max) by = "task type";
+      }
       if (by) {
         const changed = await q.query(
           `update runs set held_since = coalesce(held_since, now()), held_by = $2 where id = $1 and status = 'queued' and held_by is distinct from $2 returning id`,
@@ -3714,8 +3856,8 @@ export class Orchestrator {
     const rows = await this.db.query<{ id: string }>(
       `with held as (
          select r.id, r.org_id, r.task_type_id,
-                row_number() over (partition by r.org_id order by r.held_since, r.created_at) as n_org,
-                row_number() over (partition by r.task_type_id order by r.held_since, r.created_at) as n_type
+                row_number() over (partition by r.org_id order by r.created_at, r.id) as n_org,
+                row_number() over (partition by r.task_type_id order by r.created_at, r.id) as n_type
            from runs r where r.held_since is not null and r.status = 'queued'
        ),
        running as (
@@ -3723,7 +3865,10 @@ export class Orchestrator {
           where status = 'running' and parent_run_id is null and not test group by org_id, task_type_id
        )
        select h.id from held h join orgs o on o.id = h.org_id join task_types t on t.id = h.task_type_id
-        where h.n_org <= coalesce(o.max_running, 1000000) - coalesce((select sum(n) from running x where x.org_id = h.org_id), 0)
+        ${this.plans.edition === "cloud" ? `join org_entitlements e on e.org_id=h.org_id
+         join plan_versions p on p.code=e.code and p.version=e.version
+         left join plan_overrides v on v.org_id=h.org_id and v.metric='concurrency' and v.expires_at>now()` : ""}
+        where h.n_org <= ${this.plans.edition === "cloud" ? "least(o.max_running,coalesce(v.allowance,p.concurrency))" : "coalesce(o.max_running, 1000000)"} - coalesce((select sum(n) from running x where x.org_id = h.org_id), 0)
           and h.n_type <= coalesce(t.max_running, 1000000) - coalesce((select sum(n) from running x where x.task_type_id = h.task_type_id), 0)
         limit 500`,
     );
@@ -4119,7 +4264,7 @@ export class Orchestrator {
       await this.closeQuestion(q, row.id);
       await q.query(`update external_callbacks set used_at = now() where step_id = $1 and used_at is null`, [row.id]);
       await this.failStep(q, run, step, row.id, row.attempt, failed.message || "The outside system reported a failure.", failed.code ?? "unavailable", failed.retryable ?? false, ms);
-      await q.query(`update runs set status = 'running' where id = $1 and status = 'waiting'`, [run.id]);
+      await q.query(`update runs set status = ${this.resumeStatus} where id = $1 and status = 'waiting'`, [run.id]);
     });
     this.watchers.get(row.id)?.abort();
   }
@@ -4190,7 +4335,7 @@ export class Orchestrator {
         const why = answer.note ? `Not allowed by a person: ${answer.note}` : "Not allowed: a person rejected it when the task asked.";
         await this.failStep(q, run, step, row.id, row.attempt, why, "refused");
       }
-      await q.query(`update runs set status = 'running' where id = $1 and status = 'waiting'`, [runId]);
+      await q.query(`update runs set status = ${this.resumeStatus} where id = $1 and status = 'waiting'`, [runId]);
       await this.emitRun(q, runId);
       await this.touchParent(q, run);
     });
@@ -4227,7 +4372,7 @@ export class Orchestrator {
     await this.db.tx(async (q) => {
       const progress = [...(info.progress ?? []), `Answered: ${answer.note.slice(0, 200)}`].slice(-20);
       await this.updateStep(q, run, row.id, `input = (input - 'asking' - 'question') || $2::jsonb`, [json({ progress })]);
-      await q.query(`update runs set status = 'running' where id = $1 and status = 'waiting'`, [runId]);
+      await q.query(`update runs set status = ${this.resumeStatus} where id = $1 and status = 'waiting'`, [runId]);
       await this.emitRun(q, runId);
       await this.touchParent(q, run);
     });
@@ -4459,7 +4604,7 @@ export class Orchestrator {
         run.depth + 1,
         title,
         json(brief),
-        json(step.until ? truncateWorkflow(target.workflow, step.until) : target.workflow),
+        json(await this.forecast(q,run.org_id,target.taskTypeId,step.until ? truncateWorkflow(target.workflow, step.until) : target.workflow,await this.roles(q,target.workspaceId),brief)),
         budget,
         run.created_by,
         json(inherited),
@@ -4833,6 +4978,9 @@ function labelOf(step: Step): string {
 }
 
 /** A task's own calls: as the person who started it, in its workspace (connections not shared there are refused). */
+/** At most this many ask questions an hour per organisation. */
+const ASK_EMAILS_PER_HOUR = 100;
+
 const actorOf = (run: RunRow): Actor => ({ orgId: run.org_id, userId: run.created_by ?? "", workspaceId: run.workspace_id });
 
 const renderAll = (values: Record<string, string>, vars: Parameters<typeof render>[1]): Record<string, unknown> =>

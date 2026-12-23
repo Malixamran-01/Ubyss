@@ -512,6 +512,22 @@ describe("Administration (Phase 8)", () => {
     expect((await app.inject({ method: "GET", url: `/v1/auth/embed?token=${signEmbed({ email: "x@example.com", iat: now, exp: now + 120 }, "wrong-secret-wrong-secret-wrong-secret")}` })).statusCode).toBe(401);
     expect((await app.inject({ method: "GET", url: `/v1/auth/embed?token=${signEmbed({ email: "x@example.com", iat: now, exp: now + 3600 })}` })).statusCode).toBe(401);
     expect((await app.inject({ method: "GET", url: `/v1/auth/embed?token=${signEmbed({ email: "y@example.com", iat: now, exp: now + 60 })}&to=//evil.example` })).headers.location).toBe("/?embed=1");
+    // A backslash reads as another host in browsers: it falls back to the home page.
+    expect((await app.inject({ method: "GET", url: `/v1/auth/embed?token=${signEmbed({ email: "y@example.com", iat: now, exp: now + 60, jti: "bs" })}&to=${encodeURIComponent("/\\evil.example")}` })).headers.location).toBe("/?embed=1");
+    // The owner, and anyone else who signs in another way, can't be signed in by the embedding product.
+    expect((await app.inject({ method: "GET", url: `/v1/auth/embed?token=${signEmbed({ email: "ada@example.com", iat: now, exp: now + 60, jti: "owner" })}` })).statusCode).toBe(403);
+    // The same person again by the product's own id, as a form POST so the token stays out of logs.
+    const again = await app.inject({
+      method: "POST",
+      url: "/v1/auth/embed",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      payload: new URLSearchParams({ token: signEmbed({ email: "embedded@example.com", iat: now, exp: now + 60, jti: "two" }), to: "/settings" }).toString(),
+    });
+    expect(again.statusCode).toBe(302);
+    expect(again.headers.location).toBe("/settings?embed=1");
+    // Once the account has a password too, embedding can no longer open it.
+    await ubyss.db.query(`update users set password_hash = 'x' where email = 'embedded@example.com'`);
+    expect((await app.inject({ method: "GET", url: `/v1/auth/embed?token=${signEmbed({ email: "embedded@example.com", iat: now, exp: now + 60, jti: "three" })}` })).statusCode).toBe(403);
   });
 
   it("keeps embedding off without a secret", async () => {
@@ -530,7 +546,19 @@ describe("Administration (Phase 8)", () => {
     expect((await api("POST", "/v1/secret-stores", { key: "vault", name: "Vault", kind: "vault", config: { address: "https://vault.example.com", authMethod: "token" }, secret: "hvs.x" })).status).toBe(201);
     expect((await api<{ key: string }[]>("GET", "/v1/secret-stores")).body.map((s) => s.key)).toEqual(["vault"]);
     expect((await api("GET", "/v1/secret-stores", undefined, { cookie: viewer })).status).toBe(403);
+    // A store is owners-only unless opened to editors: an editor can't point a connection at it or list its names.
+    const editor = await invite("editor", "eddie@example.com");
+    const [store] = (await api<{ id: string; usableBy: string; canUse: boolean }[]>("GET", "/v1/secret-stores", undefined, { cookie: editor })).body;
+    expect(store).toMatchObject({ usableBy: "owners", canUse: false });
+    expect((await api("POST", `/v1/secret-stores/${store!.id}/names`, {}, { cookie: editor })).status).toBe(403);
+    const opened = await api("PATCH", `/v1/secret-stores/${store!.id}`, { usableBy: "editors" });
+    expect(opened.body, JSON.stringify(opened.body)).toMatchObject({ usableBy: "editors" });
+    expect((await api<{ canUse: boolean }[]>("GET", "/v1/secret-stores", undefined, { cookie: editor })).body[0]).toMatchObject({ canUse: true });
+    // A plain http store address is refused unless the admin allows its host.
+    expect((await api("POST", "/v1/secret-stores", { key: "plain", name: "Plain", kind: "vault", config: { address: "http://vault.example.com", authMethod: "token" }, secret: "hvs.x" })).status).toBe(422);
     expect((await api<{ unavailable: string | null; repoUrl: null }>("GET", "/v1/git/settings")).body).toMatchObject({ repoUrl: null, branch: "main" });
+    // Git sends its token with every request, so the repository must be https.
+    expect((await api("PUT", "/v1/git/settings", { repoUrl: "http://git.example.com/acme/config.git" })).status).toBe(422);
   });
 });
 

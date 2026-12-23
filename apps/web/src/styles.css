@@ -773,3 +773,44 @@ html[data-resizing] * {
 .prose-text td code {
   white-space: nowrap;
 }
+
+.settings-body { overflow-anchor: none; }
+.settings-body section.rounded-xl {
+  border: 0;
+  border-radius: 0;
+  padding: 0 0 20px;
+  border-bottom: 1px solid var(--line);
+}
+.orbit-search input[type=search] { padding-inline-start: 36px; }
+.orbit-results:empty { display: none; }
+.orbit-busy { position: relative; overflow: hidden; }
+.orbit-busy::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  background: currentColor;
+  opacity: .7;
+}
+@keyframes orbit-appear { from { opacity: 0 } to { opacity: 1 } }
+@keyframes orbit-menu { from { opacity: 0; transform: scale(.965) } }
+@keyframes orbit-progress { from { transform: scaleX(0) } }
+@media (prefers-reduced-motion: no-preference) {
+  .orbit-placeholder { animation: orbit-appear 160ms var(--ease) 160ms backwards; }
+  .orbit-results:not(:empty), .settings-body > div { animation: orbit-appear 160ms var(--ease); }
+  .orbit-search { transform-origin: left center; transition: transform 160ms var(--ease); }
+  .orbit-search:not(:focus-within):has(input:placeholder-shown) { transform: scaleX(.98); }
+  .orbit-busy::after { animation: orbit-progress 180ms var(--ease); }
+  .float-in[role=menu], .orbit-popover { animation: orbit-menu 180ms var(--ease); }
+  .canvas-grid [aria-describedby^="node-desc-"] {
+    transform: rotate(var(--drag-angle,0deg));
+    transition: transform 140ms var(--ease), border-color 140ms var(--ease);
+  }
+  input[type=checkbox][role=switch]::before { transition: transform 160ms var(--ease), scale 140ms var(--ease); }
+  input[type=checkbox][role=switch]:active:not(:disabled)::before { scale: 1.32 .85; }
+}
+@media (hover:hover) and (pointer:fine) and (prefers-reduced-motion: no-preference) {
+  .orbit-action:enabled:hover:not(:active) { transform: translateX(var(--nudge,0px)); }
+}
+.settings-body > div > .grid:has(> section.rounded-xl) { grid-template-columns: minmax(0,1fr); }
+.settings-body > div > .grid > section.rounded-xl { grid-column: 1; min-width: 0; }

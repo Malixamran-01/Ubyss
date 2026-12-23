@@ -946,12 +946,13 @@ export function InsightsPage() {
               aria-selected={tab === value}
               onClick={() => setTab(value)}
               className={cx(
-                "-mb-px border-b-2 px-0.5 py-2.5 text-sm",
+                "relative -mb-px border-b-2 px-0.5 py-2.5 text-sm",
                 tab === value
-                  ? "border-chart text-ink"
+                  ? "border-transparent text-ink"
                   : "border-transparent text-ink-2 hover:text-ink",
               )}
             >
+              {tab === value && <span aria-hidden data-glide className="pointer-events-none absolute inset-x-0 -bottom-0.5 h-0.5 origin-left bg-chart" />}
               {label}
             </button>
           ))}

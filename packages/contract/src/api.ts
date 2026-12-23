@@ -373,7 +373,38 @@ export type StepStatus =
   | "skipped"
   | "not_taken";
 
-/** A file a step made: an image, a video or a sound. Its bytes are at `url`, for people who can see the task. */
+/** A final workspace output. Cost belongs to the source task. */
+export interface LibraryFolder { id: string; name: string }
+export interface LibraryState { revision: string; folders: LibraryFolder[] }
+export type LibraryChange =
+  | { action: "create"; name: string; item?: {id:string; taskId:string} | undefined }
+  | { action: "rename"; id: string; name: string }
+  | { action: "delete"; id: string }
+  | { action: "bookmark"; id: string; taskId: string; value: boolean }
+  | { action: "move"; id: string; taskId: string; folder: string | null }
+  | { action: "import"; ids: string[] };
+
+export interface LibraryItem {
+  bookmarked: boolean;
+  folder: string | null;
+  id: string;
+  taskId: string;
+  title: string;
+  finishedAt: string;
+  costUsd: number;
+  file: FileDto | null;
+  excerpt: string;
+}
+export interface LibraryQuery {
+  kind: "all" | "image" | "video" | "audio" | "file" | "text";
+  search: string;
+  oldest: boolean;
+  bookmarked?: boolean;
+  folder?: string;
+  offset: number;
+}
+
+/** A file a step made, available to people who can see its workspace. */
 export interface FileDto {
   id: string;
   kind: "image" | "video" | "audio" | "file";
@@ -505,6 +536,11 @@ export interface RunSummaryDto {
 }
 
 export interface RunDetailDto extends RunSummaryDto {
+  /** Execution snapshot, without prompt templates, credentials or condition expressions. */
+  graph?: {
+    nodes: { key: string; kind: StepDto["kind"]; estimateUsd?: number | null }[];
+    edges: { from: string; to: string; type: string; taken: boolean | null }[];
+  };
   brief: Record<string, string>;
   /** The budget plan it was started with: the ceiling and the steps moved off their role's model or effort. */
   plan?: TaskPlanInput;
@@ -743,7 +779,28 @@ export interface MeDto {
   via: "session" | "token";
 }
 
+export type Edition = "local" | "cloud";
+export type PlanMetric = "runs" | "seats" | "storage" | "file" | "links" | "concurrency";
+export interface PlanUsageDto {
+  edition: Edition;
+  plan: string;
+  version: number | null;
+  support: string;
+  mode: "local" | "enforced";
+  periodStart: string;
+  periodEnd: string;
+  limits: Record<PlanMetric, number | null>;
+  usage: Record<PlanMetric, number>;
+  connectedBytes: number;
+  tests: number;
+  connections: number;
+  workspaces: number;
+  missingAdmissions: number;
+  over: PlanMetric[];
+}
 export interface AuthStateDto {
+  edition: Edition;
+  cloudSignup: boolean;
   setupRequired: boolean;
   setupCodeRequired: boolean;
   /** Outside sign-in: OIDC, GitHub and SAML. `startUrl` is where the button goes. */

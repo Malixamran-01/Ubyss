@@ -8,7 +8,8 @@ import type {
   ReactNode,
   TextareaHTMLAttributes,
 } from "react";
-import { useEffect, useState } from "react";
+import { useGlide } from "./glide";
+import { useEffect, useState, useRef } from "react";
 import { ApiError } from "../lib/api";
 import { type TilePalette } from "../lib/palette";
 import { Mark, type MarkName } from "./marks";
@@ -44,23 +45,41 @@ const SIZES: Record<Size, string> = {
   lg: "h-10 px-5 rounded-lg text-sm",
 };
 
+const motionAllowed = () => matchMedia("(prefers-reduced-motion: no-preference)").matches;
+
+
 export function Button({
+  busy = false, children,
   variant = "secondary",
   size = "md",
   className,
   ...props
-}: ComponentProps<"button"> & { variant?: Variant; size?: Size }) {
+}: ComponentProps<"button"> & { variant?: Variant; size?: Size; busy?: boolean }) {
   return (
     <button
       type="button"
       {...props}
+      disabled={busy || props.disabled}
+      aria-busy={busy || props["aria-busy"]}
+      onPointerMove={variant !== "primary" ? props.onPointerMove : e => {
+        props.onPointerMove?.(e);
+        if (e.pointerType !== "mouse" || e.buttons || !motionAllowed() || !matchMedia("(hover:hover) and (pointer:fine)").matches) return;
+        const el = e.currentTarget;
+        const rect = el.getBoundingClientRect();
+        el.style.setProperty("--nudge", ((e.clientX-rect.left)/rect.width-.5)*4+"px");
+      }}
+      onPointerLeave={e=>{e.currentTarget.style.removeProperty("--nudge"); props.onPointerLeave?.(e)}}
       className={cx(
+        variant === "primary" && "orbit-action",
+        busy && "orbit-busy",
         "press inline-flex shrink-0 items-center justify-center gap-2 border transition-[background-color,border-color,color,transform] disabled:cursor-not-allowed disabled:opacity-50 disabled:active:transform-none",
         VARIANTS[variant],
         SIZES[size],
         className,
       )}
-    />
+    >
+      {busy && <Loader size={16} />}{children}
+    </button>
   );
 }
 
@@ -401,8 +420,10 @@ export function Segmented<T extends string>({
   label: string;
   disabled?: boolean;
 }) {
+  const group = useRef<HTMLDivElement>(null);
+  useGlide(group, value);
   return (
-    <div role="group" aria-label={label} className="flex flex-wrap gap-2">
+    <div ref={group} role="group" aria-label={label} className="relative flex flex-wrap gap-2">
       {options.map((o) => (
         <button
           key={o.value}
@@ -414,10 +435,11 @@ export function Segmented<T extends string>({
           className={cx(
             "inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-[13px] transition-colors disabled:cursor-not-allowed disabled:opacity-50",
             value === o.value
-              ? "border-line-strong bg-raised text-ink"
+              ? "relative isolate border-transparent text-ink"
               : "border-transparent text-ink-2 hover:text-ink",
           )}
         >
+          {value === o.value && <span data-glide aria-hidden className="pointer-events-none absolute -inset-px -z-10 origin-left rounded-lg border border-line-strong bg-raised" />}
           {o.icon ? (
             <span className={value === o.value ? "text-ink" : "text-muted"}>
               {o.icon}
@@ -449,8 +471,10 @@ export function ChipGroup<T extends string>({
   label: string;
   disabled?: boolean;
 }) {
+  const group = useRef<HTMLDivElement>(null);
+  useGlide(group, value);
   return (
-    <div role="group" aria-label={label} className="flex flex-wrap gap-2">
+    <div ref={group} role="group" aria-label={label} className="relative flex flex-wrap gap-2">
       {options.map((o) => (
         <button
           key={o.value}
@@ -461,10 +485,11 @@ export function ChipGroup<T extends string>({
           className={cx(
             "h-8 rounded-lg border px-3 text-[13px] transition-colors disabled:cursor-not-allowed disabled:opacity-50",
             value === o.value
-              ? "border-accent-line bg-selected text-ink"
+              ? "relative isolate border-transparent text-ink"
               : "border-line bg-raised text-ink-2 hover:text-ink hover:border-line-strong",
           )}
         >
+          {value === o.value && <span data-glide aria-hidden className="pointer-events-none absolute -inset-px -z-10 origin-left rounded-lg border border-accent-line bg-selected" />}
           {o.label}
         </button>
       ))}

@@ -1501,4 +1501,109 @@ alter table workspaces add column git_key text;
 create unique index workspaces_git_key on workspaces (org_id, git_key) where git_key is not null;
 `,
   },
+  {
+    id: "0058_personal_library",
+    sql: `
+create table library_state (
+  user_id uuid not null references users(id) on delete cascade,
+  workspace_id uuid not null references workspaces(id) on delete cascade,
+  revision uuid not null default gen_random_uuid(),
+  primary key (user_id, workspace_id)
+);
+create table library_folders (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null,
+  workspace_id uuid not null,
+  name text not null,
+  foreign key (user_id, workspace_id) references library_state on delete cascade
+);
+create unique index library_folder_name on library_folders(user_id,workspace_id,lower(name));
+create table library_items (
+  user_id uuid not null,
+  workspace_id uuid not null,
+  item_id uuid not null,
+  run_id uuid not null references runs(id) on delete cascade,
+  bookmarked boolean,
+  folder_id uuid references library_folders(id) on delete set null,
+  primary key (user_id,workspace_id,item_id),
+  foreign key (user_id,workspace_id) references library_state on delete cascade
+);
+create index library_folder_items on library_items(folder_id) where folder_id is not null;
+create index library_run_items on library_items(run_id);
+`,
+  },
+  {
+    id: "0059_editions",
+    sql: `
+create table plan_versions (
+  code text not null,
+  version integer not null check(version > 0),
+  label text not null,
+  seats integer not null check(seats > 0),
+  monthly_runs integer not null check(monthly_runs >= 0),
+  concurrency integer not null check(concurrency > 0),
+  storage_bytes bigint not null check(storage_bytes >= 0),
+  bytes_per_seat bigint not null default 0 check(bytes_per_seat >= 0),
+  file_bytes bigint not null check(file_bytes > 0),
+  public_links integer not null check(public_links >= 0),
+  support text not null,
+  primary key(code,version)
+);
+insert into plan_versions values
+  ('free',1,'Cloud Free',1,100,1,209715200,0,26214400,20,'Documentation'),
+  ('plus',1,'Cloud Plus',1,1000,3,5000000000,0,52428800,100,'Email'),
+  ('team',1,'Cloud Team',3,5000,10,25000000000,5000000000,52428800,500,'Priority');
+create table org_entitlements (
+  org_id uuid primary key references orgs(id) on delete cascade,
+  code text not null default 'free',
+  version integer not null default 1,
+  extra_seats integer not null default 0 check(extra_seats >= 0),
+  extra_bytes bigint not null default 0 check(extra_bytes >= 0),
+  anchor timestamptz not null default now(),
+  foreign key(code,version) references plan_versions(code,version)
+);
+create table plan_overrides (
+  org_id uuid not null references org_entitlements(org_id) on delete cascade,
+  metric text not null check(metric in ('seats','runs','concurrency','storage','file','links')),
+  allowance bigint not null check(allowance >= 0),
+  reason text not null check(length(trim(reason)) > 0),
+  author text not null check(length(trim(author)) > 0),
+  expires_at timestamptz not null,
+  primary key(org_id,metric)
+);
+-- Independent of task retention. Exactly one admission per root, including editor tests.
+create table run_usage (
+  run_id uuid primary key,
+  org_id uuid not null references orgs(id) on delete cascade,
+  workspace_id uuid not null,
+  started_at timestamptz not null,
+  test boolean not null
+);
+create index run_usage_period on run_usage(org_id,started_at);
+create index runs_usage_lookup on runs(org_id,created_at) where parent_run_id is null;
+create index files_usage_lookup on files(org_id,store);
+create table cloud_signup (
+  email text primary key,
+  code_hash text not null,
+  expires_at timestamptz not null
+);
+`,
+  },
+  {
+    id: "0060_review_fixes",
+    sql: `
+-- Embedded sign-in tokens already used, shared by every process (MVP item 52).
+create table embed_tokens (
+  id text primary key,
+  until timestamptz not null
+);
+-- Who may point connections and credentials at a secret store (MVP item 47).
+alter table secret_stores add column usable_by text not null default 'owners' check (usable_by in ('owners', 'editors'));
+-- One answer pending per chat conversation (MVP item 30). Older duplicates are closed first.
+update chat_messages m set status = 'failed', error = 'Replaced by a later message'
+ where m.status = 'pending' and exists (
+   select 1 from chat_messages o where o.session_id = m.session_id and o.status = 'pending' and (o.created_at, o.id) > (m.created_at, m.id));
+create unique index chat_messages_one_pending on chat_messages (session_id) where status = 'pending';
+`,
+  },
 ];

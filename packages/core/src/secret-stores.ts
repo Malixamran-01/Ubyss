@@ -21,6 +21,8 @@ const DEFAULT_REFRESH_SECONDS = 300;
 /** A value nobody asked for in this long is forgotten; the next connection built reads it again. */
 const FORGET_AFTER_MS = 60 * 60 * 1000;
 const TIMEOUT_MS = 15_000;
+/** After a failed read, wait this long before trying the store again. */
+const RETRY_MS = 30_000;
 
 const keyRe = /^[a-z0-9][a-z0-9-]{0,39}$/;
 export const secretStoreInputSchema = z.object({
@@ -29,8 +31,14 @@ export const secretStoreInputSchema = z.object({
   kind: z.enum(["vault", "aws", "azure", "gcp", "infisical", "onepassword"]),
   config: z.record(z.string(), z.string().trim().max(500)).default({}),
   secret: z.string().max(20_000).optional(),
+  /** Who may point connections and credentials at it. Owners only unless they open it to editors. */
+  usableBy: z.enum(["owners", "editors"]).default("owners"),
 });
-export const secretStorePatchSchema = secretStoreInputSchema.omit({ kind: true, key: true }).partial();
+// No defaults here: a field left out stays as it is.
+export const secretStorePatchSchema = secretStoreInputSchema
+  .omit({ kind: true, key: true })
+  .extend({ config: z.record(z.string(), z.string().trim().max(500)).optional(), usableBy: z.enum(["owners", "editors"]).optional() })
+  .partial();
 export type SecretStoreInput = z.input<typeof secretStoreInputSchema>;
 
 interface Row {
@@ -45,9 +53,16 @@ interface Row {
   last_error: string | null;
   created_at: Date;
   used_by?: number;
+  usable_by: "owners" | "editors";
 }
 
-const toDto = (r: Row): SecretStoreDto => ({
+/** Owners, and the server itself (tasks, triggers), may use any store; others only stores opened to editors. */
+const ownerLike = (actor: Actor) => {
+  const role = (actor as { role?: string }).role;
+  return role === undefined || role === "owner";
+};
+
+const toDto = (r: Row, actor: Actor): SecretStoreDto => ({
   id: r.id,
   key: r.key,
   name: r.name,
@@ -57,6 +72,8 @@ const toDto = (r: Row): SecretStoreDto => ({
   lastCheckedAt: iso(r.last_checked_at),
   lastError: r.last_error,
   usedBy: Number(r.used_by ?? 0),
+  usableBy: r.usable_by,
+  canUse: ownerLike(actor) || r.usable_by === "editors",
   createdAt: iso(r.created_at)!,
 });
 
@@ -131,6 +148,9 @@ interface Store {
   secret: string;
 }
 
+const notUsable = (name: string) =>
+  new UbyssError(403, "Owners only", `${name} is a secret store only owners may point things at. An owner can change that in Settings, Secret stores.`);
+
 export class SecretStores {
   private readonly cache = new Map<string, { value: string; at: number; used: number; orgId: string; storeId: string; ref: { name: string; field: string | null } }>();
   private readonly tokens = new Map<string, { token: string; until: number }>();
@@ -165,7 +185,7 @@ export class SecretStores {
       `select s.*, (select count(*) from secret_store_links l where l.store_id = s.id) as used_by from secret_stores s where s.org_id = $1 order by s.name`,
       [actor.orgId],
     );
-    return rows.map(toDto);
+    return rows.map((r) => toDto(r, actor));
   }
 
   private async row(q: Queryable, orgId: string, id: string): Promise<Row> {
@@ -193,6 +213,11 @@ export class SecretStores {
       try {
         const u = new URL(out[k]!);
         if (u.protocol !== "https:" && u.protocol !== "http:") throw new Error();
+        // The store's sign-in secret travels with every call: http only to hosts the server admin allows.
+        if (u.protocol === "http:" && !this.privateHosts.has("*") && !this.privateHosts.has(u.hostname.toLowerCase())) {
+          errors.push(`${u.host} must be reached over https. The server admin can allow http for it with UBYSS_SECRET_STORE_PRIVATE_HOSTS.`);
+          continue;
+        }
         out[k] = u.origin + u.pathname.replace(/\/+$/, "");
       } catch {
         errors.push(`${k === "connectUrl" ? "Connect server address" : "Address"} must be an http or https address.`);
@@ -224,7 +249,7 @@ export class SecretStores {
       const [dup] = await q.query(`select 1 from secret_stores where org_id = $1 and key = $2`, [actor.orgId, s.key]);
       if (dup) throw invalid([`A store called ${s.key} already exists.`]);
       const secretId = await this.vault.store(q, actor.orgId, { value: s.secret!.trim() });
-      await q.query(`insert into secret_stores (id, org_id, key, name, kind, config, secret_id, created_by) values ($1, $2, $3, $4, $5, $6::jsonb, $7, $8)`, [
+      await q.query(`insert into secret_stores (id, org_id, key, name, kind, config, secret_id, created_by, usable_by) values ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9)`, [
         id,
         actor.orgId,
         s.key,
@@ -233,14 +258,15 @@ export class SecretStores {
         json(config),
         secretId,
         actor.userId,
+        s.usableBy,
       ]);
-      await audit(q, actor, "secret_store.created", id, { kind: s.kind, key: s.key });
+      await audit(q, actor, "secret_store.created", id, { kind: s.kind, key: s.key, usableBy: s.usableBy });
     });
     return this.get(actor, id);
   }
 
   async get(actor: Actor, id: string): Promise<SecretStoreDto> {
-    return toDto(await this.row(this.db, actor.orgId, id));
+    return toDto(await this.row(this.db, actor.orgId, id), actor);
   }
 
   async update(actor: Actor, id: string, input: z.input<typeof secretStorePatchSchema>): Promise<SecretStoreDto> {
@@ -254,8 +280,8 @@ export class SecretStores {
         if (row.secret_id) await this.vault.replace(q, row.secret_id, { value: secret });
         else await q.query(`update secret_stores set secret_id = $2 where id = $1`, [id, await this.vault.store(q, actor.orgId, { value: secret })]);
       }
-      await q.query(`update secret_stores set name = coalesce($2, name), config = $3::jsonb, last_error = null where id = $1`, [id, p.name ?? null, json(config)]);
-      await audit(q, actor, "secret_store.updated", id, { secret: !!secret });
+      await q.query(`update secret_stores set name = coalesce($2, name), config = $3::jsonb, last_error = null, usable_by = coalesce($4, usable_by) where id = $1`, [id, p.name ?? null, json(config), p.usableBy ?? null]);
+      await audit(q, actor, "secret_store.updated", id, { secret: !!secret, ...(p.usableBy ? { usableBy: p.usableBy } : {}) });
     });
     this.forgetStore(id);
     this.bump(actor.orgId);
@@ -280,6 +306,7 @@ export class SecretStores {
   /** Sign in and list names, to prove the settings work and to offer them in a picker. */
   async names(actor: Actor, id: string): Promise<{ names: string[] }> {
     const row = await this.row(this.db, actor.orgId, id);
+    if (!ownerLike(actor) && row.usable_by !== "editors") throw notUsable(row.name);
     try {
       const names = await this.listNames(await this.open(row));
       await this.db.query(`update secret_stores set last_checked_at = now(), last_error = null where id = $1`, [id]);
@@ -293,15 +320,34 @@ export class SecretStores {
 
   // ---- references ----
 
-  /** Check the references in some values: each store must be this organisation's. Returns the store ids. */
-  async checkRefs(q: Queryable, orgId: string, values: Record<string, string>): Promise<string[]> {
+  /**
+   * Check the references in some values: each store must be this organisation's, and one the caller may use
+   * (owners: any; editors: stores opened to editors). Returns the store ids.
+   */
+  async checkRefs(q: Queryable, actor: Actor, values: Record<string, string>): Promise<string[]> {
     const refs = secretStoreRefs(values);
     if (!refs.length) return [];
     const keys = [...new Set(refs.map((r) => r.store))];
-    const rows = await q.query<{ id: string; key: string }>(`select id, key from secret_stores where org_id = $1 and key = any($2::text[])`, [orgId, keys]);
+    const rows = await q.query<{ id: string; key: string; name: string; usable_by: string }>(`select id, key, name, usable_by from secret_stores where org_id = $1 and key = any($2::text[])`, [actor.orgId, keys]);
     const missing = keys.filter((k) => !rows.some((r) => r.key === k));
     if (missing.length) throw invalid([`No secret store called ${missing.join(", ")}. Add it in Settings, Secret stores.`]);
+    const closed = ownerLike(actor) ? undefined : rows.find((r) => r.usable_by !== "editors");
+    if (closed) throw notUsable(closed.name);
     return rows.map((r) => r.id);
+  }
+
+  /**
+   * Refuse a change to something that already reads from a store the caller may not use: changing its address or
+   * its other values could send the store's secret somewhere new.
+   */
+  async assertMayChange(q: Queryable, actor: Actor, owner: { connectionId?: string; credentialId?: string }): Promise<void> {
+    if (ownerLike(actor)) return;
+    const col = owner.connectionId ? "connection_id" : "credential_id";
+    const [closed] = await q.query<{ name: string }>(
+      `select s.name from secret_store_links l join secret_stores s on s.id = l.store_id where l.${col} = $1 and s.usable_by <> 'editors' limit 1`,
+      [owner.connectionId ?? owner.credentialId],
+    );
+    if (closed) throw notUsable(closed.name);
   }
 
   /** Record which stores a connection or a credential reads from. */
@@ -333,8 +379,10 @@ export class SecretStores {
         this.cache.set(k, { value, at: Date.now(), used: Date.now(), orgId, storeId: row.id, ref: { name: r.name, field: r.field } });
         read.set(k, value);
       } catch (e) {
-        // A store that is briefly down keeps serving the value read last (as n8n does).
+        // A store that is briefly down keeps serving the value read last (as n8n does), and is tried again in
+        // half a minute rather than on every call.
         if (hit) {
+          hit.at = Date.now() - this.refreshMs + RETRY_MS;
           read.set(k, hit.value);
           continue;
         }
@@ -370,6 +418,7 @@ export class SecretStores {
         }
         this.cache.set(k, { ...hit, value, at: Date.now() });
       } catch (e) {
+        hit.at = Date.now() - this.refreshMs + RETRY_MS;
         await this.db.query(`update secret_stores set last_error = $2, last_checked_at = now() where id = $1`, [row.id, (e as Error).message.slice(0, 400)]);
       }
     }

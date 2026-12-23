@@ -3,6 +3,9 @@
 {$UBYSS_DOMAIN} {
 	encode zstd gzip
 
+	# Calls between Ubyss's own processes never come from outside.
+	respond /internal/* 404
+
 	# Live updates use a WebSocket on /v1/realtime; Caddy passes it through as it is.
 	# Every API process behind the name "ubyss": one, or several with compose.scale.yaml.
 	reverse_proxy {

@@ -1,7 +1,8 @@
+import { PlanSection } from "./PlanSection";
 import type { PermissionName, RoleName } from "@ubyss/contract";
 import { confirmAction } from "../../ui/confirm";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { api } from "../../lib/api";
 import { authKey, replaceSession, useCan, useMe } from "../../lib/auth";
 import { DevicesSection } from "./DevicesSection";
@@ -23,13 +24,14 @@ import {
   ErrorNote,
   Field,
   Input,
-  PageHeader,
+
   Pill,
   Select, Info, ScrollRow,
 } from "../../ui";
 import { NotificationsSection } from "./NotificationsSection";
 import { SecuritySection } from "./SecuritySection";
 import { useKept } from "../../lib/kept";
+import * as Icons from "../../ui/icons";
 import { CheckIcon, WarnIcon } from "../../ui/icons";
 
 const ROLE_HELP: Record<RoleName, string> = {
@@ -54,6 +56,7 @@ export const SCOPES: { value: PermissionName; label: string; help?: string }[] =
 ];
 
 type Tab =
+  | "plan"
   | "account"
   | "operations"
   | "secret-stores"
@@ -95,7 +98,7 @@ function AccountSection() {
   });
 
   return (
-    <div className="grid gap-4 lg:grid-cols-2">
+    <div className="grid min-w-0 gap-4">
       <Card as="section" className="flex flex-col gap-4 p-5">
         <h3 className="m-0 text-[15px] font-medium">Profile</h3>
         <form
@@ -127,7 +130,7 @@ function AccountSection() {
             variant="primary"
             size="sm"
             className="self-start"
-            disabled={name === me.user.name || saveName.isPending}
+            busy={saveName.isPending} disabled={name === me.user.name}
           >
             Save
           </Button>
@@ -186,14 +189,14 @@ function AccountSection() {
             variant="primary"
             size="sm"
             className="self-start"
-            disabled={changePw.isPending}
+            busy={changePw.isPending}
           >
             Change password
           </Button>
         </form>
       </Card>
 
-      <Card as="section" className="flex flex-col gap-3 p-5 lg:col-span-2">
+      <Card as="section" className="flex flex-col gap-3 p-5">
         <h3 className="m-0 text-[15px] font-medium">Organisations</h3>
         <ul className="m-0 flex list-none flex-col gap-0 p-0">
           {me.orgs.map((o) => (
@@ -724,7 +727,32 @@ function OneTimeValue({ value, copy, note }: { value: string; copy: string; note
 
 type Group = { label: string; items: { key: Tab; label: string }[] };
 
+const sections = {
+  plan: [Icons.GaugeIcon, "edition plan usage limits runs storage seats"],
+  account: [Icons.TeamIcon, "profile password email organisations"],
+  security: [Icons.ShieldIcon, "passkeys sessions authentication"],
+  notifications: [Icons.MegaphoneIcon, "alerts push email"],
+  devices: [Icons.DeviceIcon, "pair bridge computers"],
+  tokens: [Icons.KeyIcon, "api scripts"],
+  members: [Icons.TeamIcon, "invite people roles"],
+  variables: [Icons.CodeIcon, "values"],
+  operations: [Icons.ActivityIcon, "audit concurrency log streams"],
+  dictation: [Icons.MicIcon, "voice microphone speech whisper"],
+  feedback: [Icons.ChatIcon, "errors reports"],
+  sso: [Icons.SignInIcon, "sso saml oidc"],
+  "secret-stores": [Icons.StorageIcon, "vault credentials"],
+  "security-check": [Icons.ResultIcon, "audit"],
+  git: [Icons.BranchIcon, "repository version control"],
+} as const;
+
 export function SettingsPage() {
+  const [query, setQuery] = useState("");
+  const matches = (item: {key: Tab; label: string}) =>
+    (item.label + " " + sections[item.key][1]).toLowerCase().includes(query.trim().toLowerCase());
+  const sectionIcon = (key: Tab) => {
+    const Icon = sections[key][0];
+    return <Icon size={17} />;
+  };
   const [kept, setTab] = useKept<Tab>("settings:tab", "account");
   // ?tab=feedback (the link in a feedback email) opens that tab; a pairing code from the tray opens Devices.
   const asked = new URLSearchParams(location.search).get("tab") as Tab | null;
@@ -747,6 +775,7 @@ export function SettingsPage() {
       label: "Organisation",
       items: [
         { key: "members", label: "Members" },
+        ...(canManageOrg ? [{ key: "plan" as const, label: "Plan and usage" }] : []),
         // Editors read the organisation's variables; owners change them.
         ...(canEditWorkflows ? [{ key: "variables" as const, label: "Variables" }] : []),
         // Owners set how many tasks run at once and where the audit trail goes.
@@ -772,45 +801,66 @@ export function SettingsPage() {
         ]
       : []),
   ];
+  const filtered = groups.map(g => ({ ...g, items: g.items.filter(matches) })).filter(g => g.items.length);
+  const results = filtered.flatMap(g => g.items);
   const all = groups.flatMap((g) => g.items);
   const tab: Tab = all.some((t) => t.key === wanted) ? wanted : "account";
+  const pane = useRef<HTMLElement>(null);
+  useLayoutEffect(() => { pane.current?.scrollTo(0, 0); }, [tab]);
   const current = all.find((t) => t.key === tab)!;
   const pick = (key: Tab) => {
-    if (asked) history.replaceState(null, "", location.pathname);
+    setQuery("");
+    if (asked || location.search.includes("pair=")) history.replaceState(history.state, "", location.pathname);
     setTab(key);
   };
   return (
-    <main className="flex flex-1 flex-col gap-6 px-4 py-5 md:px-8 md:py-7">
-      <PageHeader title="Settings" subtitle={`${me.user.name} · ${me.org.name} · ${me.role}`} />
-      {/* Under 1024 px the sections are one row of tabs that scrolls sideways. */}
+    <main className="flex h-[calc(100dvh-var(--bar-h)-3.5rem)] w-full flex-col md:h-[calc(100dvh-var(--bar-h))]">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-surface">
+        <header className="flex h-14 shrink-0 items-center gap-4 border-b border-line px-4">
+          <h1 className="m-0 text-lg font-medium">Settings</h1>
+          <span className="min-w-0 flex-1 truncate text-right text-xs text-muted">{me.org.name}</span>
+        </header>
+        <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+        <div className="flex min-h-0 shrink-0 flex-col border-line bg-sunken px-3 pt-3 max-lg:border-b lg:w-56 lg:border-r">
+          <label className="orbit-search relative mb-2 block shrink-0">
+            <Icons.SearchIcon size={16} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2" />
+            <Input type="search" aria-label="Search settings" placeholder="Search settings" className="pl-9" value={query}
+              onChange={e=>setQuery(e.target.value)}
+              onKeyDown={e=>{
+                if(e.key==="Escape") setQuery("");
+                if(e.key==="Enter" && results[0]) pick(results[0].key);
+              }} />
+          </label>
+          {!results.length && <p role="status" className="p-2 text-sm text-muted">No matching settings</p>}
       <ScrollRow
         aria-label="Settings sections"
         active={tab}
         wrapClassName="lg:hidden"
         className="gap-5 border-b border-line"
       >
-        {all.map((t) => (
+        {results.map((t) => (
           <button
             key={t.key}
             type="button"
             aria-current={tab === t.key ? "page" : undefined}
             onClick={() => pick(t.key)}
             className={cx(
-              "-mb-px shrink-0 border-b-2 py-2.5 text-sm transition-colors",
-              tab === t.key ? "border-chart text-ink" : "border-transparent text-ink-2 hover:text-ink",
+              "relative -mb-px shrink-0 border-b-2 py-2.5 text-sm transition-colors",
+              tab === t.key ? "border-transparent text-ink" : "border-transparent text-ink-2 hover:text-ink",
             )}
           >
-            {t.label}
+            {tab === t.key && <span aria-hidden data-glide className="pointer-events-none absolute inset-x-0 -bottom-0.5 h-0.5 origin-left bg-chart" />}
+              {t.label}
           </button>
         ))}
       </ScrollRow>
-      <div className="flex min-w-0 items-start gap-10">
+
         <nav
           aria-label="Settings sections"
-          className="sticky top-[calc(var(--bar-h,0px)+24px)] hidden w-52 shrink-0 flex-col gap-5 lg:flex"
+          className="hidden min-h-0 flex-col overflow-y-auto overscroll-contain lg:flex"
         >
-          {groups.map((g) => (
-            <div key={g.label} className="flex flex-col gap-0.5">
+          {filtered.map((g) => (
+            <div key={g.label} className="flex shrink-0 flex-col gap-0.5 border-line py-3 not-first:border-t last:pb-0">
               <span className="px-3 pb-1 text-xs text-muted">{g.label}</span>
               {g.items.map((t) => (
                 <button
@@ -819,21 +869,23 @@ export function SettingsPage() {
                   aria-current={tab === t.key ? "page" : undefined}
                   onClick={() => pick(t.key)}
                   className={cx(
-                    "flex h-8 items-center rounded-lg px-3 text-left text-sm transition-colors",
+                    "flex h-9 items-center gap-3 rounded-lg px-3 text-left text-sm transition-colors",
                     tab === t.key
                       ? "bg-selected text-ink shadow-[inset_0_0_0_1px_var(--accent-line)]"
                       : "text-ink-2 hover:bg-surface-2 hover:text-ink",
                   )}
                 >
-                  {t.label}
+                  {sectionIcon(t.key)}{t.label}
                 </button>
               ))}
             </div>
           ))}
         </nav>
-        <section aria-label={current.label} className="flex min-w-0 max-w-[1000px] flex-1 flex-col gap-4">
+        </div>
+        <section ref={pane} key={tab} data-scroll-restoration-id={"settings-" + tab} aria-label={current.label} tabIndex={0} className="settings-body min-h-0 min-w-0 flex-1 overflow-auto overscroll-contain p-4 md:p-6">
+          <div className="mx-auto flex max-w-[840px] flex-col gap-4">
           <h2 className="m-0 text-lg font-medium max-lg:sr-only">{current.label}</h2>
-          {tab === "account" ? (
+          {tab === "plan" ? <PlanSection/> : tab === "account" ? (
             <AccountSection />
           ) : tab === "security" ? (
             <SecuritySection />
@@ -862,7 +914,9 @@ export function SettingsPage() {
           ) : (
             <TokensSection />
           )}
+          </div>
         </section>
+        </div>
       </div>
     </main>
   );

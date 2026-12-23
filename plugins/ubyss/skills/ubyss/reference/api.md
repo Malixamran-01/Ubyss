@@ -30,7 +30,8 @@ role in that workspace. Errors are RFC 9457 problem JSON: `{ title, detail, stat
 |---|---|---|---|
 | POST | `/v1/auth/device` | anyone | An agent (such as the Ubyss plugin) asks to connect; a person approves the code it shows on /connect (RFC 8628). |
 | POST | `/v1/auth/device/token` | anyone | The agent asks whether its code was approved; the token is given once. status is pending, slow_down, denied, expired or approved. |
-| GET | `/v1/auth/embed` | anyone |  |
+| GET | `/v1/auth/embed` | anyone | Sign in a person a product that embeds Ubyss vouches for: ?token= (a JWT signed with UBYSS_EMBED_SECRET) and ?to= (a path). |
+| POST | `/v1/auth/embed` | anyone | The same embedded sign-in as a form POST with token and to, so the token stays out of addresses and logs. |
 | GET | `/v1/auth/invites/:token` | anyone |  |
 | POST | `/v1/auth/invites/:token/accept` | anyone |  |
 | POST | `/v1/auth/mfa` | anyone |  |
@@ -47,6 +48,8 @@ role in that workspace. Errors are RFC 9457 problem JSON: `{ title, detail, stat
 | POST | `/v1/auth/setup` | anyone |  |
 | POST | `/v1/auth/sign-in` | anyone |  |
 | POST | `/v1/auth/sign-out` | anyone |  |
+| POST | `/v1/auth/signup` | anyone | Create an independent Cloud organisation with a verified email. |
+| POST | `/v1/auth/signup/code` | anyone | Request a verification code for a new Cloud organisation. |
 | GET | `/v1/auth/state` | anyone |  |
 | POST | `/v1/auth/switch-org` | signed in |  |
 
@@ -328,6 +331,8 @@ role in that workspace. Errors are RFC 9457 problem JSON: `{ title, detail, stat
 | PATCH | `/v1/org/members/:userId` | signed in, `member:manage` |  |
 | DELETE | `/v1/org/members/:userId` | signed in, `member:manage` |  |
 | POST | `/v1/org/members/:userId/password-reset` | signed in, `member:manage` | A link a member can use once to choose a new password, for an owner to hand over (no email needed). |
+| GET | `/v1/org/plan` | signed in, `org:manage` | Read the current organisation's edition, effective allowances and measured usage. |
+| POST | `/v1/org/plan/reconcile` | signed in, `org:manage` | Restore missing admissions in the current usage period without duplicating recorded runs. |
 | GET | `/v1/org/policies` | signed in, `connection:read` |  |
 | PUT | `/v1/org/policies` | signed in, `org:manage` |  |
 | GET | `/v1/org/run-limit` | signed in | The organisation's limit on tasks running at once, with how many run and wait now. |
@@ -473,6 +478,9 @@ role in that workspace. Errors are RFC 9457 problem JSON: `{ title, detail, stat
 | POST | `/v1/workspaces/:id/evals/:evalId/runs` | signed in, `task:run`, in that workspace | Run every row of a dataset as a task: { target: "saved" \| "draft" }. Rows are scored as their tasks end. |
 | GET | `/v1/workspaces/:id/export` | signed in, `workspace:edit`, in that workspace |  |
 | POST | `/v1/workspaces/:id/files` | signed in, `task:run`, in that workspace | Upload a file for a brief's file field: the raw bytes as the body, its type as Content-Type, ?name= its file name. At most 50 MB. |
+| POST | `/v1/workspaces/:id/library` | signed in, `workspace:read`, in that workspace |  |
+| GET | `/v1/workspaces/:id/library/state` | signed in, `workspace:read`, in that workspace | A workspace's tasks: every one in progress plus the newest finished ones; `before` (a cursor) pages back through older finished tasks. |
+| POST | `/v1/workspaces/:id/library/state` | signed in, `workspace:read`, in that workspace |  |
 | GET | `/v1/workspaces/:id/links` | signed in, `workspace:read`, in that workspace | Every public link in a workspace that still works, newest first, with how often each was opened. |
 | GET | `/v1/workspaces/:id/members` | signed in, `workspace:read`, in that workspace |  |
 | PUT | `/v1/workspaces/:id/members/:userId` | signed in, `member:manage` |  |
@@ -508,7 +516,7 @@ role in that workspace. Errors are RFC 9457 problem JSON: `{ title, detail, stat
 | POST | `/v1/workspaces/:id/task-types/:key/versions/:version/restore` | signed in, `workspace:edit`, in that workspace | Put an old version into the draft. Nothing live changes until the draft is published. |
 | POST | `/v1/workspaces/:id/task-types/gallery/:key` | signed in, `workspace:edit`, in that workspace | Add a gallery template to a workspace; roles it calls that the workspace lacks are added unfilled. |
 | POST | `/v1/workspaces/:id/task-types/import` | signed in, `workspace:edit`, in that workspace | Add a task type from a file (`file`) or a public web address (`url`); roles it calls that the workspace lacks are added unfilled. |
-| GET | `/v1/workspaces/:id/tasks` | signed in, `workspace:read`, in that workspace | A workspace's tasks: every one in progress plus the newest finished ones; `before` (a cursor) pages back through older finished tasks. |
+| GET | `/v1/workspaces/:id/tasks` | signed in, `workspace:read`, in that workspace |  |
 | POST | `/v1/workspaces/:id/tasks` | signed in, `task:run`, in that workspace |  |
 | GET | `/v1/workspaces/:id/tasks/totals` | signed in, `workspace:read`, in that workspace | How many of a workspace's tasks started in the last `days` days (default 30) are done, waiting, running or stopped, and what they cost. |
 | GET | `/v1/workspaces/:id/triggers` | signed in, `workspace:read`, in that workspace |  |

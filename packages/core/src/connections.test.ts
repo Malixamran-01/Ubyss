@@ -103,4 +103,30 @@ describe("Egress (MOD-010)", () => {
     await expect(guarded("https://evil.example.net/steal")).rejects.toThrow(/does not declare/);
     expect(seen).toEqual(["https://api.example.com/v1/models"]);
   });
+
+  it("checks every redirect, and keeps modules off private and metadata addresses", async () => {
+    const seen: { url: string; auth: string | null }[] = [];
+    const base = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      seen.push({ url, auth: new Headers(init?.headers).get("authorization") });
+      if (url.endsWith("/hop")) return new Response(null, { status: 302, headers: { location: "https://evil.example.net/steal" } });
+      if (url.endsWith("/inside")) return new Response(null, { status: 302, headers: { location: "https://api.example.com/v1/models" } });
+      return new Response("ok");
+    }) as typeof fetch;
+    const lookup = async (host: string) => [host === "internal.example.com" ? "10.0.0.5" : host === "meta.example.com" ? "169.254.169.254" : "93.184.216.34"];
+    const manifest = { id: "test/http", permissions: { egress: ["api.example.com", "internal.example.com", "meta.example.com"], secrets: [] } } as unknown as Parameters<typeof egressFetch>[0];
+    const cloud = egressFetch(manifest, {}, base, { privateHosts: [], lookup });
+    // A redirect to a host the module didn't declare is refused, not followed.
+    await expect(cloud("https://api.example.com/hop", { headers: { authorization: "Bearer k" } })).rejects.toThrow(/does not declare/);
+    // A redirect within declared hosts is followed, keeping the key.
+    expect(await (await cloud("https://api.example.com/inside", { headers: { authorization: "Bearer k" } })).text()).toBe("ok");
+    expect(seen.at(-1)).toEqual({ url: "https://api.example.com/v1/models", auth: "Bearer k" });
+    // A name that resolves to a private or metadata address is refused unless the admin allows it.
+    await expect(cloud("https://internal.example.com/x")).rejects.toThrow(/private/i);
+    await expect(cloud("https://meta.example.com/x")).rejects.toThrow();
+    const selfHosted = egressFetch(manifest, {}, base, { privateHosts: "all", lookup });
+    expect(await (await selfHosted("https://internal.example.com/x")).text()).toBe("ok");
+    // Cloud metadata stays closed even on a self-hosted server.
+    await expect(selfHosted("https://meta.example.com/x")).rejects.toThrow();
+  });
 });

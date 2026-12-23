@@ -202,6 +202,7 @@ Scores are engineering judgments out of five for security, performance and scala
     - Replies read from the chat only: no forms, and email replies are hard to match.
     - An approval with outside approvers: mixes people with no account into permissions.
     - **Winner: a step that waits like the wait step and sends a signed one-time link to a reply page (text, yes or no, or fields).** One path for every channel and email; the link is the permission.
+    - After review: a task started from outside (form, chat, webhook, event, channel) emails only addresses written in the step or members; 100 questions an hour per organisation; sent once even if a worker stops mid-send.
 32. **App triggers** (built: Telegram through its channel, Gmail history, `google-watch.ts` for Sheets rows and
     Drive files, `modules/database-rows` for Postgres) through modules, polling or push. Start with Telegram updates
     and callbacks, Gmail, Google Sheets rows, Drive files, and a generic "new row in a database".
@@ -252,6 +253,7 @@ Scores are engineering judgments out of five for security, performance and scala
     - Wait for billing: new users stay stuck until plans exist.
     - Free keys handed to each org: keys leave our control.
     - **Winner: server-held starter connections shared with every organisation, each with a small allowance in USD from the ledger; no payment needed, plans can raise it later.**
+    - After review: one starter decision at a time (an advisory lock), and UBYSS_STARTER_DAILY_USD caps what all organisations together spend a day, so sign-up farms can't drain the keys.
 41. **A module marketplace** (built: `marketplace.ts`, rules in integration-catalogue.md): verified modules installable from a list. Publishing by others needs review rules.
     - Sigstore: proves who published, not which list vouched for it, and needs more tooling.
     - An unsigned list: anyone between us and the server could swap a module.
@@ -264,6 +266,7 @@ Scores are engineering judgments out of five for security, performance and scala
     - Postgres LISTEN/NOTIFY to wake workers: held connections, and it breaks behind PgBouncer in transaction mode.
     - **Winner: UBYSS_ROLE all, api or worker; workers advance runs from the existing table, one worker leads the run-once loops by a Postgres lease, a Local Bridge call reaches the API process holding the device by a signed internal request; Caddy balances the API processes.**
 43. **Concurrency limits** (built: `admit` in `orchestrator.ts`, Settings > Operations, Run settings) per organisation and per task type, with the rest queued.
+    After review: first come, first served; a new task waits behind older held ones, and freed places go oldest first.
     - A limit on queue slots per worker (n8n's --concurrency): limits a machine, not an organisation.
     - Refusing new tasks past the limit: loses work a trigger started.
     - **Winner: checked when a run starts, under an advisory lock per organisation; top-level, non-test runs count and runs waiting on a person don't; a held run stays queued, says why, and is retried in order.**
@@ -271,6 +274,7 @@ Scores are engineering judgments out of five for security, performance and scala
     - Deleting whole runs (n8n's pruning): loses the cost history and the audit trail's links.
     - One server-wide age only: every task type kept alike.
     - **Winner: contents removed (brief, result, files, step input and output, approvals' text), the run kept with cost, timings and steps; per task type save switches, an age and a count, plus UBYSS_RUN_RETENTION_DAYS.**
+    - After review: also clears the task's chat turns, inbox text, engine signals, channel messages and the events that started it; role chats go after UBYSS_RUN_RETENTION_DAYS.
 45. **Insights** (built: `TaskTypeInsights`, Insights > Task types): failure rate, run time and time saved per task type over time.
     - Averages: one slow task skews them.
     - A separate analytics store: another service for numbers Postgres already has.
@@ -286,16 +290,19 @@ Scores are engineering judgments out of five for security, performance and scala
     - Copying values into our database on a schedule: two places hold the key, and a rotation lags.
     - Each vendor's SDK: six heavy dependencies for six REST calls.
     - **Winner: `{{secret:<store>.<name>#<field>}}` in any secret value, read over REST (SigV4, client credentials, a signed JWT), kept in memory only and read again every 5 minutes; a store that is briefly down keeps the last value.**
+    - After review: each store is "Owners only" (default) or "Editors too"; only those allowed may reference it, list its names or re-point anything reading from it; https only unless the host is allowed; a failed read waits 30 s.
 48. **Git and environments** (built: `git-sync.ts`, Settings > Git, git in the image): task types and workspaces as files in a repo, push from development and pull into
     production.
     - isomorphic-git: slower, and its HTTP auth is weaker than git's.
     - The GitHub or GitLab API only: ties it to one host.
     - SSH deploy keys: a key file and known_hosts to manage per server.
     - **Winner: the git command over https with a token passed in its environment; one folder per workspace; each file's hash as last synced, so status shows push, pull and both-sided changes, and both refuse a conflict unless forced; read-only production takes task types from pulls only.**
+    - After review: one Git job per organisation across processes (a lease, 409 "Git is busy"); https only; the token is sent to the repository's address only, with redirects off; a task type's key is its file name. A pull still applies file by file, not all at once.
 49. **Per-connection sharing** (built: `connection_shares`, Connections > ⋯ > Sharing): share a connection with people or workspaces, and choose who may use or edit it.
     - Workspace roles only: can't keep a key from an editor of another workspace.
     - Per-credential sharing as n8n does: our roles hold connections, not credentials.
     - **Winner: open to the organisation or restricted, shared with people or workspaces to use or to edit; bringing it into a workspace you edit shares it there; a task in a workspace it isn't shared with can't call it.**
+    - After review: only an "edit" share (or its maker, or an owner) can bring it into another workspace; event triggers and channels check sharing when saved and again on every event and message. Server code with no person (role unset) counts as trusted, on purpose.
 50. **A security check** (built: `security-check.ts`, Settings > Security check, `ubyss check`): flags risky connections, open webhooks, wide tokens and unused credentials.
     - A scheduled scan that emails: noise before anyone asked.
     - **Winner: a read-only report on demand, by area and severity, each with what to do and a link, covering this server's settings too; the CLI exits non-zero at a chosen level for CI.**
@@ -307,6 +314,7 @@ Scores are engineering judgments out of five for security, performance and scala
     - Brand settings in the database: an embedder's brand should hold before anyone signs in, per server.
     - An iframe with no sign-in of its own: people sign in twice.
     - **Winner: brand from the environment (name, logo, accent, "powered by"), frame-ancestors from a list, and a signed one-time sign-in link (HS256, 10 minutes) with a partitioned cookie.**
+    - After review: embedding signs in only accounts it made (never owners, nor anyone with a password, SSO, passkey or 2FA); used tokens kept in the database for every process; a form POST keeps the token out of logs; sessions last 12 hours; `to` must be a path on this server.
 
 Not buildable as features: the community (forum, tutorials, consultants). Plan it as launch work: docs site,
 example gallery, videos.
@@ -367,10 +375,9 @@ Built in [the NEFOL example](../plugins/ubyss/skills/ubyss/examples/nefol.json),
 
 ## Subscriptions and editions
 
-After the MVP. The MVP keeps one base limit: 200 MB per workspace (item 10), which an admin can change. Before
-any of this is built, research and decide the whole subscription model across the platform (what each plan
-includes beyond storage: seats, runs, models, connections, support), not storage alone. Paid plans then raise
-storage, with about 5 GB as the first paid step. The storage draft below, from December 2026, feeds that work.
+Phases 9.1–9.3 provide Local by default, optional Cloud registration, organisation usage reporting and enforced Cloud allowances.
+See the [pilot plan](research/phase-9-subscriptions.md). Existing workspace limits still apply. Checkout, paid changes and expanded storage remain future work.
+See [edition configuration](setup.md#editions).
 
 1. **Two editions from one build**: `UBYSS_EDITION=local` (default: desktop app and self-hosting) or `cloud`
     (our hosted service).

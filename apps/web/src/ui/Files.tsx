@@ -8,7 +8,7 @@ const size = (bytes: number) =>
   bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : bytes >= 1024 ? `${Math.round(bytes / 1024)} KB` : `${bytes} B`;
 
 /** What a file is, in figures: its dimensions or length, and its weight. */
-function facts(f: FileDto): string {
+export function facts(f: FileDto): string {
   return [f.width && f.height ? `${f.width}×${f.height}` : null, f.seconds ? `${Math.round(f.seconds)} s` : null, size(f.bytes)].filter(Boolean).join(" · ");
 }
 

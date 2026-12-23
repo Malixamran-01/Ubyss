@@ -69,6 +69,8 @@ export interface ServerConfig {
   logStreamPrivateHosts: string[];
   /** Phase 8: private hosts outside secret stores may be on (UBYSS_SECRET_STORE_PRIVATE_HOSTS), and how often values are read again. */
   secretStorePrivateHosts: string[];
+  /** UBYSS_PRIVATE_EGRESS: private addresses connections may reach. Unset: all on your own server, none in the cloud. */
+  privateEgress: "all" | string[] | null;
   secretStoreRefreshSeconds: number;
   /** The name, logo and accent the app shows (MVP item 52, UBYSS_BRAND_*). */
   brand: { name: string; logo: string | null; accent: string | null; poweredBy: boolean };
@@ -98,6 +100,15 @@ function embedOrigins(raw: string | undefined): string[] {
       if (u.protocol !== "https:" && u.hostname !== "localhost") throw new Error(`UBYSS_EMBED_ORIGINS: ${o} must be an https origin.`);
       return u.origin;
     });
+}
+
+/** UBYSS_PRIVATE_EGRESS: "all", "none", or a comma list of private hosts connections may reach. */
+function privateEgressFrom(raw: string | undefined): "all" | string[] | null {
+  const v = raw?.trim().toLowerCase();
+  if (!v) return null;
+  if (v === "all" || v === "*") return "all";
+  if (v === "none") return [];
+  return v.split(",").map((h) => h.trim()).filter(Boolean);
 }
 
 function roleFrom(raw: string | undefined): ServerConfig["role"] {
@@ -175,6 +186,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     retentionDays: Number(env.UBYSS_RUN_RETENTION_DAYS) > 0 ? Math.floor(Number(env.UBYSS_RUN_RETENTION_DAYS)) : null,
     logStreamPrivateHosts: (env.UBYSS_LOG_STREAM_PRIVATE_HOSTS ?? "").split(",").map((h) => h.trim()).filter(Boolean),
     secretStorePrivateHosts: (env.UBYSS_SECRET_STORE_PRIVATE_HOSTS ?? "").split(",").map((h) => h.trim()).filter(Boolean),
+    privateEgress: privateEgressFrom(env.UBYSS_PRIVATE_EGRESS),
     secretStoreRefreshSeconds: Number(env.UBYSS_SECRET_STORE_REFRESH) >= 30 ? Math.floor(Number(env.UBYSS_SECRET_STORE_REFRESH)) : 300,
     brand: {
       name: env.UBYSS_BRAND_NAME?.trim().slice(0, 40) || "Ubyss",

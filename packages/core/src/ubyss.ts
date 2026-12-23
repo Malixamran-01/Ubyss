@@ -1,3 +1,4 @@
+import { Plans, parseEdition } from "./plans";
 import { UbyssError } from "./errors";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -52,10 +53,16 @@ import { SecurityCheck, type InstanceFacts } from "./security-check";
 import { GitSync } from "./git-sync";
 
 export interface UbyssOptions {
+  edition?: import("@ubyss/contract").Edition;
   db: Db;
   modules: UbyssModule[];
   /** 32-byte master key that wraps every data key. */
   masterKey: Buffer;
+  /**
+   * Which private addresses connections may reach (UBYSS_PRIVATE_EGRESS): "all", or only these hosts. Defaults to
+   * "all" on a server you run yourself and to none in the cloud edition; cloud metadata is always refused.
+   */
+  egress?: { privateHosts: "all" | string[] };
   /** Base fetch for modules (tests pass a fake outside system). */
   fetch?: typeof fetch;
   orchestrator?: OrchestratorOptions;
@@ -101,6 +108,7 @@ export interface Ubyss {
   policies: Policies;
   /** Traces, spend and the audit trail. */
   insights: Insights;
+  plans: Plans;
   accounts: Accounts;
   access: Access;
   notifier: Notifier;
@@ -163,13 +171,17 @@ export interface Ubyss {
 }
 
 export async function createUbyss(opts: UbyssOptions): Promise<Ubyss> {
+  const plans = new Plans(opts.db, parseEdition(opts.edition));
   await migrate(opts.db);
+  await plans.initialize();
   const bus = new EventBus();
   const relay = new OutboxRelay(opts.db, bus);
   const registry = new ModuleRegistry(opts.modules);
   const vault = new SecretVault(opts.masterKey);
   const engine = new PostgresEngine(opts.db);
   const connections = new Connections(opts.db, registry, vault, opts.fetch);
+  // Tests that pass their own fetch fake the outside world, so addresses are only checked for the real one.
+  if (opts.egress || !opts.fetch) connections.egress = { privateHosts: opts.egress?.privateHosts ?? (plans.edition === "cloud" ? [] : "all") };
   // Saved credentials: connections point at them, and a rotated one rebuilds every connection that uses it.
   const credentials = new Credentials(opts.db, vault, registry, (ids) => ids.forEach((id) => connections.runtime.evict(id)));
   connections.credentials = credentials;
@@ -189,15 +201,15 @@ export async function createUbyss(opts: UbyssOptions): Promise<Ubyss> {
     if (!(actor as { gitPull?: boolean }).gitPull && (await git.readOnly(actor.orgId)))
       throw new UbyssError(403, "Changes come from Git here", "This instance takes task types from Git only. Change them in your development instance and push.");
   };
-  const orchestrator = new Orchestrator(opts.db, engine, connections, bus, opts.orchestrator);
+  const orchestrator = new Orchestrator(opts.db, engine, connections, bus, { ...opts.orchestrator, edition: plans.edition });
   const insights = new Insights(opts.db);
   const publicUrl = opts.notifications?.publicUrl ?? opts.plugins?.publicUrl ?? "http://localhost:8787";
   configureFileLinks({ key: Buffer.from(hkdfSync("sha256", opts.masterKey, KEY_SALT, "file-link-key", 32)), publicUrl });
-  const fileLinks = new FileLinks(opts.db);
+  const fileLinks = new FileLinks(opts.db, plans);
   configureFileStore({
     server: opts.files?.store ?? null,
     defaultLimit: opts.files?.workspaceLimitBytes ?? DEFAULT_WORKSPACE_LIMIT,
-    connection: (orgId, id) => connections.storagePort(orgId, id),
+    connection: (orgId, id, tx) => connections.storagePort(orgId, id, tx),
   });
   const storage = new WorkspaceStorage(opts.db, connections);
   configureCause({ key: Buffer.from(hkdfSync("sha256", opts.masterKey, KEY_SALT, "trigger-cause-key", 32)), publicUrl });
@@ -206,7 +218,7 @@ export async function createUbyss(opts: UbyssOptions): Promise<Ubyss> {
   const policies = new Policies(opts.db);
   const otel = opts.otel ? new OtelExporter(opts.db, insights, opts.otel) : undefined;
   const mfa = new SecondFactors(opts.db, vault, opts.webauthn ?? { rpId: "localhost", rpName: "Ubyss", origins: ["http://localhost:8787"] });
-  const accounts = new Accounts(opts.db, { signupDomains: opts.signupDomains ?? [], mfa });
+  const accounts = new Accounts(opts.db, { plans, mailer: opts.notifications?.mailer, signupDomains: opts.signupDomains ?? [], mfa });
   const access = new Access();
   const search = new Search(opts.db);
   const devices = new Devices(opts.db, bridgeSigningKey(opts.masterKey));
@@ -253,6 +265,7 @@ export async function createUbyss(opts: UbyssOptions): Promise<Ubyss> {
     channels,
     policies,
     insights,
+    plans,
     accounts,
     access,
     notifier,
@@ -295,6 +308,7 @@ export async function createUbyss(opts: UbyssOptions): Promise<Ubyss> {
       const userId = newId();
       await opts.db.tx(async (q) => {
         await q.query(`insert into orgs (id, name) values ($1, $2)`, [orgId, input.orgName ?? "My organisation"]);
+        await plans.provision(q, orgId);
         await q.query(`insert into users (id, email, name) values ($1, $2, $3)`, [userId, input.email ?? "owner@localhost", input.name ?? "Owner"]);
         await q.query(`insert into memberships (org_id, user_id, role) values ($1, $2, 'owner')`, [orgId, userId]);
       });

@@ -1,6 +1,36 @@
 import type { ChildRunDto, CostSource, InboxItemDto, InboxKind, RunDetailDto, RunStatus, RunSummaryDto, StepDto, StepStatus, TaskPlanInput, TaskTotalsDto, WorkflowDefinition } from "@ubyss/contract";
+import { connectorTaken, edgesOf, type Edge } from "@ubyss/contract";
 import { iso, num, type Queryable } from "@ubyss/db";
 import { toFileDtos, type FileRef } from "./files";
+
+/** One entry per result file, plus any real accompanying text. Never load file bytes or step traces here. */
+export async function listLibrary(db: Queryable, orgId: string, userId: string, workspace: string, filter: import("@ubyss/contract").LibraryQuery): Promise<import("@ubyss/contract").LibraryItem[]> {
+  const order = filter.oldest ? "asc" : "desc";
+  const rows = await db.query<{bookmarked:boolean; folder:string|null; id:string; task_id:string; title:string; finished_at:Date; cost_usd:string; file:FileRef|null; excerpt:string}>(
+    `select coalesce(m.bookmarked,false) as bookmarked, m.folder_id as folder, item.id, r.id as task_id, r.title, r.finished_at, r.cost_usd, item.file,
+            case when item.file is null then left(r.output, 300) else '' end as excerpt
+       from runs r
+       cross join lateral (
+         select f->>'id' as id, f as file from jsonb_array_elements(r.files) f
+         union all
+         select r.id::text, null::jsonb where btrim(r.output, E' \\n\\r\\t') <> ''
+           and (r.files is null or r.output !~ '^Made (one (image|video|sound)|[0-9]+ (images|videos|sounds))[.]$')
+       ) item
+       left join library_items m on m.workspace_id=r.workspace_id and m.user_id=$5 and m.item_id=item.id::uuid and m.run_id=r.id
+      where r.org_id = $1 and r.workspace_id = $2 and r.status = 'succeeded'
+        and r.parent_run_id is null and r.pruned_at is null and r.test is not true
+        and ($3 = 'all' or coalesce(item.file->>'kind','text') = $3)
+        and ($4 = '' or strpos(lower(r.title),lower($4)) > 0
+          or strpos(lower(case when item.file is null then r.output else item.file->>'name' end),lower($4)) > 0)
+        and (not $7::boolean or m.bookmarked)
+        and ($8::uuid is null or m.folder_id=$8)
+      order by r.finished_at ${order}, r.id ${order}, item.id limit 48 offset $6`,
+    [orgId, workspace, filter.kind, filter.search, userId, filter.offset, filter.bookmarked ?? false, filter.folder ?? null]);
+  return rows.map(r => ({
+    bookmarked:r.bookmarked, folder:r.folder, id:r.id, taskId:r.task_id, title:r.title, finishedAt:iso(r.finished_at)!, costUsd:num(r.cost_usd),
+    file:r.file ? toFileDtos([r.file])![0]! : null, excerpt:r.excerpt,
+  }));
+}
 
 export interface RunRow {
   id: string;
@@ -208,6 +238,38 @@ export async function listActiveRuns(q: Queryable, orgId: string, userId: string
   return rows.map(toRunSummary);
 }
 
+export function executionGraph(def: WorkflowDefinition & { estimates?: Record<string, number | null> }, rows: (Pick<StepRow, "step_key" | "attempt" | "status" | "input" | "output"> & {kind?:StepRow["kind"]})[], pruned = false): NonNullable<RunDetailDto["graph"]> {
+  const latest = new Map<string, typeof rows[number]>();
+  const forecasts = new Map<string,{attempt:number;usd:number}>();
+  for (const row of rows) {
+    const price=row.input?.forecastUsd;
+    if ((row.kind==="role" || row.kind==="classify") && typeof price==="number" && price>=0 &&
+        row.attempt < (forecasts.get(row.step_key)?.attempt ?? Infinity)) {
+      forecasts.set(row.step_key,{attempt:row.attempt,usd:price});
+    }
+    if (row.status !== "superseded" && row.attempt > (latest.get(row.step_key)?.attempt ?? -1)) latest.set(row.step_key, row);
+  }
+  const edges = edgesOf(def);
+  const outgoing = new Map<string, Edge[]>();
+  for (const edge of edges) {
+    const group = outgoing.get(edge.from) ?? [];
+    group.push(edge);
+    outgoing.set(edge.from, group);
+  }
+  return {
+    nodes: def.steps.map(({key, kind}) => ({key, kind, estimateUsd: def.estimates?.[key] ?? forecasts.get(key)?.usd ?? null})),
+    edges: edges.map(edge => {
+      const {from, to, type} = edge;
+      const row = latest.get(from);
+      const status = row?.status;
+      const taken = !pruned && row && (status === "succeeded" || status === "failed" || status === "skipped" || status === "not_taken")
+        ? connectorTaken(edge, {status, output: row.output ?? "", chosen: row.input?.chosen as string[] | undefined}, outgoing.get(from)!)
+        : null;
+      return {from, to, type, taken};
+    }),
+  };
+}
+
 export async function loadRunDetail(q: Queryable, orgId: string, runId: string, userId: string): Promise<RunDetailDto | null> {
   const [row] = await q.query<RunListRow>(`${RUN_SELECT} where r.id = $1 and r.org_id = $2`, [runId, orgId]);
   if (!row) return null;
@@ -261,6 +323,7 @@ export async function loadRunDetail(q: Queryable, orgId: string, runId: string, 
   }
   return {
     ...toRunSummary(row),
+    graph: executionGraph(row.workflow, steps, !!row.pruned_at),
     brief: row.brief,
     ...(row.plan ? { plan: row.plan } : {}),
     output: row.output,

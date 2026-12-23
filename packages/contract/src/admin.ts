@@ -99,6 +99,10 @@ export interface SecretStoreDto {
   lastError: string | null;
   /** Connections and credentials whose values point at it. */
   usedBy: number;
+  /** Who may point a connection or credential at it: owners only, or editors too. */
+  usableBy: "owners" | "editors";
+  /** Whether the caller may reference it and list its names. */
+  canUse: boolean;
   createdAt: string;
 }
 

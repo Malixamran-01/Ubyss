@@ -132,7 +132,9 @@ export class Credentials {
     await this.db.tx(async (q) => {
       const [dup] = await q.query(`select 1 from credentials where org_id = $1 and lower(name) = lower($2)`, [actor.orgId, input.name]);
       if (dup) throw invalid([`A credential called "${input.name}" already exists.`]);
-      const storeIds = this.secretStores ? await this.secretStores.checkRefs(q, actor.orgId, secrets) : [];
+      const storeIds = this.secretStores ? await this.secretStores.checkRefs(q, actor, secrets) : [];
+      // A value read from a secret store goes only to hosts named here, so nobody can point it elsewhere.
+      if (storeIds.length && !this.hostsFor(input.service, input.allowedHosts)?.length) throw invalid(["A credential that reads from a secret store needs the hosts it may be sent to."]);
       const secretId = Object.keys(secrets).length ? await this.vault.store(q, actor.orgId, secrets) : null;
       await q.query(
         `insert into credentials (id, org_id, name, kind, service, config, secret_id, secret_parts, allowed_hosts, created_by)
@@ -154,17 +156,22 @@ export class Credentials {
         const [dup] = await q.query(`select 1 from credentials where org_id = $1 and lower(name) = lower($2) and id <> $3`, [actor.orgId, patch.name, id]);
         if (dup) throw invalid([`A credential called "${patch.name}" already exists.`]);
       }
+      if (patch.values !== undefined || patch.allowedHosts !== undefined) await this.secretStores?.assertMayChange(q, actor, { credentialId: id });
       const { config, secrets } = this.split(row.kind, patch.values ?? {}, true);
       let secretId = row.secret_id;
       let parts = row.secret_parts;
       if (Object.keys(secrets).length) {
         const next = { ...(secretId ? await this.vault.reveal(q, secretId) : {}), ...secrets };
-        if (this.secretStores) await this.secretStores.link(q, { credentialId: id }, await this.secretStores.checkRefs(q, actor.orgId, next));
+        if (this.secretStores) await this.secretStores.link(q, { credentialId: id }, await this.secretStores.checkRefs(q, actor, next));
         if (secretId) await this.vault.replace(q, secretId, next);
         else secretId = await this.vault.store(q, actor.orgId, next);
         parts = Object.keys(next);
       }
       const hosts = patch.allowedHosts !== undefined ? (patch.allowedHosts?.length ? patch.allowedHosts : null) : row.allowed_hosts;
+      if (!hosts?.length) {
+        const [linked] = await q.query(`select 1 from secret_store_links where credential_id = $1`, [id]);
+        if (linked) throw invalid(["A credential that reads from a secret store needs the hosts it may be sent to."]);
+      }
       users = (row.used_by ?? []).map((u) => u.id);
       // A narrower list must still cover every connection that uses it.
       if (patch.allowedHosts !== undefined) for (const c of users) await this.checkHosts(q, actor, c, [{ id, name: patch.name ?? row.name, hosts }]);

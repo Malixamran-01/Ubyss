@@ -105,16 +105,24 @@ export class BridgeHub {
     return row ? { processId: row.process_id, generation: Number(row.generation), targets: row.targets } : null;
   }
 
-  private sign(ts: string, body: string): string {
-    return createHmac("sha256", this.cluster!.key).update(`${ts}.${body}`).digest("hex");
+  private sign(ts: string, nonce: string, body: string): string {
+    return createHmac("sha256", this.cluster!.key).update(`${ts}.${nonce}.${body}`).digest("hex");
   }
 
-  /** Whether a forwarded call is from one of our own processes, recently. */
-  verifyInternal(ts: string | undefined, sig: string | undefined, body: string): boolean {
-    if (!this.cluster || !ts || !sig || !/^\d{10}$/.test(ts) || Math.abs(Date.now() / 1000 - Number(ts)) > 60) return false;
-    const want = Buffer.from(this.sign(ts, body));
+  /** Nonces of forwarded calls taken in the last two minutes, so a copied call can't be sent again. */
+  private readonly nonces = new Map<string, number>();
+
+  /** Whether a forwarded call is from one of our own processes, recently, and not seen before. */
+  verifyInternal(ts: string | undefined, nonce: string | undefined, sig: string | undefined, body: string): boolean {
+    if (!this.cluster || !ts || !sig || !nonce || !/^\d{10}$/.test(ts) || !/^[A-Za-z0-9_-]{16,64}$/.test(nonce) || Math.abs(Date.now() / 1000 - Number(ts)) > 60) return false;
+    const want = Buffer.from(this.sign(ts, nonce, body));
     const got = Buffer.from(sig);
-    return want.length === got.length && timingSafeEqual(want, got);
+    if (want.length !== got.length || !timingSafeEqual(want, got)) return false;
+    const now = Date.now();
+    for (const [n, at] of this.nonces) if (now - at > 120_000) this.nonces.delete(n);
+    if (this.nonces.has(nonce)) return false;
+    this.nonces.set(nonce, now);
+    return true;
   }
 
   private async forward(processId: string, call: { orgId: string; deviceId: string; target: string; method: string; params: unknown; instance?: string }, signal?: AbortSignal): Promise<unknown> {
@@ -123,9 +131,10 @@ export class BridgeHub {
     if (!url) throw new NodeCallError("unavailable", "The server holding this device's connection is not answering. Try again in a moment.", true);
     const body = JSON.stringify(call);
     const ts = String(Math.floor(Date.now() / 1000));
+    const nonce = randomBytes(18).toString("base64url");
     const res = await c.fetch(`${url}/internal/bridge/call`, {
       method: "POST",
-      headers: { "content-type": "application/json", "x-ubyss-ts": ts, "x-ubyss-sig": this.sign(ts, body) },
+      headers: { "content-type": "application/json", "x-ubyss-ts": ts, "x-ubyss-nonce": nonce, "x-ubyss-sig": this.sign(ts, nonce, body) },
       body,
       ...(signal ? { signal } : {}),
     }).catch((err: unknown) => {
@@ -287,7 +296,7 @@ export class BridgeHub {
     // A call from another process of this server to a device whose socket is here (MVP item 42). Signed with a key only the servers share.
     app.post("/internal/bridge/call", { config: PUBLIC }, async (req, reply) => {
       const raw = JSON.stringify(req.body ?? null);
-      if (!this.verifyInternal(req.headers["x-ubyss-ts"] as string | undefined, req.headers["x-ubyss-sig"] as string | undefined, raw)) {
+      if (!this.verifyInternal(req.headers["x-ubyss-ts"] as string | undefined, req.headers["x-ubyss-nonce"] as string | undefined, req.headers["x-ubyss-sig"] as string | undefined, raw)) {
         return reply.code(403).send({ ok: false, code: "denied", message: "Not signed by this server." });
       }
       const call = z

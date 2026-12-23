@@ -37,6 +37,8 @@ export function authRoutes(app: FastifyInstance, opts: AuthRouteOptions) {
   };
 
   app.get("/v1/auth/state", { config: PUBLIC }, async (req) => ({
+    edition: ubyss.plans.edition,
+    cloudSignup: ubyss.accounts.cloudSignup,
     setupRequired: await ubyss.accounts.setupRequired(),
     setupCodeRequired: !!opts.setupCode,
     providers: [...providers.list(), ...(saml ? [saml.provider()] : [])],
@@ -54,6 +56,27 @@ export function authRoutes(app: FastifyInstance, opts: AuthRouteOptions) {
     }
     return signedIn(reply, await ubyss.accounts.setup(body, meta(req)));
   });
+
+  // Request a verification code for a new Cloud organisation.
+  app.post("/v1/auth/signup/code", { config: PUBLIC }, async req => {
+    limiter.check(`signup-code:${req.ip}`);
+    const {email}=z.object({email:z.string().trim().max(254).email()}).parse(req.body);
+    await ubyss.accounts.requestSignup(email);
+    return {ok:true};
+  });
+  // Create an independent Cloud organisation with a verified email.
+  app.post("/v1/auth/signup", { config: PUBLIC }, async (req,reply) => {
+    limiter.check(`signup:${req.ip}`);
+    const body=z.object({email:z.string().trim().max(254).email(),name:z.string().trim().min(1).max(100),
+      orgName:z.string().trim().min(1).max(120),password:z.string().max(1024),code:z.string().trim().max(64)}).parse(req.body);
+    return signedIn(reply,await ubyss.accounts.signup(body,meta(req)));
+  });
+  // Read the current organisation's edition, effective allowances and measured usage.
+  app.get("/v1/org/plan", {config:{guard:{auth:"user" as const,perm:"org:manage" as const}}}, async req =>
+    ubyss.plans.report(principal(req).orgId));
+  // Restore missing admissions in the current usage period without duplicating recorded runs.
+  app.post("/v1/org/plan/reconcile", {config:{guard:{auth:"user" as const,perm:"org:manage" as const}}}, async req =>
+    ({restored:await ubyss.plans.reconcile(principal(req).orgId)}));
 
   app.post("/v1/auth/sign-in", { config: PUBLIC }, async (req, reply) => {
     const body = z.object({ email: z.string(), password: z.string() }).parse(req.body);

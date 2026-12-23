@@ -58,6 +58,7 @@ type Gesture =
     }
   | {
       type: "node";
+      tilt?: { el: HTMLElement; x: number; time: number };
       key: string;
       sx: number;
       sy: number;
@@ -370,6 +371,13 @@ export function Canvas({
         }
         if (!g.moved) return;
         if (g.type === "node") {
+          if (g.tilt) {
+            const t = g.tilt;
+            const speed = (e.clientX-t.x)/Math.max(8,e.timeStamp-t.time);
+            t.x=e.clientX;
+            t.time=e.timeStamp;
+            t.el.style.setProperty("--drag-angle", Math.max(-2,Math.min(2,speed*1.5))+"deg");
+          }
           onMove(g.key, { x: g.ox + dx, y: g.oy + dy });
           for (const o of g.others) onMove(o.key, { x: o.x + dx, y: o.y + dy });
         } else
@@ -404,6 +412,7 @@ export function Canvas({
       const g = gesture.current;
       gesture.current = null;
       if (!g) return;
+      if (g.type === "node") g.tilt?.el.style.removeProperty("--drag-angle");
       if (g.type === "pan" && !g.moved) {
         onSelect(null);
         onPick([]);
@@ -500,6 +509,8 @@ export function Canvas({
       : [];
     gesture.current = {
       type: "node",
+      ...(e.currentTarget instanceof HTMLElement && !others.length && matchMedia("(prefers-reduced-motion: no-preference)").matches
+        ? { tilt: { el:e.currentTarget, x:e.clientX, time:e.timeStamp } } : {}),
       key,
       sx: e.clientX,
       sy: e.clientY,

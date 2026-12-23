@@ -153,3 +153,20 @@ resets at 3:30 PM". Two rules keep them honest:
 | A day on the spend chart | That day's spend, calls and tasks |
 | Avatars and names | Role in this workspace, last active |
 | Times ("10:59", "Fri") | The full date and time |
+
+## 8. On a phone
+
+Design (143 boards, not built yet): https://claude.ai/artifact/JfZKZ617To495iF9sHmJTa
+
+- **Bottom bar, not a hamburger:** Home, Inbox with its waiting count, New task, Workspaces, Menu. Insights,
+  Connections, Local models and Settings live in Menu.
+- **Workspace:** four tabs that fit (Tasks, Workflows, Library, Activity). Team and settings are behind "⋯".
+- **Detail screens replace the bar** with their own actions (Approve, Changes) at the bottom, in reach of the thumb.
+- **Drawers, menus and short choices become bottom sheets** with a visible close; never a sheet on a sheet. Long
+  forms and deeper levels are full pages.
+- **Workflow editor:** a vertical list of steps first, the map second. Connections are chosen ("runs after"), not dragged.
+- **Tables become rows:** name and detail on the left, the one value that matters on the right.
+- **Sizes:** touch targets 44 px or more, buttons and fields 48 px, 16 px text in fields.
+- **Alerts open the task.** Approving from the notification itself is not planned: we found no proof iOS supports
+  action buttons in web push.
+- **Offline:** the last loaded inbox stays readable; approving waits for the connection.

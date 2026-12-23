@@ -538,6 +538,8 @@ export class Triggers {
       const [conn] = await this.db.query<{ module_id: string }>(`select module_id from connections where id = $1 and org_id = $2`, [input.connectionId ?? null, actor.orgId]);
       if (!conn || !this.isTriggerModule(conn.module_id)) throw invalid(["Choose a connection that sends events."]);
       connectionId = input.connectionId!;
+      // A restricted connection's events reach only workspaces it is shared with (MVP item 49).
+      await this.connections.allowInWorkspace(this.db, actor, connectionId, workspaceId);
       eventTypes = [...new Set((input.eventTypes ?? []).map((t) => String(t).trim()).filter((t) => /^[A-Za-z0-9_.:*\/-]{1,120}$/.test(t)))].slice(0, 20);
       if (!eventTypes.length) throw invalid(["Choose at least one kind of event."]);
     }
@@ -659,7 +661,7 @@ export class Triggers {
   async formUpload(token: string, file: { name: string; mimeType: string; data: Uint8Array }): Promise<{ link: string }> {
     const { row, fields } = await this.formRow(token);
     if (!fields.some((f) => f.type === "file")) throw invalid(["This form takes no files."]);
-    const saved = await saveUpload(this.db, { orgId: row.org_id, workspaceId: row.workspace_id }, file);
+    const saved = await this.db.tx(q => saveUpload(q, { plans: this.orchestrator.plans, orgId: row.org_id, workspaceId: row.workspace_id }, file));
     return { link: fileUrl(saved.id) };
   }
 
@@ -767,7 +769,7 @@ export class Triggers {
         const [existing] = await q.query<{ id: string }>(
           "update trigger_events set duplicates=duplicates+1 where source=$1 and external_id=$2 returning id", [source, id]);
         if (existing) return { eventId: existing.id, duplicate: true };
-        const file = await saveUpload(q, { orgId: row.org_id, workspaceId: row.workspace_id }, {
+        const file = await saveUpload(q, { plans: this.orchestrator.plans, orgId: row.org_id, workspaceId: row.workspace_id }, {
           name: "upload", mimeType: req.headers["content-type"]?.split(";")[0] ?? "", data: payload,
         });
         payload = { file: fileUrl(file.id) };
@@ -1131,6 +1133,9 @@ export class Triggers {
 
   private async fire(row: TriggerRow, ctx: { payload?: unknown; event?: unknown; subject?: string | null; chain?: Hop[] }, at = new Date(), brief?: Record<string, string>, as?: Actor, slot?: { expected: string; next: Date | null }): Promise<string> {
     try {
+      if (row.connection_id && !(await this.connections.usableIn(this.db, row.connection_id, row.workspace_id))) {
+        throw new UbyssError(403, "Not shared with this workspace", `${row.connection_name ?? "Its connection"} is no longer shared with this workspace, so its events don't start tasks here.`);
+      }
       let who: Actor | null = as ?? null;
       if (!who) {
         const [member] = await this.db.query<{ role: string }>(`select role from memberships where org_id = $1 and user_id = $2`, [row.org_id, row.created_by]);

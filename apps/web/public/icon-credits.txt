@@ -1,3 +1,7 @@
+Ubyss Orbit — custom interface icons. Source: scripts/orbit.mjs.
+
+Previous icon sets and their notices
+
 Solar Bold Duotone by 480 Design
 https://www.figma.com/community/file/1166831539721848736
 Creative Commons Attribution 4.0 International

@@ -182,6 +182,10 @@ export const cursorOf = (item: { createdAt: string; id: string }) => `${item.cre
 
 export const api = {
   // Accounts
+  planUsage: () => request<import("@ubyss/contract").PlanUsageDto>("GET","/v1/org/plan"),
+  reconcilePlan: () => request<{restored:number}>("POST","/v1/org/plan/reconcile",{}),
+  signupCode: (email:string) => request<{ok:boolean}>("POST","/v1/auth/signup/code",{email}),
+  signup: (body:{email:string;name:string;orgName:string;password:string;code:string}) => request<MeDto>("POST","/v1/auth/signup",body),
   authState: () => request<AuthStateDto>("GET", "/v1/auth/state"),
   setup: (body: {
     name: string;
@@ -676,8 +680,8 @@ export const api = {
   testLogStream: (id: string) => request<{ ok: boolean; detail: string }>("POST", `/v1/log-streams/${id}/test`),
   // Phase 8: secret stores, sharing per connection, the security check, Git environments and the brand.
   secretStores: () => request<SecretStoreDto[]>("GET", "/v1/secret-stores"),
-  createSecretStore: (body: { key: string; name: string; kind: SecretStoreKind; config: Record<string, string>; secret?: string }) => request<SecretStoreDto>("POST", "/v1/secret-stores", body),
-  updateSecretStore: (id: string, body: { name?: string; config?: Record<string, string>; secret?: string }) => request<SecretStoreDto>("PATCH", `/v1/secret-stores/${id}`, body),
+  createSecretStore: (body: { key: string; name: string; kind: SecretStoreKind; config: Record<string, string>; secret?: string; usableBy?: "owners" | "editors" }) => request<SecretStoreDto>("POST", "/v1/secret-stores", body),
+  updateSecretStore: (id: string, body: { name?: string; config?: Record<string, string>; secret?: string; usableBy?: "owners" | "editors" }) => request<SecretStoreDto>("PATCH", `/v1/secret-stores/${id}`, body),
   deleteSecretStore: (id: string) => request<void>("DELETE", `/v1/secret-stores/${id}`),
   secretStoreNames: (id: string) => request<{ names: string[] }>("POST", `/v1/secret-stores/${id}/names`),
   connectionSharing: (id: string) => request<ConnectionSharingDto>("GET", `/v1/connections/${id}/sharing`),
@@ -782,6 +786,12 @@ export const api = {
   search: (q: string, signal?: AbortSignal) =>
     request<SearchResultsDto>("GET", `/v1/search?${new URLSearchParams({ q })}`, undefined, {}, signal),
   activeTasks: () => request<RunSummaryDto[]>("GET", "/v1/tasks"),
+  libraryState: (workspaceId: string) =>
+    request<import("@ubyss/contract").LibraryState>("GET", `/v1/workspaces/${workspaceId}/library/state`),
+  changeLibrary: (workspaceId: string, change: import("@ubyss/contract").LibraryChange) =>
+    request<import("@ubyss/contract").LibraryState>("POST", `/v1/workspaces/${workspaceId}/library/state`, change),
+  library: (workspaceId: string, query: import("@ubyss/contract").LibraryQuery) =>
+    request<import("@ubyss/contract").LibraryItem[]>("POST", `/v1/workspaces/${workspaceId}/library`, query),
   tasks: (workspaceId: string) =>
     request<RunSummaryDto[]>("GET", `/v1/workspaces/${workspaceId}/tasks`),
   /** Finished tasks older than `before` (a list cursor), a page at a time. */

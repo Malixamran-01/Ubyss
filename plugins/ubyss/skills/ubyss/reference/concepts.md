@@ -197,15 +197,27 @@ A configured callsPerMinute spaces workflow role, tool, lookup, agent and automa
 - **Secret stores.** `{{secret:<store>.<name>#<field>}}` in a connection's or saved credential's secret value reads
   from Vault (KV v2), AWS Secrets Manager, Azure Key Vault, Google Secret Manager, Infisical or 1Password Connect.
   Values live in each process's memory only and are read again every 5 minutes; a store that is down keeps the last
-  value. A store something points at can't be deleted.
+  value and is tried again after 30 s. A store something points at can't be deleted. `usableBy` is `owners`
+  (default) or `editors`: only those may reference the store, list its names (`canUse`), or change a connection or
+  credential that reads from it. Addresses are https unless the host is in UBYSS_SECRET_STORE_PRIVATE_HOSTS.
 - **Sharing.** A connection is open to the organisation (`access: "org"`) or restricted to people and workspaces,
-  each `use` or `edit`. Owners see all. Picking a restricted connection for a role in a workspace you edit shares
-  it with that workspace; a task in a workspace it isn't shared with can't call it.
+  each `use` or `edit`. Owners see all. Someone with an `edit` share (or who made it) picking a restricted connection
+  for a role, event trigger or channel in a workspace they edit shares it with that workspace; a `use` share can't
+  take it further. A task, trigger or channel in a workspace it isn't shared with can't call it.
+- **Reaching the network.** A module reaches only the hosts its manifest declares, on every redirect too. Private
+  addresses are allowed on your own server and refused in the cloud (UBYSS_PRIVATE_EGRESS); cloud metadata
+  addresses never.
 - **Security check.** `GET /v1/security/check` lists findings by area and severity (high, medium, low) with what to
   do and a link. It changes nothing.
 - **Git environments.** Shared workspaces live in a branch as `workspaces/<name>/workspace.json` and
   `task-types/<key>.json`, without secrets or model choices. Status compares each file with its hash at the last
   push or pull: `outgoing`, `incoming` and `conflicts` (changed on both sides). Push and pull refuse conflicts
-  unless `force`. A read-only instance takes task type changes from pulls only.
+  unless `force`. A read-only instance takes task type changes from pulls only. One Git job runs at a time per
+  organisation (409 "Git is busy" otherwise); the repository must be https; a task type's key is its file name.
 - **Brand and embedding.** The server's name, logo and accent come from `GET /v1/brand`. A product embedding
-  Ubyss signs people in with a one-time HS256 link to `/v1/auth/embed`.
+  Ubyss signs people in with a one-time HS256 token posted (or linked) to `/v1/auth/embed`. It signs in only
+  accounts embedding created, never owners or anyone with a password, SSO, passkey or 2FA; sessions last 12 hours.
+
+## Editions
+
+Local is the default. Cloud enforces a shared organisation allowance for runs, simultaneous tasks, storage, file size, seats and active links. Production root tasks count once, editor tests are separate and connected storage is shown separately. Provider spending is independent.

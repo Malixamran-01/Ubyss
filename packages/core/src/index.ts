@@ -1,3 +1,5 @@
+export { parseEdition, Plans } from "./plans";
+export { libraryState, changeLibrary } from "./library";
 export { createUbyss, type Ubyss, type UbyssOptions } from "./ubyss";
 export { Access, forbidden, isPermission, isRole, permissions, ROLE_PERMISSIONS, roles, type Permission, type Principal, type Role } from "./access";
 export {
@@ -5,6 +7,7 @@ export {
   hashPassword,
   MIN_PASSWORD,
   SESSION_DAYS,
+  EMBED_SESSION_HOURS,
   verifyPassword,
   type InviteDto,
   type MeDto,
@@ -21,7 +24,7 @@ export { EventBus, OutboxRelay } from "./events";
 export { Insights } from "./insights";
 export { OtelExporter, toOtlp, type OtelOptions } from "./otel";
 export { decide, Policies, type PolicyQuestion, type PolicyRule } from "./policies";
-export { ModuleRegistry, egressFetch, allowedHosts, toModuleDto } from "./modules";
+export { ModuleRegistry, egressFetch, allowedHosts, toModuleDto, type EgressPolicy } from "./modules";
 export { Orchestrator, type InboxView, type OrchestratorOptions } from "./orchestrator";
 export { listCursor, parseListCursor, type ListCursor } from "./dto";
 export { SecretVault } from "./secrets";

@@ -1,0 +1,88 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ubyss · Live task design study</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0b0b0c;color:#ededed;font:14px/1.5 Geist,system-ui,sans-serif}body,button{font-weight:400}header,nav,footer,.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header,nav,footer{padding:16px 24px;border-bottom:1px solid #29292c}nav,aside{background:#111113}b,h2{font-weight:500}h2{font-size:20px;margin:0}small,footer,p{color:#a1a1a6}small{font-size:13px}code{font:13px monospace;color:#bbbcc4}button{cursor:pointer;background:transparent;border:1px solid #343439;border-radius:8px;font:inherit;color:inherit;padding:7px 12px}button:hover{background:#18181b}button[aria-pressed=true]{background:#0f1b3d;border-color:#395597;color:#b4caff}button:focus-visible{outline:2px solid #9db4f0}.end{margin-left:auto}main{display:grid;grid-template-columns:minmax(0,1fr) 330px;min-height:490px;height:calc(100vh - 270px)}section{overflow:auto;display:grid;place-items:center;background:radial-gradient(#242429 .8px,transparent 1px) 0 0/20px 20px}#map{position:relative;width:760px;height:420px}svg{position:absolute;inset:0;fill:none;stroke:#484851;stroke-width:2}.live{stroke:#779af0;stroke-dasharray:6 6;animation:move 1s linear infinite}@keyframes move{to{stroke-dashoffset:-24}}@media(prefers-reduced-motion:reduce){.live{animation:none}}.node{position:absolute;width:208px;height:132px;text-align:left;padding:14px;background:#111113;border-radius:12px;display:grid;gap:5px}.node b{font-size:16px;color:#ededed}.node small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.node[aria-pressed=true]{outline:1px solid #799deb}aside{border-left:1px solid #29292c;padding:24px;overflow:auto}article{border-top:1px solid #29292c;padding:18px 0;margin-top:18px}article p{margin:8px 0 0}footer{border-top:1px solid #29292c}#rail{display:flex;gap:4px;width:120px}i{height:4px;flex:1;border-radius:2px}.done{color:#4cc38a}.active{color:#9db4f0}.wait{color:#d9a441}.fail{color:#eb6b66}.idle{color:#a1a1a6}@media(max-width:950px){main{display:block;height:auto}aside{border-top:1px solid #29292c}section{place-items:start center}#map{margin:auto}}
+
+.node{height:184px;gap:2px}
+.prices{border-top:1px solid #ffffff20;padding-top:6px;display:grid;gap:3px}
+.prices small{display:flex;justify-content:space-between}
+.prices code{color:#ededed}
+.sent{stroke:#5674af}
+.live{stroke:#9db4f0;stroke-dasharray:5 5;animation:flow .6s linear infinite}
+@keyframes flow{to{stroke-dashoffset:-10}}
+.packet{fill:#dce7ff;stroke:#3a62c8;animation:transfer 1.25s linear infinite}
+@keyframes transfer{to{offset-distance:100%}}
+@media(prefers-reduced-motion:reduce){.live{animation:none}.packet{display:none}}
+</style>
+<nav><small>Ubyss / Design preview</small><span class="end">Sample run</span><button id="play" onclick="replay()">Replay flow</button><div id="states"></div></nav>
+<header><h2>Compare solar panel suppliers</h2><span class="end" id="rail"></span><code id="count"></code></header>
+<header><b id="now"></b><small id="next"></small><button class="end" onclick="selectStep(current)">Show current step</button></header>
+<main><section aria-label="Task flow"><div id="map"></div></section><aside aria-live="polite"></aside></main>
+<footer>Run history <code id="history"></code></footer>
+<script>
+const $=id=>document.getElementById(id)
+const names=['Research','Check costs','Compare','Review']
+const agents=['Scout · Search','Analyst · Pricing API','Editor · Language model','Ana Ruiz · Approval']
+const outputs=['12 quotes from 3 markets','9 prices normalized','3 suppliers shortlisted','Approved by Ana Ruiz']
+const details=['Four quotes per market. Each quote includes a supplier, capacity and warranty.','Converted nine quotes to USD per watt. Three quotes lacked delivery fees.','Sol A leads at $0.28/W. Sol B offers a longer warranty at $0.31/W. Sol C ships fastest at $0.33/W.','Ana approved the comparison for the purchasing team.']
+const modes=['Running','Retry','Approval','Complete']
+const status=[['done','done','active','idle'],['done','fail','idle','idle'],['done','done','done','wait'],['done','done','done','done']]
+const words={done:'✓ Done',active:'◌ Running',idle:'Queued',wait:'Waiting',fail:'Retry scheduled'}
+
+const estimates=[7,2,12,0], actual=[6,2,10,0]
+const usd=n=>'$'+(n/1000).toFixed(3)
+function costs(i,s){
+  const label=s==='done'?'Actual':s==='active'||s==='fail'?'So far':'Actual'
+  const amount=s==='done'?actual[i]:s==='active'?4:s==='fail'?0:null
+  return '<div class="prices"><small>Estimate<code>'+usd(estimates[i])+'</code></small><small>'+label+'<code>'+(amount===null?'—':usd(amount))+'</code></small></div>'
+}
+let mode,current,selected,timer
+function stop(){
+  clearTimeout(timer)
+  timer=null
+  $('play').textContent='Replay flow'
+}
+function replay(){
+  if(timer){stop();render(mode);return}
+  $('play').textContent='Stop replay'
+  const frames=[[0,2300,[0,1]],[0,1800,[]],[2,2000,[2]],[2,1700,[]],[3,0,[]]]
+  function advance(){
+    const [state,delay,edges]=frames.shift()
+    render(state,edges)
+    if(delay) timer=setTimeout(advance,delay)
+    else stop()
+  }
+  advance()
+}
+
+function render(m,edges=[]){
+mode=m;current=[2,1,3,3][m]
+$('states').innerHTML=modes.map((v,i)=>'<button aria-pressed="'+(i===m)+'" onclick="stop();render('+i+')">'+v+'</button>').join(' ')
+$('now').textContent=['Comparing 9 quotes','Pricing service unavailable','Waiting on Ana Ruiz','Comparison approved'][m]
+$('next').textContent=['Next, Ana reviews the shortlist.','Retry in 8s. Comparison needs the price list.','The shortlist is ready for review.','All four steps finished.'][m]
+$('history').textContent=['00:08  Research finished   →   00:14  Prices ready   →   00:15  Comparison started','00:08  Research finished   →   00:12  Pricing request timed out','00:24  Shortlist ready   →   00:25  Review requested','00:25  Review requested   →   02:08  Ana approved'][m]
+$('count').textContent=[2,1,3,4][m]+' / 4 done   ·   '+['18s','12s','1m 04s','2m 08s'][m]+' · Estimate '+usd(estimates.reduce((a,b)=>a+b))+(m===3?' · Actual ':' · So far ')+usd(status[m].reduce((sum,s,i)=>sum+(s==='done'?actual[i]:s==='active'?4:0),0))
+$('rail').innerHTML=status[m].map(s=>'<i style="background:'+({done:'#3a62c8',idle:'#39393e',active:'#9db4f0',fail:'#eb6b66',wait:'#d9a441'})[s]+'"></i>').join('')
+let paths=['M224 101 C260 101 250 190 276 190','M224 319 C260 319 250 230 276 230','M484 210 H536']
+$('map').innerHTML='<svg viewBox="0 0 760 420" aria-hidden="true">'+paths.map((d,i)=>{
+  const moving=edges.includes(i)
+  const sent=i===2?m>=2:m!==1
+  return '<path class="'+(moving?'live':sent?'sent':'')+'" d="'+d+'"/>'+
+    (moving?'<circle class="packet" r="4" style="offset-path:path(&quot;'+d+'&quot;)"/>':'')
+}).join('')+'<path d="M268 184l7 6-7 6m0 28 7 6-7 6m260-32 7 6-7 6"/></svg>'
+names.forEach((name,i)=>{
+const s=status[m][i],node=document.createElement('button')
+node.className='node';node.style.left=[16,16,276,536][i]+'px';node.style.top=[9,227,118,118][i]+'px'
+node.innerHTML='<span class="'+s+'">'+words[s]+'</span><b>'+name+'</b><small>'+agents[i]+'</small><small>'+(s==='done'?outputs[i]:({idle:i===2?'Needs prices':'Needs shortlist',active:'Ranking supplier 6 of 9',wait:'3 suppliers to review',fail:'Timeout · attempt 1'})[s])+'</small>'
+node.innerHTML+=costs(i,s)
+node.onclick=()=>selectStep(i);$('map').append(node)
+})
+selectStep(current)
+}
+function selectStep(i){
+selected=i;document.querySelectorAll('.node').forEach((el,j)=>el.setAttribute('aria-pressed',i===j))
+const s=status[mode][i]
+document.querySelector('aside').innerHTML='<small>Step '+(i+1)+' of 4</small><h2>'+names[i]+'</h2><p>'+agents[i]+'</p><article>Input<p>'+['Supplier brief · 3 markets','Supplier price sheets','Research + normalized prices','Comparison shortlist'][i]+'</p></article><article>'+(s==='active'?'Live output':s==='fail'?'Attempt 1':'Result')+'<p>'+({active:'Sol A leads at $0.28/W. Checking warranty terms for the remaining suppliers…',done:details[i],wait:'Ana can approve the shortlist or request changes.',fail:'The pricing service timed out. Research is saved. Only this step will retry.',idle:'Waiting for upstream results.'})[s]+'</p></article><article>Step cost'+costs(i,s)+'</article>'
+}
+render(0)
+</script></html>

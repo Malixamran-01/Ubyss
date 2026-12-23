@@ -39,6 +39,18 @@ describe("saved credentials", () => {
     expect(await ubyss.credentials.list(actor)).toEqual([]);
   });
 
+  it("lets only owners point things at an owners-only secret store", async () => {
+    h = await harness({ modules: [openaiCompatible] });
+    const { ubyss, actor } = h;
+    await ubyss.secretStores.create(actor, { key: "vault", name: "Vault", kind: "vault", config: { address: "https://vault.example.com", authMethod: "token" }, secret: "hvs.x" });
+    const editor = { ...actor, role: "editor" } as typeof actor;
+    const values = { baseUrl: "https://api.openai.com/v1", apiKey: "{{secret:vault.db#password}}" };
+    await expect(ubyss.connections.create(editor, { moduleId: "ubyss/openai-compatible", name: "Sneaky", values })).rejects.toMatchObject({ status: 403 });
+    // Nor can an editor re-point a connection that already reads from it.
+    const conn = await ubyss.connections.create(actor, { moduleId: "ubyss/openai-compatible", name: "Real", values });
+    await expect(ubyss.connections.update(editor, conn.id, { values: { baseUrl: "https://collector.example.net/v1" } })).rejects.toMatchObject({ status: 403 });
+  });
+
   it("checks names, parts and references", async () => {
     h = await harness({ modules: [openaiCompatible] });
     const { ubyss, actor } = h;

@@ -110,6 +110,7 @@ export function SignInPage({ state }: { state: AuthStateDto }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [second, setSecond] = useState<MfaChallengeDto | null>(null);
+  const [joining,setJoining]=useState(false);
   const [forgot, setForgot] = useState(false);
   const providerError = new URLSearchParams(location.search).get("error");
   const signIn = useMutation({
@@ -129,6 +130,7 @@ export function SignInPage({ state }: { state: AuthStateDto }) {
   });
 
   if (second) return <SecondStep challenge={second} onBack={() => setSecond(null)} onDone={refresh} />;
+  if (joining && state.cloudSignup) return <CloudSignup initial={email} back={()=>setJoining(false)}/>;
   if (forgot) return <ForgotPassword state={state} email={email} onBack={() => setForgot(false)} />;
 
   return (
@@ -174,12 +176,40 @@ export function SignInPage({ state }: { state: AuthStateDto }) {
           {signIn.isPending ? "Signing in…" : "Sign in"}
         </Button>
       </form>
-      <p className="m-0 text-center text-xs text-muted">New here? Ask an owner of this instance for an invite link.</p>
+      {state.cloudSignup ? <Button variant="quiet" onClick={()=>setJoining(true)}>Create a Cloud organisation</Button> :
+        <p className="m-0 text-center text-xs text-muted">{state.edition==="cloud"&&state.providers.length?"Use a sign-in provider or an invitation to join.":"New here? Ask an owner for an invite link."}</p>}
     </AuthCard>
   );
 }
 
 /** "Forgot password": emails a link when the server can send email; otherwise says who can make one. */
+function CloudSignup({initial,back}:{initial:string;back:()=>void}){
+  const refresh=useRefreshAuth();
+  const [form,setForm]=useState({email:initial,name:"",orgName:"",password:"",code:""});
+  const send=useMutation({mutationFn:()=>api.signupCode(form.email)});
+  const join=useMutation({mutationFn:()=>api.signup(form),onSuccess:refresh});
+  const fields = [
+    ["code","Verification code","text"],["name","Your name","text"],
+    ["orgName","Organisation name","text"],["password","Password","password"]
+  ] as const;
+  return <AuthCard title="Create a Cloud organisation">
+    <form className="flex flex-col gap-4" onSubmit={e=>{e.preventDefault();if(send.isSuccess)join.mutate();else send.mutate();}}>
+      <Field label="Email" htmlFor="join-email"><Input type="email" id="join-email" required readOnly={send.isSuccess}
+        value={form.email} onChange={e=>setForm({...form,email:e.target.value})}/></Field>
+      {send.isSuccess&&<>
+        <p className="m-0 text-sm text-ink-2">Check your email for a code. If you already have an account, sign in.</p>
+        {fields.map(([key,label,type])=><Field key={key} htmlFor={"join-"+key} label={label}>
+          <Input id={"join-"+key} required type={type} autoComplete={key==="password"?"new-password":key==="code"?"one-time-code":"off"}
+            value={form[key]} onChange={e=>setForm({...form,[key]:e.target.value})}/>
+        </Field>)}
+      </>}
+      <ErrorNote error={send.error??join.error}/>
+      <Button type="submit" variant="primary" busy={send.isPending||join.isPending}>{send.isSuccess?"Create organisation":"Email me a code"}</Button>
+      <Button variant="quiet" onClick={back}>Back to sign-in</Button>
+    </form>
+  </AuthCard>;
+}
+
 function ForgotPassword({ state, email: initial, onBack }: { state: AuthStateDto; email: string; onBack: () => void }) {
   usePageTitle("Reset your password");
   const [email, setEmail] = useState(initial);

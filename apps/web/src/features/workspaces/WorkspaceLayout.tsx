@@ -75,7 +75,7 @@ export function WorkspaceLayout() {
     );
   }
   const w = ws.data;
-  const done = tasks.data?.filter((t) => t.status === "succeeded").length ?? 0;
+
   const base = `/workspaces/${w.id}`;
   // Work first: Team and Settings live behind the settings button, and show as a tab only while open.
   const tabs = [
@@ -86,7 +86,7 @@ export function WorkspaceLayout() {
       count: w.taskTypes.length,
       icon: <WorkflowIcon />,
     },
-    { to: "library", label: "Library", count: done, icon: <LibraryIcon /> },
+    { to: "library", label: "Library", icon: <LibraryIcon /> },
     { to: "activity", label: "Activity", icon: <ActivityIcon /> },
     ...(pathname.startsWith(`${base}/team`)
       ? [{ to: "team", label: "Team", icon: <TeamIcon /> }]

@@ -1,3 +1,5 @@
+import type { Mailer } from "./notifications";
+import { Plans } from "./plans";
 import { createHash, randomBytes, scrypt as scryptCb, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import { newId, type InviteDto, type MeDto, type MemberDto, type MfaChallengeDto, type MfaMethod, type TokenDto } from "@ubyss/contract";
@@ -18,6 +20,8 @@ import type { SecondFactors } from "./mfa";
 const scrypt = promisify(scryptCb) as (pw: string, salt: Buffer, keylen: number, opts: { N: number; r: number; p: number; maxmem: number }) => Promise<Buffer>;
 const SCRYPT = { N: 16384, r: 8, p: 1, keylen: 64 };
 export const SESSION_DAYS = 30;
+/** An embedded sign-in lasts as long as its cookie. */
+export const EMBED_SESSION_HOURS = 12;
 const INVITE_DAYS = 7;
 export const MIN_PASSWORD = 10;
 
@@ -70,7 +74,11 @@ export class Accounts {
   /** Lets people whose verified email is on these domains join the first org as viewers without an invite. */
   private readonly signupDomains: string[];
 
-  constructor(db: Db, opts: { signupDomains?: string[]; mfa?: SecondFactors } = {}) {
+  private readonly plans: Plans;
+  private readonly mailer: Mailer | undefined;
+  constructor(db: Db, opts: { signupDomains?: string[]; mfa?: SecondFactors; plans?: Plans; mailer?: Mailer | undefined } = {}) {
+    this.plans = opts.plans ?? new Plans(db,"local");
+    this.mailer = opts.mailer;
     this.db = db;
     this.mfa = opts.mfa;
     this.signupDomains = (opts.signupDomains ?? []).map((d) => d.toLowerCase());
@@ -104,11 +112,48 @@ export class Accounts {
         await q.query(`insert into users (id, email, name, password_hash) values ($1, $2, $3, $4)`, [ids.userId, normEmail(input.email), input.name.trim(), passwordHash]);
         await q.query(`insert into memberships (org_id, user_id, role) values ($1, $2, 'owner')`, [ids.orgId, ids.userId]);
       }
+      await this.plans.provision(q, ids.orgId);
       if (input.orgName?.trim()) await q.query(`update orgs set name = $2 where id = $1`, [ids.orgId, input.orgName.trim()]);
       await audit(q, { orgId: ids.orgId, userId: ids.userId }, "instance.setup", ids.userId, {});
       return ids;
     });
     return this.startSession(userId, orgId, meta);
+  }
+
+  get cloudSignup() { return this.plans.edition === "cloud" && !!this.mailer; }
+
+  async requestSignup(raw: string) {
+    if (!this.cloudSignup || await this.setupRequired()) throw notFound("Registration");
+    const email = normEmail(raw);
+    const code = randomBytes(12).toString("hex");
+    await this.db.query("delete from cloud_signup where expires_at <= now()");
+    const sent = await this.db.query(`insert into cloud_signup(email,code_hash,expires_at)
+      select $1,$2,now()+interval '20 minutes' where not exists(select 1 from users where email=$1)
+      on conflict(email) do update set code_hash=excluded.code_hash,expires_at=excluded.expires_at
+      where cloud_signup.expires_at <= now()+interval '19 minutes' returning email`,[email,sha256(code)]);
+    if (!sent.length) return;
+    const text = "Your Ubyss Cloud sign-up code is " + code + ". It expires in 20 minutes.";
+    await this.mailer!.send({to:email,subject:"Confirm your email for Ubyss Cloud",text,html:`<p>${text}</p>`});
+  }
+
+  async signup(input: {name:string;email:string;password:string;orgName:string;code:string}, meta:SessionMeta={}) {
+    if (!this.cloudSignup || await this.setupRequired()) throw notFound("Registration");
+    const errors = [...this.checkProfile(input.name,input.email),...checkPassword(input.password)];
+    if (!input.orgName.trim()) errors.push("Organisation name is required.");
+    if (errors.length) throw invalid(errors);
+    const email = normEmail(input.email);
+    const userId = newId();
+    const password = await hashPassword(input.password);
+    const org = await this.db.tx(async q=>{
+      const valid = await q.query("delete from cloud_signup where email=$1 and code_hash=$2 and expires_at>now() returning email",
+        [email,sha256(input.code.trim())]);
+      if (!valid.length) throw invalid(["Check your code or request a new one."]);
+      const created = await q.query("insert into users(id,email,name,password_hash) values($1,$2,$3,$4) on conflict do nothing returning id",
+        [userId,email,input.name.trim(),password]);
+      if (!created.length) throw conflict("Sign in to your existing account.");
+      return this.newOrganisation(q,userId,input.orgName);
+    });
+    return this.startSession(userId,org.id,meta);
   }
 
   // ------------------------------------------------------------- sign-in
@@ -170,15 +215,18 @@ export class Accounts {
           [email],
         );
         const domain = email.split("@")[1] ?? "";
-        const [firstOrg] = await q.query<{ id: string }>(`select id from orgs order by created_at limit 1`);
-        if (!invite && !(this.signupDomains.includes(domain) && firstOrg)) {
+        const [firstOrg] = this.plans.edition === "cloud" ? [] : await q.query<{ id: string }>(`select id from orgs order by created_at limit 1`);
+        if (!invite && this.plans.edition === "local" && !(this.signupDomains.includes(domain) && firstOrg)) {
           throw new UbyssError(403, "No invite", `There is no invite for ${email}. Ask an owner to invite you.`);
         }
         id = newId();
         await q.query(`insert into users (id, email, name) values ($1, $2, $3)`, [id, email, identity.name?.trim() || email.split("@")[0]]);
         if (invite) {
+          await this.plans.requireRoom(q, invite.org_id, "seats", 1, id);
           await q.query(`insert into memberships (org_id, user_id, role) values ($1, $2, $3) on conflict do nothing`, [invite.org_id, id, invite.role]);
           await q.query(`update invites set accepted_at = now(), accepted_by = $2 where id = $1`, [invite.id, id]);
+        } else if (this.plans.edition === "cloud") {
+          await this.newOrganisation(q,id,"My organisation");
         } else {
           await q.query(`insert into memberships (org_id, user_id, role) values ($1, $2, 'viewer') on conflict do nothing`, [firstOrg!.id, id]);
         }
@@ -198,26 +246,50 @@ export class Accounts {
    * Sign in someone the product embedding Ubyss vouches for (MVP item 52): its server signed who they are. A new
    * person joins with the role it names (never owner); an existing one keeps the role they have.
    */
-  async signInEmbedded(claim: { email: string; name?: string; role?: string; orgId?: string }, meta: SessionMeta = {}): Promise<{ token: string; principal: Principal }> {
+  /**
+   * Sign in someone an embedding product vouches for (MVP item 52). Only accounts made this way can sign in this way:
+   * the product names its own user (sub, else the email), and that identity is kept. An account that signs in
+   * any other way (a password, a passkey, single sign-on), an owner, or one with an authenticator app is refused,
+   * so the embedding secret can never open an account it did not make.
+   */
+  async signInEmbedded(claim: { email: string; subject?: string; name?: string; role?: string; orgId?: string }, meta: SessionMeta = {}): Promise<{ token: string; principal: Principal }> {
+    if (this.plans.edition === "cloud" && !claim.orgId) throw invalid(["Cloud sign-in requires an organisation."]);
     const email = normEmail(claim.email);
+    const subject = (claim.subject?.trim() || email).slice(0, 200);
     const role = (["viewer", "runner", "editor"] as const).find((r) => r === claim.role) ?? "runner";
+    const refused = (why: string) => new UbyssError(403, "Sign-in failed", why);
     const { userId, orgId } = await this.db.tx(async (q) => {
       const [org] = claim.orgId
         ? await q.query<{ id: string }>(`select id from orgs where id::text = $1`, [claim.orgId])
         : await q.query<{ id: string }>(`select id from orgs order by created_at limit 1`);
-      if (!org) throw new UbyssError(403, "Sign-in failed", "The organisation named in the sign-in doesn't exist.");
-      const [existing] = await q.query<{ id: string }>(`select id from users where email = $1`, [email]);
-      let id = existing?.id;
+      if (!org) throw refused("The organisation named in the sign-in doesn't exist.");
+      const [linked] = await q.query<{ user_id: string }>(`select user_id from identities where provider = 'embed' and subject = $1`, [subject]);
+      let id = linked?.user_id;
       if (!id) {
+        const [existing] = await q.query<{ id: string }>(`select id from users where email = $1`, [email]);
+        if (existing) throw refused("This email belongs to an account that signs in another way, so the embedding product can't sign in as it.");
         id = newId();
         await q.query(`insert into users (id, email, name) values ($1, $2, $3)`, [id, email, claim.name?.trim().slice(0, 100) || email.split("@")[0]]);
+        await q.query(`insert into identities (id, user_id, provider, subject, email) values ($1, $2, 'embed', $3, $4)`, [newId(), id, subject, email]);
       }
+      // Made by embedding, but since given another way in or a stronger role: then embedding may not open it.
+      const [other] = await q.query<{ n: string }>(
+        `select (select count(*) from users where id = $1 and password_hash is not null)
+               + (select count(*) from identities where user_id = $1 and provider <> 'embed')
+               + (select count(*) from passkeys where user_id = $1)
+               + (select count(*) from user_totp where user_id = $1 and enabled_at is not null) as n`,
+        [id],
+      );
+      if (Number(other?.n ?? 0) > 0) throw refused("This account signs in another way now, so the embedding product can't sign in as it.");
+      await this.plans.requireRoom(q, org.id, "seats", 1, id);
       await q.query(`insert into memberships (org_id, user_id, role) values ($1, $2, $3) on conflict do nothing`, [org.id, id, role]);
+      const [m] = await q.query<{ role: string }>(`select role from memberships where org_id = $1 and user_id = $2`, [org.id, id]);
+      if (m?.role === "owner") throw refused("Owners sign in themselves, not through an embedding product.");
       return { userId: id, orgId: org.id };
     });
     const [user] = await this.db.query<{ disabled_at: Date | null }>(`select disabled_at from users where id = $1`, [userId]);
-    if (user?.disabled_at) throw new UbyssError(403, "Sign-in failed", "This account is turned off.");
-    const session = await this.startSession(userId, orgId, meta);
+    if (user?.disabled_at) throw refused("This account is turned off.");
+    const session = await this.startSession(userId, orgId, meta, EMBED_SESSION_HOURS);
     await audit(this.db, { orgId, userId }, "user.sign_in", userId, { method: "embed", ip: meta.ip ?? null });
     return session;
   }
@@ -231,11 +303,18 @@ export class Accounts {
     return m.org_id;
   }
 
-  private async startSession(userId: string, orgId: string, meta: SessionMeta): Promise<{ token: string; principal: Principal }> {
+  /** Mark an embedded sign-in token used, in the database every process shares. False when it already was. */
+  async useEmbedToken(once: string, expSeconds: number): Promise<boolean> {
+    await this.db.query(`delete from embed_tokens where until < now()`);
+    const rows = await this.db.query(`insert into embed_tokens (id, until) values ($1, to_timestamp($2)) on conflict do nothing returning id`, [once, expSeconds]);
+    return rows.length > 0;
+  }
+
+  private async startSession(userId: string, orgId: string, meta: SessionMeta, hours = SESSION_DAYS * 24): Promise<{ token: string; principal: Principal }> {
     const token = newSecret("");
     await this.db.query(
-      `insert into sessions (id, user_id, org_id, token_hash, expires_at, user_agent, ip) values ($1, $2, $3, $4, now() + ($5::int * interval '1 day'), $6, $7)`,
-      [newId(), userId, orgId, sha256(token), SESSION_DAYS, meta.userAgent?.slice(0, 300) ?? null, meta.ip ?? null],
+      `insert into sessions (id, user_id, org_id, token_hash, expires_at, user_agent, ip) values ($1, $2, $3, $4, now() + ($5::int * interval '1 hour'), $6, $7)`,
+      [newId(), userId, orgId, sha256(token), hours, meta.userAgent?.slice(0, 300) ?? null, meta.ip ?? null],
     );
     await this.db.query(`update users set last_sign_in_at = now() where id = $1`, [userId]);
     const principal = await this.principalFor(userId, orgId, null, "session");
@@ -323,13 +402,17 @@ export class Accounts {
 
   async createOrg(p: Principal, name: string): Promise<{ id: string; name: string }> {
     if (!name?.trim()) throw invalid(["Name is required."]);
+    return this.db.tx(q=>this.newOrganisation(q,p.userId,name));
+  }
+
+  private async newOrganisation(q: Queryable, userId: string, raw: string) {
+    const name = raw.trim().slice(0,120);
     const id = newId();
-    await this.db.tx(async (q) => {
-      await q.query(`insert into orgs (id, name) values ($1, $2)`, [id, name.trim().slice(0, 120)]);
-      await q.query(`insert into memberships (org_id, user_id, role) values ($1, $2, 'owner')`, [id, p.userId]);
-      await audit(q, { orgId: id, userId: p.userId }, "org.created", id, {});
-    });
-    return { id, name: name.trim() };
+    await q.query("insert into orgs(id,name) values ($1,$2)",[id,name]);
+    await this.plans.provision(q,id);
+    await q.query("insert into memberships(org_id,user_id,role) values($1,$2,'owner')",[id,userId]);
+    await audit(q,{orgId:id,userId},"org.created",id,{});
+    return {id,name};
   }
 
   /** Point a browser session at another org the user belongs to. */
@@ -474,6 +557,7 @@ export class Accounts {
         userId = newId();
         await q.query(`insert into users (id, email, name, password_hash) values ($1, $2, $3, $4)`, [userId, email, input.name!.trim(), await hashPassword(input.password!)]);
       }
+      await this.plans.requireRoom(q, inv.org_id, "seats", 1, userId);
       await q.query(`insert into memberships (org_id, user_id, role) values ($1, $2, $3) on conflict (org_id, user_id) do nothing`, [inv.org_id, userId, inv.role]);
       await q.query(`update invites set accepted_at = now(), accepted_by = $2 where id = $1`, [inv.id, userId]);
       await audit(q, { orgId: inv.org_id, userId }, "invite.accepted", inv.id, { role: inv.role });

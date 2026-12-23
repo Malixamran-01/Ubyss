@@ -661,7 +661,7 @@ function Connect({
             type="button"
             variant="primary"
             className="flex-1"
-            disabled={busy}
+            busy={busy}
             onClick={() => signIn.mutate()}
           >
             {signIn.isPending
@@ -673,8 +673,9 @@ function Connect({
             type="submit"
             variant="primary"
             className="flex-1"
+            busy={busy}
             disabled={
-              busy || missingEndpoint || (gmail && !gmailEnabled) ||
+              missingEndpoint || (gmail && !gmailEnabled) ||
               (local && !picked.size && !result) ||
               (planBridge && !entered.device)
             }
@@ -946,7 +947,7 @@ function AddOwn({
           type="submit"
           variant="primary"
           className="flex-1"
-          disabled={save.isPending}
+          busy={save.isPending}
         >
           {save.isPending ? "Adding…" : "Add to your catalogue"}
         </Button>
@@ -1185,7 +1186,7 @@ export function PluginCatalog({
       {header}
       <div className="flex shrink-0 flex-col gap-3 border-b border-line px-6 py-4">
         <div className="flex flex-wrap items-center gap-3">
-          <label className="relative min-w-[220px] flex-1">
+          <label className="orbit-search relative min-w-[220px] flex-1">
             <span className="sr-only">Search apps</span>
             <Icons.SearchIcon
               className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted"
@@ -1269,9 +1270,18 @@ export function PluginCatalog({
               ) : null}
             </div>
           ) : null}
+          {list.isFetching && !plugins.length && (
+            <div role="status" aria-label="Loading connections" className="orbit-placeholder grid gap-3 p-1 sm:grid-cols-2">
+              {[0,1,2,3].map(i=><div key={i} aria-hidden className="flex flex-col gap-3 rounded-xl border border-line p-4">
+                <span className="h-4 w-2/5 rounded bg-raised" />
+                <span className="h-3 w-4/5 rounded bg-raised" />
+                <span className="h-3 w-1/3 rounded bg-raised" />
+              </div>)}
+            </div>
+          )}
           <ul
             aria-label="Apps"
-            className="m-0 grid list-none grid-cols-1 gap-3 p-1 sm:grid-cols-2"
+            className="orbit-results m-0 grid list-none grid-cols-1 gap-3 p-1 sm:grid-cols-2"
           >
             {plugins.map((p) => (
               <PluginCard
@@ -1287,7 +1297,7 @@ export function PluginCatalog({
               />
             ))}
           </ul>
-          {list.isFetching ? (
+          {list.isFetching && plugins.length > 0 ? (
             <p className="m-0 px-2.5 py-3 text-[13px] text-muted">
               {source === "directory"
                 ? "Searching the directory…"

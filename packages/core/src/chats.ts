@@ -103,11 +103,17 @@ export class Chats {
     );
     const userId = newId();
     const replyId = newId();
-    await this.db.tx(async (q) => {
-      await q.query(`insert into chat_messages (id, session_id, role, text, status) values ($1, $2, 'user', $3, 'done')`, [userId, sessionId, message]);
-      await q.query(`insert into chat_messages (id, session_id, role, text, status, created_at) values ($1, $2, 'assistant', '', 'pending', now() + interval '1 millisecond')`, [replyId, sessionId]);
-      await q.query(`update chat_sessions set last_at = now() where id = $1`, [sessionId]);
-    });
+    // One answer pending per conversation, held by a unique index, so two quick messages can't both go through.
+    await this.db
+      .tx(async (q) => {
+        await q.query(`insert into chat_messages (id, session_id, role, text, status) values ($1, $2, 'user', $3, 'done')`, [userId, sessionId, message]);
+        await q.query(`insert into chat_messages (id, session_id, role, text, status, created_at) values ($1, $2, 'assistant', '', 'pending', now() + interval '1 millisecond')`, [replyId, sessionId]);
+        await q.query(`update chat_sessions set last_at = now() where id = $1`, [sessionId]);
+      })
+      .catch((err: { code?: string }) => {
+        if (err?.code === "23505") throw new UbyssError(409, "Still answering", "Wait for the answer before writing again.");
+        throw err;
+      });
     const fail = (error: string) => this.db.query(`update chat_messages set status = 'failed', error = $2 where id = $1`, [replyId, error.slice(0, 500)]);
     const roleKey = row.chat.roleKey;
     if (roleKey) {
@@ -120,7 +126,8 @@ export class Chats {
     } else {
       const history = past.map((m) => `${m.role === "user" ? "Visitor" : "Reply"}: ${m.text}`).join("\n\n");
       const started = await this.triggers.chatEvent(row, { message, history, session: sessionId }).catch(() => ({ runId: null, reason: "The chat could not start a task" }));
-      if (started.runId) await this.db.query(`update chat_messages set run_id = $2 where id = $1`, [replyId, started.runId]);
+      // Both sides of the exchange belong to the task, so its retention clears them too (MVP item 44).
+      if (started.runId) await this.db.query(`update chat_messages set run_id = $2 where id = $1 or id = $3`, [replyId, started.runId, userId]);
       else await fail(started.reason?.includes("hour") ? "Too many messages right now. Try again later" : "No answer this time. Try again");
     }
     return this.messages(token, sessionId, secret);

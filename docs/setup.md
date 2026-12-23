@@ -200,7 +200,9 @@ npm run dev:web
 | `UBYSS_METRICS_TOKEN` | none (`/metrics` off) | Bearer token for Prometheus at `/metrics`: runs, queue, failures and spend, the same from any process |
 | `UBYSS_RUN_RETENTION_DAYS` | none (kept) | Remove the contents of finished tasks after this many days, for task types without an age of their own. Cost, timings and steps stay |
 | `UBYSS_LOG_STREAM_PRIVATE_HOSTS` | none | Hosts on a private network that log streams may send to, comma-separated, or `*` |
-| `UBYSS_SECRET_STORE_PRIVATE_HOSTS` | none | Hosts on a private network that secret stores may be on (a Vault or 1Password Connect beside Ubyss), comma-separated, or `*` |
+| `UBYSS_SECRET_STORE_PRIVATE_HOSTS` | none | Hosts on a private network that secret stores may be on (a Vault or 1Password Connect beside Ubyss), comma-separated, or `*`. Only these may use plain http |
+| `UBYSS_PRIVATE_EGRESS` | `all` (self-hosted), `none` (cloud) | Private-network hosts that modules may reach, comma-separated; `all` or `none`. Cloud metadata addresses are never reachable |
+| `UBYSS_STARTER_DAILY_USD` | none (no cap) | What all organisations together may spend on starter keys in a day |
 | `UBYSS_SECRET_STORE_REFRESH` | `300` | Seconds before a value from a secret store is read again (30 at least) |
 | `UBYSS_BRAND_NAME` | `Ubyss` | The name the app shows: sign-in, sidebar, window titles |
 | `UBYSS_BRAND_LOGO` | the Ubyss mark | An https or `data:` URL, or a .png, .svg, .jpg or .webp file (256 KB at most) |
@@ -248,9 +250,11 @@ repository's contents.
 Set `UBYSS_BRAND_*` for the name, logo and accent, `UBYSS_EMBED_ORIGINS` for the sites that may frame the app,
 and `UBYSS_EMBED_SECRET` for one-click sign-in from your product. Your server makes an HS256 JWT with
 `{ email, name?, role?: "viewer" | "runner" | "editor", org?, iat, exp, jti }` (at most 10 minutes, each used once)
-and opens `<UBYSS_PUBLIC_URL>/v1/auth/embed?token=<jwt>&to=/inbox` in the frame. Over https the session cookie is
-`SameSite=None; Partitioned`, so it works inside another site. A new person joins with the role named (runner by
-default, never owner).
+and posts it as a form (`token` and `to`) to `<UBYSS_PUBLIC_URL>/v1/auth/embed` in the frame; a GET with
+`?token=<jwt>&to=/inbox` also works but puts the token in logs. Over https the session cookie is
+`SameSite=None; Partitioned` and lasts 12 hours. A new person joins with the role named (runner by default, never
+owner). Embedding signs in only people it created: an email that already belongs to someone who signs in another way,
+or who has a password, passkey or second factor, is refused.
 
 ## Check it
 
@@ -326,3 +330,13 @@ OpenAI GPT-Transcribe, ElevenLabs Scribe v3 and v2, Deepgram Nova-3 and Sarvam S
 The server administrator enables the Gmail API in Google Cloud, configures the consent audience and creates a web OAuth client. Register the exact callback shown in Connections, normally `http://localhost:8787/v1/oauth/callback` locally. Set `UBYSS_GMAIL_CLIENT_ID` and `UBYSS_GMAIL_CLIENT_SECRET` in the server environment (Compose reads `.env`) and recreate the service. For a testing audience, add the Google account as a test user. See [Google OAuth setup](https://developers.google.com/identity/protocols/oauth2/web-server) and [Gmail scope verification](https://developers.google.com/workspace/gmail/api/auth/scopes). The read-only scope is restricted and grants mailbox-wide read access. Ubyss checks the account profile and pending approval threads. The send scope allows sending mail.
 
 In Connections, choose Gmail and Sign in with Google. Workflows can use the personal `send_email` tool with `to`, `subject` and `text`. For approvals add Gmail in workspace Settings under Channels, select Approvals and save. Reply directly from that same account with `okay` or `reject` alone. Ubyss checks the Sent reply and your workspace permissions. Incoming email cannot start tasks.
+
+## Editions
+
+Leave UBYSS_EDITION unset for Local. Use UBYSS_EDITION=cloud on every API and worker process of a separate hosted deployment. Keep separate databases and file volumes. The desktop client uses the edition of its server.
+
+Complete the initial owner setup before opening registration. Set UBYSS_SMTP_URL and UBYSS_MAIL_FROM to enable Cloud email registration. A code expires after 20 minutes. Registration creates a separate organisation. Use an invitation to join an existing one.
+
+Owners can open Settings → Plan and usage. Cloud Free starts automatically. The server enforces monthly production runs, concurrent root tasks, active seats, stored bytes, individual file size and active public links. New tasks queue at the concurrency limit. Other limits reject new usage and preserve existing work. Editor tests do not consume monthly production runs. Connected storage is counted separately. There is no automatic billing. Configured workspace budgets, file limits and provider costs still apply. Local reports current calendar month activity from retained tasks. Cloud records production root runs separately from editor tests on the organisation's UTC monthly anniversary.
+
+Before switching an existing installation, restore a backup into an isolated deployment, including file storage. Start there with Cloud enabled, check each organisation's report against its tasks, open existing files and verify there are no missing records. Initialisation imports retained root runs for the current period. Restore records only fills gaps for retained runs. Deleted historical tasks cannot be reconstructed from a Local database. Switching back to Local leaves Cloud records intact.

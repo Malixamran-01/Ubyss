@@ -12,7 +12,7 @@ import { useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { api } from "../../lib/api";
 import { ago } from "../../lib/format";
-import { Button, Card, ChoiceMenu, CloseButton, cx, ErrorLine, ErrorNote, Field, Info, Input, LoadingScreen, type MenuItem, Modal, MoreButton, Textarea, useContextMenu } from "../../ui";
+import { Button, Card, ChoiceMenu, CloseButton, cx, ErrorLine, ErrorNote, Field, Info, Input, LoadingScreen, type MenuItem, Modal, MoreButton, Segmented, Textarea, useContextMenu } from "../../ui";
 import { confirmAction } from "../../ui/confirm";
 import * as Icons from "../../ui/icons";
 
@@ -94,7 +94,7 @@ function StoreRow({ s, first, onEdit }: { s: SecretStoreDto; first: boolean; onE
       <span className="flex min-w-0 flex-col gap-0.5 py-3">
         <span className="truncate text-ink">{s.name}</span>
         <span className="truncate text-[13px] text-muted">
-          {KIND_NAME[s.kind]} · <span className="font-mono">{s.key}</span>
+          {KIND_NAME[s.kind]} · <span className="font-mono">{s.key}</span> · {s.usableBy === "editors" ? "Editors too" : "Owners only"}
         </span>
       </span>
       <span className="text-[13px] text-ink-2 max-md:hidden">
@@ -149,10 +149,11 @@ function StoreDialog({ editing, onClose }: { editing: SecretStoreDto | null; onC
   const [key, setKey] = useState(editing?.key ?? "");
   const [config, setConfig] = useState<Record<string, string>>(editing?.config ?? { authMethod: "token" });
   const [secret, setSecret] = useState("");
+  const [usableBy, setUsableBy] = useState<"owners" | "editors">(editing?.usableBy ?? "owners");
   const save = useMutation({
     mutationFn: () => {
       const cfg = Object.fromEntries(spec.fields.map((f) => [f.key, (config[f.key] ?? "").trim()]).filter(([, v]) => v));
-      const body = { name: name.trim() || spec.name, config: cfg, ...(secret.trim() ? { secret: secret.trim() } : {}) };
+      const body = { name: name.trim() || spec.name, config: cfg, usableBy, ...(secret.trim() ? { secret: secret.trim() } : {}) };
       return editing ? api.updateSecretStore(editing.id, body) : api.createSecretStore({ ...body, kind, key: key.trim() || kind });
     },
     onSuccess: () => {
@@ -238,6 +239,20 @@ function StoreDialog({ editing, onClose }: { editing: SecretStoreDto | null; onC
                 onChange={(e) => setSecret(e.target.value)}
               />
             )}
+          </Field>
+          <Field
+            label="Who can use it"
+            help="Owners only: only owners can point connections and credentials at it, or change ones that read from it. Editors too: editors can as well, and can list its names"
+          >
+            <Segmented
+              label="Who can use it"
+              value={usableBy}
+              onChange={setUsableBy}
+              options={[
+                { value: "owners", label: "Owners only" },
+                { value: "editors", label: "Editors too" },
+              ]}
+            />
           </Field>
           <ErrorNote error={save.error} />
         </div>

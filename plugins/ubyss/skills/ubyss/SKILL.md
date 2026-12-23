@@ -130,7 +130,8 @@ Worked workflows: [examples/](examples/).
   anywhere yourself, and never call the public reset routes for someone else.
 - **Ask outsiders with an ask step, not an approval.** Customers and suppliers have no account; `"kind": "ask"`
   sends them a one-time reply link by email or to a channel. Ask only addresses the user gave you or the brief
-  holds; never invent recipients.
+  holds; never invent recipients. A task started by a form, chat, webhook, event or channel emails only addresses
+  written in the step or people in the organisation, so put a fixed outside address in `to` itself.
 - **Public addresses are permission.** A form, chat or MCP address starts tasks as the person who made it. Share
   one only where the user said, and set a chat's `origins` to the sites they named.
 - **Feedback is the user's voice.** Send `POST /v1/feedback` only with words the user gave you for it.
@@ -150,3 +151,5 @@ Worked workflows: [examples/](examples/).
 
 Use a wait step to park a task, and a workspace store for non-secret state between runs. Set a workflow rate limit on a connection if its service requires pacing. A background workspace call returns child IDs before their results exist. Check each child separately.
 Treat webhook addresses and signing keys as credentials. Never print them in a task, store or trace. Ask before publishing outside Ubyss. If a write was interrupted, check the provider before resuming it. See the NEFOL example and the recipes.
+
+Owners can check the current organisation with `GET /v1/org/plan`. Cloud enforces plan limits. A full queue waits for capacity. Do not repeat requests rejected for exhausted allowances.

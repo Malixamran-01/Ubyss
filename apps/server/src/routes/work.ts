@@ -1,4 +1,5 @@
 import { codeStepSchema, deciderSchema, PLUGIN_CATEGORIES, VARIABLE_KEY, variableInputSchema, type PluginCategory, type WorkspaceDetailDto } from "@ubyss/contract";
+import { changeLibrary, libraryState } from "@ubyss/core";
 import { credentialInputSchema, credentialPatchSchema, fetchPublic, listCollections, galleryFile, galleryList, UbyssError, LINK_EXPIRY, Logos, MAX_FILE_BYTES, parseListCursor, readFile, saveUpload, workspaceOfFile, type Ubyss, type LogoKind, runSettingsSchema } from "@ubyss/core";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
@@ -597,6 +598,30 @@ export function workRoutes(app: FastifyInstance, ubyss: Ubyss) {
 
   // ------------------------------------------------------------------- tasks
   // A workspace's tasks: every one in progress plus the newest finished ones; `before` (a cursor) pages back through older finished tasks.
+  app.get("/v1/workspaces/:id/library/state", inWs("workspace:read"), async req =>
+    libraryState(ubyss.db, principal(req), wsParam(req)));
+  app.post("/v1/workspaces/:id/library/state", inWs("workspace:read"), async req => {
+    const id = z.uuid();
+    const name = z.string().trim().min(1).max(80);
+    const change = z.discriminatedUnion("action", [
+      z.object({action:z.literal("create"), name, item:z.object({id,taskId:id}).optional()}),
+      z.object({action:z.literal("rename"), id, name}),
+      z.object({action:z.literal("delete"), id}),
+      z.object({action:z.literal("bookmark"), id, taskId:id, value:z.boolean()}),
+      z.object({action:z.literal("move"), id, taskId:id, folder:id.nullable()}),
+      z.object({action:z.literal("import"), ids:z.array(id).min(1).max(500)}),
+    ]).parse(req.body);
+    return changeLibrary(ubyss.db, principal(req), wsParam(req), change);
+  });
+  app.post("/v1/workspaces/:id/library", inWs("workspace:read"), async (req) => {
+    const query = z.object({
+      kind: z.enum(["all", "image", "video", "audio", "file", "text"]),
+      search: z.string().max(256), oldest: z.boolean(),
+      bookmarked: z.boolean().optional(), folder: z.uuid().optional(),
+      offset: z.number().int().nonnegative(),
+    }).parse(req.body);
+    return ubyss.orchestrator.library(principal(req), wsParam(req), query);
+  });
   app.get("/v1/workspaces/:id/tasks", inWs("workspace:read"), async (req) => {
     const q = pageQuery.parse(req.query);
     return ubyss.orchestrator.list(principal(req), wsParam(req), { ...(q.limit ? { limit: q.limit } : {}), ...(q.before ? { before: q.before } : {}) });
@@ -691,7 +716,7 @@ export function workRoutes(app: FastifyInstance, ubyss: Ubyss) {
       uploads.check(`${p.userId}`);
       const { name } = z.object({ name: z.string().max(200).default("file") }).parse(req.query ?? {});
       const data = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
-      const file = await saveUpload(ubyss.db, { orgId: p.orgId, workspaceId: wsParam(req) }, { name, mimeType: String(req.headers["content-type"] ?? ""), data });
+      const file = await ubyss.db.tx(q => saveUpload(q, { plans: ubyss.plans, orgId: p.orgId, workspaceId: wsParam(req) }, { name, mimeType: String(req.headers["content-type"] ?? ""), data }));
       return reply.code(201).send(file);
     });
   });

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { Db } from "@ubyss/db";
 import { z } from "zod";
 import type { Connections } from "./connections";
+import { setStarterDailyCap } from "./budget";
 
 /**
  * Starter connections (MVP item 40): keys the server holds, added to every organisation so models and media work on
@@ -10,6 +11,8 @@ import type { Connections } from "./connections";
  */
 export const starterConfigSchema = z.object({
   allowanceUsd: z.number().min(0).max(1_000).default(1),
+  /** What all organisations together may spend on starter keys in a day, so free sign-ups can't drain them. */
+  dailyCapUsd: z.number().min(0).max(1_000_000).nullable().default(null),
   connections: z
     .array(
       z.object({
@@ -22,24 +25,33 @@ export const starterConfigSchema = z.object({
     .max(20)
     .default([]),
 });
-export type StarterConfig = z.infer<typeof starterConfigSchema>;
+export type StarterConfig = z.input<typeof starterConfigSchema>;
 
 /** Read the starter settings from the environment: UBYSS_STARTER_CONNECTIONS (JSON) and UBYSS_STARTER_ALLOWANCE_USD. */
 export function starterFromEnv(env: NodeJS.ProcessEnv): StarterConfig | undefined {
   const raw = env.UBYSS_STARTER_CONNECTIONS?.trim();
   if (!raw) return undefined;
-  const parsed = starterConfigSchema.parse({ connections: JSON.parse(raw), ...(env.UBYSS_STARTER_ALLOWANCE_USD ? { allowanceUsd: Number(env.UBYSS_STARTER_ALLOWANCE_USD) } : {}) });
+  const parsed = starterConfigSchema.parse({
+    connections: JSON.parse(raw),
+    ...(env.UBYSS_STARTER_ALLOWANCE_USD ? { allowanceUsd: Number(env.UBYSS_STARTER_ALLOWANCE_USD) } : {}),
+    ...(env.UBYSS_STARTER_DAILY_USD ? { dailyCapUsd: Number(env.UBYSS_STARTER_DAILY_USD) } : {}),
+  });
   return parsed;
 }
 
-const hashOf = (c: StarterConfig["connections"][number]) => createHash("sha256").update(JSON.stringify([c.moduleId, c.name, c.values])).digest("hex");
+const hashOf = (c: z.infer<typeof starterConfigSchema>["connections"][number]) => createHash("sha256").update(JSON.stringify([c.moduleId, c.name, c.values])).digest("hex");
 
 export class Starters {
+  private readonly config: z.infer<typeof starterConfigSchema> | undefined;
+
   constructor(
     private readonly db: Db,
     private readonly connections: Connections,
-    private readonly config: StarterConfig | undefined,
-  ) {}
+    config: StarterConfig | undefined,
+  ) {
+    this.config = config ? starterConfigSchema.parse(config) : undefined;
+    setStarterDailyCap(this.config?.dailyCapUsd ?? null);
+  }
 
   /** Make every organisation's starter connections match the settings. */
   async ensureAll(): Promise<void> {

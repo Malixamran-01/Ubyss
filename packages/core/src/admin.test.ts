@@ -118,7 +118,9 @@ describe("outside secret stores (MVP item 47)", () => {
   it("refuses a store on a private network unless the server allows it", async () => {
     h = await harness({ fetch: stores(() => ({ body: {} })).fetch });
     const { ubyss, actor } = h;
-    const s = await ubyss.secretStores.create(actor, { key: "local", name: "Local Vault", kind: "vault", config: { address: "http://127.0.0.1:8200", authMethod: "token" }, secret: "root" });
+    // Plain http carries the store's secret in the clear, so it is refused for a host the server doesn't allow.
+    await expect(ubyss.secretStores.create(actor, { key: "plain", name: "Plain", kind: "vault", config: { address: "http://127.0.0.1:8200", authMethod: "token" }, secret: "root" })).rejects.toMatchObject({ status: 422 });
+    const s = await ubyss.secretStores.create(actor, { key: "local", name: "Local Vault", kind: "vault", config: { address: "https://127.0.0.1:8200", authMethod: "token" }, secret: "root" });
     await expect(ubyss.secretStores.names(actor, s.id)).rejects.toMatchObject({ status: 502, detail: expect.stringContaining("UBYSS_SECRET_STORE_PRIVATE_HOSTS") });
     expect((await ubyss.secretStores.get(actor, s.id)).lastError).toContain("private network");
     await expect(ubyss.secretStores.create(actor, { key: "Bad Key", name: "x", kind: "vault", config: {}, secret: "x" })).rejects.toThrow();
@@ -146,10 +148,13 @@ describe("sharing per connection (MVP item 49)", () => {
     await expect(ubyss.connections.get(cal, conn.id)).rejects.toMatchObject({ status: 404 });
     await expect(ubyss.workspaces.assignRole(cal, h.workspaceId, "researcher", { connectionId: conn.id, model: "gpt-4o-mini" })).rejects.toMatchObject({ status: 404 });
 
-    // Bea may use it, not change it; using it in a workspace shares it with that workspace.
+    // Bea may use it, not change it, nor take it into a workspace it isn't shared with.
     expect((await ubyss.connections.list(bea)).find((c) => c.id === conn.id)?.sharing).toEqual({ access: "restricted", count: 1 });
     await expect(ubyss.connections.update(bea, conn.id, { name: "Mine now" })).rejects.toMatchObject({ status: 403 });
     expect((await ubyss.connections.sharing(bea, conn.id)).canEdit).toBe(false);
+    await expect(ubyss.workspaces.assignRole(bea, h.workspaceId, "researcher", { connectionId: conn.id, model: "gpt-4o-mini" })).rejects.toMatchObject({ status: 403 });
+    // Shared with her to edit, using it in a workspace shares it with that workspace.
+    await ubyss.connections.setSharing(owner, conn.id, { access: "restricted", shares: [{ kind: "user", id: bea.userId, level: "edit" }] });
     await ubyss.workspaces.assignRole(bea, h.workspaceId, "researcher", { connectionId: conn.id, model: "gpt-4o-mini" });
     expect((await ubyss.connections.sharing(owner, conn.id)).shares.map((s) => s.kind)).toEqual(["user", "workspace"]);
 

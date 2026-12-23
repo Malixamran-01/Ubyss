@@ -105,7 +105,7 @@ async function roomFor(q: Queryable, workspaceId: string, adding: number): Promi
 }
 
 export class FileLinks {
-  constructor(private readonly db: Db) {}
+  constructor(private readonly db: Db, private readonly plans: import("./plans").Plans) {}
 
   /** A person makes a link to a file in a workspace they can run tasks in. */
   async create(actor: Actor, fileId: string, expiresIn: LinkExpiry): Promise<FileLinkDto> {
@@ -115,6 +115,7 @@ export class FileLinks {
       const [ws] = await q.query<{ public_links: boolean }>(`select public_links from workspaces where id = $1 for update`, [file.workspace_id]);
       if (!ws?.public_links) throw off();
       await roomFor(q, file.workspace_id, 1);
+      await this.plans.requireRoom(q, actor.orgId, "links");
       const id = newId();
       await q.query(
         `insert into file_links (id, org_id, workspace_id, file_id, created_by, expires_at) values ($1, $2, $3, $4, $5, now() + make_interval(secs => $6))`,
@@ -177,7 +178,7 @@ export class FileLinks {
  * Links a task makes for {{steps.<key>.links}}: one per file and task, reused while it lasts. Returns
  * file id -> address, or "off" when the workspace has public links turned off.
  */
-export async function taskLinks(q: Queryable, run: { id: string; org_id: string; workspace_id: string }, files: { id: string; name: string }[]): Promise<Map<string, string> | "off"> {
+export async function taskLinks(q: Queryable, run: { id: string; org_id: string; workspace_id: string }, files: { id: string; name: string }[], plans: import("./plans").Plans): Promise<Map<string, string> | "off"> {
   if (!(await enabled(q, run.workspace_id))) return "off";
   const out = new Map<string, string>();
   if (!files.length) return out;
@@ -185,7 +186,10 @@ export async function taskLinks(q: Queryable, run: { id: string; org_id: string;
   const have = await q.query<{ id: string; file_id: string }>(`select l.id, l.file_id from file_links l where l.run_id = $1 and l.file_id = any($2::uuid[]) and ${ACTIVE}`, [run.id, ids]);
   const byFile = new Map(have.map((h) => [h.file_id, h.id]));
   const missing = files.filter((f) => !byFile.has(f.id));
-  if (missing.length) await roomFor(q, run.workspace_id, missing.length);
+  if (missing.length) {
+    await roomFor(q, run.workspace_id, missing.length);
+    await plans.requireRoom(q, run.org_id, "links", missing.length);
+  }
   for (const f of missing) {
     const id = newId();
     const [made] = await q.query<{ id: string }>(

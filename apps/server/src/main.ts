@@ -1,5 +1,5 @@
 import "./legacy-env";
-import { createUbyss, internalUrl, remoteSigningKey, serverStoreFrom, smtpMailer, starterFromEnv } from "@ubyss/core";
+import { parseEdition, createUbyss, internalUrl, remoteSigningKey, serverStoreFrom, smtpMailer, starterFromEnv } from "@ubyss/core";
 import { createDb } from "@ubyss/db";
 import a2a from "@ubyss/module-a2a";
 import anthropic from "@ubyss/module-anthropic";
@@ -65,6 +65,8 @@ const remoteSigner = ed25519Signer(remoteSigningKey(config.masterKey));
 const local = new LocalModels({ modelsDir: config.modelsDir, enabled: config.localModels, quotaBytes: config.modelsQuotaBytes, concurrency: config.localConcurrency });
 const starter = starterFromEnv(process.env);
 const ubyss = await createUbyss({
+  edition: parseEdition(process.env.UBYSS_EDITION),
+  ...(config.privateEgress ? { egress: { privateHosts: config.privateEgress } } : {}),
   db,
   modules: [anthropic, openaiCompatible, modelStudioMedia, chatgptPlan, ollama, localModels(local), mcp, httpApi, mockModel, cliAgent({ allowed: config.cliAgents }), a2a, n8n, notesModule({ baseDir: config.knowledgeDir }), searchEndpoint, webhookWorkflow, slack, telegram, email, gmail, ...speechModules(process.env.UBYSS_SPEECH_URL, process.env.UBYSS_SPEECH_MODEL), github, feed, databaseRows, signedWebhook, remoteDock({ signer: remoteSigner }), sidecarDock({ allowed: config.sidecars }), bridgeDock(bridge), ...cloudStorage],
   // Where file bytes live (MVP item 10): UBYSS_FILES = db (default) | disk | s3; UBYSS_WORKSPACE_STORAGE_MB caps each workspace.

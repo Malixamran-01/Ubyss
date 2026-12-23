@@ -489,7 +489,7 @@ server sets `UBYSS_METRICS_TOKEN`; scrape it with that bearer token.
 POST /v1/secret-stores
 { "key": "vault", "name": "Team vault", "kind": "vault",
   "config": { "address": "https://vault.example.com", "mount": "secret", "authMethod": "token" },
-  "secret": "<token the user gave>" }
+  "secret": "<token the user gave>", "usableBy": "owners" }
 
 POST /v1/secret-stores/<id>/names
 
@@ -497,7 +497,8 @@ PATCH /v1/connections/<id>
 { "values": { "apiKey": "{{secret:vault.openai#key}}" } }
 ```
 
-Owners only. Use the reference, never the value.
+Owners make stores. Use the reference, never the value. `"usableBy": "editors"` lets editors reference it too;
+set it only when the owner asks (`PATCH /v1/secret-stores/<id>` with just `usableBy` changes nothing else).
 
 ## Share a connection with one workspace
 
@@ -527,3 +528,7 @@ PUT /v1/git/settings { "readOnly": true }
 
 A 409 names the files changed on both sides; ask before sending `"force": true`. The `ubyss` command line does the
 same: `ubyss git status`, `ubyss git push -m "…"`, `ubyss git pull`.
+
+## Check organisation usage
+
+As an owner, read `GET /v1/org/plan`. If missingAdmissions is positive and the owner requests repair, call `POST /v1/org/plan/reconcile` and read the report again. This restores missing current-period entries for retained runs without rerunning tasks. At the monthly run limit, check periodEnd before submitting another task. Free storage or revoke unused links before retrying those operations.

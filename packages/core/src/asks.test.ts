@@ -85,4 +85,21 @@ describe("ask steps (MVP item 31)", () => {
     expect(r.status).toBe("failed");
     expect(r.steps.find((s) => s.key === "ask")?.error).toMatch(/sends no email/);
   });
+
+  it("won't email an outsider's address when the brief came from outside", async () => {
+    const sent: MailMessage[] = [];
+    h = await harness({ notifications: { mailer: { send: async (m) => void sent.push(m) }, publicUrl: "https://ubyss.test" } });
+    const taskTypeId = await asking({ reply: "text" });
+    const run = await h.ubyss.orchestrator.start(h.actor, {
+      workspaceId: h.workspaceId,
+      taskTypeId,
+      brief: { who: "victim@example.net" },
+      trigger: { id: crypto.randomUUID(), kind: "webhook", name: "Public form" },
+    });
+    await h.settle();
+    const r = await h.ubyss.orchestrator.get(h.actor, run.id);
+    expect(r.status).toBe("failed");
+    expect(r.steps.find((s) => s.key === "ask")?.error).toMatch(/victim@example.net/);
+    expect(sent).toHaveLength(0);
+  });
 });

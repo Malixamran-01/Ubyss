@@ -12,6 +12,7 @@ services:
     environment:
       # The database login, database and data volume keep the name they were made with, so an
       # install from before the rename from Conclave keeps its data. They are internal only.
+      UBYSS_EDITION: ${UBYSS_EDITION:-local}
       UBYSS_DATABASE_URL: postgres://conclave:${POSTGRES_PASSWORD:-conclave}@postgres:5432/conclave
       UBYSS_PUBLIC_URL: ${UBYSS_PUBLIC_URL:-http://localhost:8787}
       # Email for password resets, invites, feedback and digests: smtp://user:pass@host:587 or smtps://…
@@ -30,6 +31,8 @@ services:
       # allowance in USD each organisation may spend on them in all. Empty: none.
       UBYSS_STARTER_CONNECTIONS: ${UBYSS_STARTER_CONNECTIONS:-}
       UBYSS_STARTER_ALLOWANCE_USD: ${UBYSS_STARTER_ALLOWANCE_USD:-1}
+      UBYSS_STARTER_DAILY_USD: ${UBYSS_STARTER_DAILY_USD:-}
+      UBYSS_PRIVATE_EGRESS: ${UBYSS_PRIVATE_EGRESS:-}
       # A signed list of reviewed modules, and the keys trusted to sign it; see docs/integration-catalogue.md.
       UBYSS_MARKETPLACE_URL: ${UBYSS_MARKETPLACE_URL:-}
       UBYSS_MARKETPLACE_KEYS: ${UBYSS_MARKETPLACE_KEYS:-}

@@ -1,4 +1,3 @@
-import * as Icons from "../../../ui/icons";
 import type { RunSummaryDto } from "@ubyss/contract";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
@@ -63,11 +62,11 @@ const GROUPS: Group[] = [
   {
     key: "done",
     title: "Finished",
-    note: "Saved to the Library",
+
     match: (t) => t.status === "succeeded",
   },
 ];
-const CLOSED_KEY = "ubyss.tasks.closedGroups";
+
 /** Finished and stopped tasks split by day; the recent days start open, older months folded. */
 const SETTLED_GROUPS = new Set(["stopped", "done"]);
 const RECENT = new Set(["today", "yesterday", "week"]);
@@ -189,16 +188,6 @@ export function TasksTab() {
   });
   const mayHaveOlder = settledFirst.length >= TASK_PAGE && (!older.data || older.hasNextPage);
   const [openDays, setOpenDays] = useState<Record<string, boolean>>({});
-  const [closed, setClosed] = useState<Record<string, boolean>>(() => {
-    try {
-      return JSON.parse(localStorage.getItem(CLOSED_KEY) ?? "{}") as Record<
-        string,
-        boolean
-      >;
-    } catch {
-      return {};
-    }
-  });
   const [scheduling, setScheduling] = useState<RunSummaryDto | null>(null);
   const cancel = useMutation({
     mutationFn: (id: string) => api.cancelTask(id),
@@ -281,13 +270,6 @@ export function TasksTab() {
   // A task already in the first read wins over its copy in an older page.
   const known = new Set((tasks.data ?? []).map((t) => t.id));
   const all = [...(tasks.data ?? []), ...(older.data?.pages.flat() ?? []).filter((t) => !known.has(t.id) && !!known.add(t.id))];
-  const toggle = (key: string) =>
-    setClosed((c) => {
-      const next = { ...c, [key]: !c[key] };
-      localStorage.setItem(CLOSED_KEY, JSON.stringify(next));
-      return next;
-    });
-
   const renderRow = (t: RunSummaryDto) => {
     const sub = subline(t, me.user.id);
     const selected = t.id === taskId;
@@ -395,7 +377,7 @@ export function TasksTab() {
         if (!rows.length) return null;
         if (g.key === "waiting" || g.key === "others")
           rows.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-        const isClosed = !!closed[g.key];
+
         const settledGroup = SETTLED_GROUPS.has(g.key);
         return (
           <section
@@ -403,30 +385,17 @@ export function TasksTab() {
             aria-labelledby={`grp-${g.key}`}
             className="flex flex-col gap-2"
           >
-            <button
-              type="button"
-              onClick={() => toggle(g.key)}
-              aria-expanded={!isClosed}
-              className="flex items-baseline gap-2 rounded-md px-1 text-left text-ink transition-colors hover:text-ink"
-            >
-              <h2 id={`grp-${g.key}`} className="m-0 text-sm font-medium">
-                {g.title}
-              </h2>
-              <span className="font-mono text-xs text-muted">
-                {rows.length}
-              </span>
-              <Icons.DownIcon size={14} />
-              <span className="flex-1" />
-              {g.note && !isClosed ? (
-                <span className="text-[13px] text-muted">{g.note}</span>
-              ) : null}
-            </button>
-            {!isClosed && !settledGroup ? (
+            <div className="flex items-baseline gap-2 px-1 text-ink">
+              <h2 id={`grp-${g.key}`} className="m-0 text-sm font-medium">{g.title}</h2>
+              <span className="font-mono text-xs text-muted">{rows.length}</span>
+              {g.note && <span className="ml-auto text-[13px] text-muted">{g.note}</span>}
+            </div>
+            {!settledGroup ? (
               <ul className="m-0 flex list-none flex-col gap-2 p-0">
                 {rows.map(renderRow)}
               </ul>
             ) : null}
-            {!isClosed && settledGroup
+            {settledGroup
               ? byDay(rows, (t) => t.createdAt).map(({ bucket, items }) => {
                   const dayKey = `${g.key}:${bucket.key}`;
                   const dayOpen = openDays[dayKey] ?? RECENT.has(bucket.key);

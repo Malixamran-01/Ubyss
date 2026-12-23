@@ -8,6 +8,7 @@ import { defineModule } from "@ubyss/module-sdk";
  *   [[fail:N]]   the first N attempts of a step fail with a retryable error
  *   [[refuse]]   the call is refused
  *   [[slow:MS]]  the call takes MS milliseconds (honours cancellation)
+ *   [[stream]]   pace the first few chunks so tests can observe partial text
  */
 
 const PRICING = {
@@ -108,7 +109,11 @@ export default defineModule({
                 ? JSON.stringify({ model: req.model, summary: firstLine.slice(0, 120) })
                 : `[${req.model}] ${firstLine.slice(0, 200)}${read.length ? ` (read ${read.join(", ")})` : ""}`.trim();
 
-            for (const chunk of text.match(/.{1,24}/gs) ?? []) call.emit({ type: "text_delta", data: chunk });
+            let paced = prompt.includes("[[stream]]") ? 3 : 0;
+            for (const chunk of text.match(/.{1,24}/gs) ?? []) {
+              call.emit({ type: "text_delta", data: chunk });
+              if (paced-- > 0) await sleep(400, call.signal);
+            }
 
             const input = estimateTokens((req.system ?? "") + prompt);
             const output = Math.min(req.maxTokens, estimateTokens(text));

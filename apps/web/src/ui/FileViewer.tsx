@@ -16,7 +16,7 @@ export function PreviewButton({ file, children, className }: { file: FileDto; ch
   </>;
 }
 
-function Viewer({ file, close }: { file: FileDto; close: () => void }) {
+export function Viewer({ file, close, footer, text }: { file: FileDto; close: () => void; footer?: ReactNode; text?: string }) {
   const ref = useDialog(true, close);
   const [zoom, setZoom] = useState(0);
   const [failed, setFailed] = useState(false);
@@ -36,11 +36,12 @@ function Viewer({ file, close }: { file: FileDto; close: () => void }) {
           <button className={control} title={zoom ? "Fit to window" : "Actual size"} onClick={toggle}>{zoom ? zoom + "%" : "Fit"}</button>
           <button className={control} aria-label="Zoom in" disabled={zoom === 400} onClick={() => setZoom((zoom || 100) + 25)}>+</button>
         </>}
-        <a className={control} href={file.url + "?download"} download={file.name} aria-label="Download file" title="Download"><DownloadIcon /></a>
+        {file.url && <a className={control} href={text === undefined ? file.url + "?download" : file.url} download={file.name} aria-label="Download file" title="Download"><DownloadIcon /></a>}
         <button className={control} aria-label="Close preview" title="Close (Esc)" onClick={close}><CloseIcon size={16} /></button>
       </div>
-      <div className={`flex min-h-0 flex-1 overflow-auto overscroll-contain px-3 ${image || media ? "pb-[calc(var(--tools)+var(--bar-h))]" : "pb-4"}`} onClick={e => { if (e.target === e.currentTarget) close(); }}>
+      <div className={`flex min-h-0 flex-1 overflow-auto overscroll-contain px-3 ${(image || media) && !footer ? "pb-[calc(var(--tools)+var(--bar-h))]" : "pb-4"}`} onClick={e => { if (e.target === e.currentTarget) close(); }}>
         {failed ? <p role="status" className="m-auto text-sm text-white">{unavailable}</p>
+        : text !== undefined ? <pre className="mx-auto w-full max-w-4xl whitespace-pre-wrap rounded-lg bg-surface p-5 text-sm leading-relaxed text-ink [overflow-wrap:anywhere]">{text}</pre>
         : image ? <Picture file={file} zoom={zoom} toggle={toggle} fail={fail} />
         : media ? file.kind === "video"
           ? <video className="m-auto max-h-full max-w-full" controls src={file.url} onError={fail} />
@@ -48,6 +49,7 @@ function Viewer({ file, close }: { file: FileDto; close: () => void }) {
         : pdf ? <Pdf url={file.url} zoom={zoom} />
         : <TextFile file={file} />}
       </div>
+      {footer}
     </div>, document.body);
 }
 
@@ -78,7 +80,7 @@ function TextFile({ file }: { file: FileDto }) {
   return <pre tabIndex={0} className="mx-auto w-full max-w-4xl overflow-auto whitespace-pre-wrap rounded-lg bg-surface p-5 font-mono text-sm leading-relaxed text-ink [overflow-wrap:anywhere]">{text ?? "Loading document…"}</pre>;
 }
 
-function Pdf({ url, zoom }: { url: string; zoom: number }) {
+export function Pdf({ url, zoom, thumbnail = false }: { url: string; zoom: number; thumbnail?: boolean }) {
   const [doc, setDoc] = useState<import("pdfjs-dist").PDFDocumentProxy>();
   const [page, setPage] = useState(1);
   const [error, setError] = useState(false);
@@ -106,11 +108,11 @@ function Pdf({ url, zoom }: { url: string; zoom: number }) {
       const sheet = await doc!.getPage(page);
       if (stopped) return;
       const unit = sheet.getViewport({ scale: 1 });
-      const scale = Math.min(3, 4096 / Math.max(unit.width, unit.height));
+      const scale = Math.min(3, (thumbnail ? 480 : 4096) / Math.max(unit.width, unit.height));
       const viewport = sheet.getViewport({ scale });
       target!.width = viewport.width;
       target!.height = viewport.height;
-      target!.style.width = zoom ? unit.width * zoom / 100 + "px" : "auto";
+      target!.style.width = thumbnail ? "100%" : zoom ? unit.width * zoom / 100 + "px" : "auto";
       rendering = sheet.render({ canvas: target!, viewport });
       await rendering.promise;
       sheet.cleanup();
@@ -118,6 +120,8 @@ function Pdf({ url, zoom }: { url: string; zoom: number }) {
     void draw().catch(() => { if (!stopped) setError(true); });
     return () => { stopped = true; rendering?.cancel(); };
   }, [doc, page, zoom]);
+  if (thumbnail) return !doc || error ? <span>PDF</span> :
+    <canvas ref={canvas} aria-hidden="true" className="h-full object-cover object-top" />;
   if (!doc || error) return <p role="status" className="m-auto text-sm text-white">{error ? unavailable : "Loading PDF…"}</p>;
   return <div className="flex min-w-0 flex-1 flex-col gap-2">
     <div className="flex min-h-0 flex-1 overflow-auto">

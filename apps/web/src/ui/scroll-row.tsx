@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { useGlide } from "./glide";
 import { RightIcon } from "./icons";
 
 const cx = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(" ");
@@ -26,6 +27,7 @@ export function ScrollRow({
   // A tablist is a div; a row of links or filters is a nav landmark.
   const Tag = rest.role ? "div" : "nav";
   const ref = useRef<HTMLElement>(null);
+  useGlide(ref, active);
   const [edges, setEdges] = useState({ left: false, right: false });
 
   const measure = useCallback(() => {
@@ -77,7 +79,7 @@ export function ScrollRow({
   const page = (dir: 1 | -1) => {
     const el = ref.current;
     if (!el) return;
-    el.scrollBy({ left: dir * Math.max(120, el.clientWidth * 0.7), behavior: "smooth" });
+    el.scrollBy({ left: dir * Math.max(120, el.clientWidth * 0.7), behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
   };
 
   const fade = 32;

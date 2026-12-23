@@ -82,6 +82,12 @@ export interface ReservationRequest {
  * month and the connection's monthly limit (COST-003, WS-003, CON-004).
  * Throws budget_exceeded when the reservation does not fit.
  */
+/** What every organisation together may spend on starter keys in a day (UBYSS_STARTER_DAILY_USD); null: no cap. */
+let starterDailyCapUsd: number | null = null;
+export function setStarterDailyCap(usd: number | null): void {
+  starterDailyCapUsd = usd;
+}
+
 export async function reserve(q: Queryable, req: ReservationRequest): Promise<string> {
   // Lock the run row so concurrent steps of one run cannot both pass the check.
   const [run] = await q.query<{ budget_usd: string; cost_usd: string }>(`select budget_usd, cost_usd from runs where id = $1 for update`, [req.runId]);
@@ -118,7 +124,21 @@ export async function reserve(q: Queryable, req: ReservationRequest): Promise<st
     throw new NodeCallError("budget_exceeded", `The workspace's monthly budget is reached ($${Math.max(0, monthLeft).toFixed(4)} left).`, false);
   }
 
-  // Starter connections (MVP item 40) draw on one allowance per organisation, for good.
+  // Starter connections (MVP item 40) draw on one allowance per organisation, for good. One decision at a time
+  // across the server, so two workspaces can't both spend the last of an organisation's allowance, nor of the
+  // server's daily cap.
+  if (req.connectionId && (await q.query(`select 1 from connections where id = $1 and starter_key is not null`, [req.connectionId])).length) {
+    await q.query(`select pg_advisory_xact_lock(hashtext('ubyss-starter-allowance'))`);
+    if (starterDailyCapUsd !== null) {
+      const [day] = await q.query<{ spent: string; held: string }>(
+        `select coalesce((select sum(u.cost_usd) from usage_ledger u join connections k on k.id = u.connection_id where k.starter_key is not null and u.at > now() - interval '1 day'), 0) as spent,
+                coalesce((select sum(b.reserved_usd) from budget_reservations b join connections k on k.id = b.connection_id where k.starter_key is not null and b.status = 'held'), 0) as held`,
+      );
+      if (req.amountUsd > starterDailyCapUsd - num(day?.spent) - num(day?.held) + 1e-9) {
+        throw new NodeCallError("budget_exceeded", "Starter keys are busy today. Add your own key in Connections, or try again tomorrow.", false);
+      }
+    }
+  }
   if (req.connectionId) {
     const [st] = await q.query<{ starter: boolean; allowance: string | null; spent: string; held: string }>(
       `select c.starter_key is not null as starter, o.starter_allowance_usd as allowance,

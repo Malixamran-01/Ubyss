@@ -249,7 +249,17 @@ export class Retention {
       const gone = done.map((r) => r.id);
       if (!gone.length) return 0;
       await q.query(`update run_steps set input = '{}'::jsonb, output = null, files = null, feedback = null where run_id = any($1::uuid[])`, [gone]);
-      await q.query(`update approvals set body = '' where run_id = any($1::uuid[])`, [gone]);
+      await q.query(`update approvals set body = '', note = null where run_id = any($1::uuid[])`, [gone]);
+      // Copies of the task's words elsewhere: chat turns, inbox items, answers, the events that started it, messages.
+      await q.query(`update chat_messages set text = '' where run_id = any($1::uuid[])`, [gone]);
+      await q.query(`update inbox_items set body = '' where run_id = any($1::uuid[])`, [gone]);
+      await q.query(`update engine_signals set payload = '{}'::jsonb where run_id = any($1::uuid[])`, [gone]);
+      await q.query(`update channel_messages set text = '', payload = null where run_id = any($1::uuid[])`, [gone]);
+      await q.query(
+        `update trigger_events set subject = null, summary = null, data = null, actor = null
+          where id in (select event_id from trigger_matches where run_id = any($1::uuid[]))`,
+        [gone],
+      );
       await q.query(`delete from file_links where run_id = any($1::uuid[])`, [gone]);
       // Stored bytes go through the files trigger's tombstones, swept within the hour.
       await q.query(`delete from files where run_id = any($1::uuid[])`, [gone]);
@@ -260,6 +270,8 @@ export class Retention {
   /** One pass: prune what is due, in batches, for at most `maxRuns`. */
   async sweep(maxRuns = 2_000): Promise<number> {
     let total = 0;
+    // Chats answered by a role start no task, so the server's age applies to their conversations directly.
+    if (this.defaultDays !== null) await this.db.query(`delete from chat_sessions where last_at < now() - make_interval(days => $1::int)`, [this.defaultDays]);
     while (total < maxRuns) {
       const ids = await this.due(200);
       if (!ids.length) break;

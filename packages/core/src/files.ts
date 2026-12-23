@@ -1,5 +1,6 @@
 import { newId, type FileDto, type MediaFile } from "@ubyss/contract";
-import type { Queryable } from "@ubyss/db";
+import { Plans } from "./plans";
+import type { Db, Queryable } from "@ubyss/db";
 import { UbyssError, notFound } from "./errors";
 import { BYTE_COLUMNS, bytesOf, bytesOfAll, placeBytes, type StoredRow } from "./file-store";
 
@@ -48,7 +49,7 @@ export function toFileDtos(refs: FileRef[] | null | undefined): FileDto[] | unde
 /** Store what a step made; returns what the step row keeps. */
 export async function saveFiles(
   q: Queryable,
-  where: { orgId: string; workspaceId: string; runId: string; stepId: string; stepKey: string },
+  where: { plans: Plans; orgId: string; workspaceId: string; runId: string; stepId: string; stepKey: string },
   files: MediaFile[],
 ): Promise<FileRef[]> {
   const refs: FileRef[] = [];
@@ -88,7 +89,12 @@ const UPLOAD_TYPES = /^(image\/(png|jpeg|webp|gif)|application\/(pdf|json|xml|x-
  * A file a person chooses for a brief's file field (MVP item 6). It belongs to the workspace and to no task yet; the
  * task that uses it claims it when it starts, so deleting that task deletes the file too.
  */
-export async function saveUpload(q: Queryable, where: { orgId: string; workspaceId: string }, file: { name: string; mimeType: string; data: Uint8Array }): Promise<FileDto> {
+export async function saveUpload(q: Queryable, where: { plans?: import("./plans").Plans; orgId: string; workspaceId: string }, file: { name: string; mimeType: string; data: Uint8Array }): Promise<FileDto> {
+  if ("tx" in q) {
+    const db = q as Db;
+    return db.tx(tx => saveUpload(tx,{...where,plans:Plans.forDatabase(db)},file));
+  }
+  if (!where.plans) throw new Error("Uploads in a transaction require organisation plans");
   const mimeType = file.mimeType.split(";")[0]!.trim().toLowerCase();
   if (!UPLOAD_TYPES.test(mimeType)) throw new UbyssError(415, "File type not taken", `${mimeType || "This type"} can't be used in a task. Choose an image, a PDF, a text, CSV or JSON file, a sound or a video.`);
   if (file.data.byteLength === 0) throw new UbyssError(400, "Empty file", "The file is empty.");
@@ -96,7 +102,7 @@ export async function saveUpload(q: Queryable, where: { orgId: string; workspace
   const id = newId();
   const name = (file.name.replace(/[\\/:*?"<>|]+/g, "-").trim() || `file.${EXT[mimeType] ?? "bin"}`).slice(0, 120);
   const kind = kindOf(mimeType);
-  const at = await placeBytes(q, where, { id, name, mimeType, data: file.data });
+  const at = await placeBytes(q, {...where,plans:where.plans}, { id, name, mimeType, data: file.data });
   await q.query(
     `insert into files (id, org_id, workspace_id, kind, mime_type, name, bytes, data, store, store_key, connection_id) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
     [id, where.orgId, where.workspaceId, kind, mimeType, name, file.data.byteLength, at.data, at.store, at.store_key, at.connection_id],

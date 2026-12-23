@@ -41,28 +41,50 @@ export interface MenuItem {
 const floatCard = "rounded-xl border border-line-strong bg-raised shadow-[var(--shadow-float)]";
 
 /** Keeps a floating box inside the window, flipping it up or left when it would run off. */
-function useClamp(ref: React.RefObject<HTMLElement | null>, x: number, y: number, anchorH = 0) {
+function useClamp(ref: React.RefObject<HTMLElement | null>, x: number, y: number, anchorH = 0, originX = x, anchor?: DOMRect, alongside = false) {
   const [pos, setPos] = useState({ left: x, top: y });
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
     const place = () => {
       const { offsetWidth: width, offsetHeight: height } = el;
+      if (anchor) {
+        const gap = 6;
+        const minTop = Math.max(8, parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--bar-h")) || 0);
+        const maxLeft = window.innerWidth - width - 8;
+        const maxTop = window.innerHeight - height - 8;
+        const right = anchor.right + gap;
+        const before = anchor.left - gap - width;
+        const lateral = alongside && (right <= maxLeft || before >= 8);
+        const left = lateral ? (right <= maxLeft ? right : before) : Math.max(8, Math.min(x, maxLeft));
+        const center = anchor.top + anchor.height / 2;
+        const below = anchor.bottom + gap;
+        const above = anchor.top - gap - height;
+        const flip = below > maxTop && (above >= minTop || anchor.top - minTop > window.innerHeight - anchor.bottom);
+        const top = Math.max(minTop, Math.min(maxTop, lateral ? center - height / 2 : flip ? above : below));
+        const ox = Math.max(0, Math.min(width, anchor.left + anchor.width / 2 - left));
+        const oy = Math.max(0, Math.min(height, center - top));
+        el.style.transformOrigin = ox + "px " + oy + "px";
+        setPos({ left, top });
+        return;
+      }
       const left = Math.max(8, Math.min(x, window.innerWidth - width - 8));
-      const top = y + height + 8 > window.innerHeight ? Math.max(8, y - height - anchorH - 4) : y;
+      const top = y + height + 8 > window.innerHeight ? Math.max(8, y - height - anchorH - 8) : y;
+      el.style.transformOrigin = Math.max(0, Math.min(width, originX - left)) + "px " + (top < y ? "bottom" : "top");
       setPos({ left, top });
     };
     place();
     const observer = new ResizeObserver(place);
     observer.observe(el);
-    return () => observer.disconnect();
-  }, [ref, x, y, anchorH]);
+    window.addEventListener("resize", place);
+    return () => { observer.disconnect(); window.removeEventListener("resize", place); };
+  }, [ref, x, y, anchorH, originX, anchor, alongside]);
   return pos;
 }
 
-function MenuList({ items, title, x, y, anchorH, onClose, width = 240 }: { items: MenuItem[]; title?: string; x: number; y: number; anchorH?: number; onClose: () => void; width?: number }) {
+function MenuList({ items, title, x, y, anchorH, originX, onClose, width = 240 }: { items: MenuItem[]; title?: string; x: number; y: number; anchorH?: number; originX?: number; onClose: () => void; width?: number }) {
   const ref = useRef<HTMLDivElement>(null);
-  const pos = useClamp(ref, x, y, anchorH);
+  const pos = useClamp(ref, x, y, anchorH, originX);
 
   useEffect(() => {
     const first =
@@ -226,12 +248,13 @@ export function MenuButton({
 }: {
   items: MenuItem[];
   title?: string;
-  label: string;
+  /** The button's name. Leave it out when the visible text already names it. */
+  label?: string;
   children: ReactNode;
   className?: string;
   width?: number;
 }) {
-  const [at, setAt] = useState<{ x: number; y: number; h: number } | null>(null);
+  const [at, setAt] = useState<{ x: number; y: number; h: number; center: number } | null>(null);
   const btn = useRef<HTMLButtonElement>(null);
   const close = useCallback(() => {
     setAt(null);
@@ -248,13 +271,13 @@ export function MenuButton({
         onClick={(e) => {
           if (at) return setAt(null);
           const r = e.currentTarget.getBoundingClientRect();
-          setAt({ x: width && r.right - width > 8 ? r.right - width : r.left, y: r.bottom + 4, h: r.height });
+          setAt({ x: width && r.right - width > 8 ? r.right - width : r.left, y: r.bottom + 4, h: r.height, center: r.left + r.width / 2 });
         }}
         className={className}
       >
         {children}
       </button>
-      {at ? <MenuList items={items} title={title} x={at.x} y={at.y} anchorH={at.h} onClose={close} width={width} /> : null}
+      {at ? <MenuList items={items} title={title} x={at.x} y={at.y} anchorH={at.h} originX={at.center} onClose={close} width={width} /> : null}
     </>
   );
 }
@@ -269,24 +292,39 @@ export function PopoverButton({
   card,
   className,
   width = 320,
+  hover = false,
 }: {
   label: string;
   children: ReactNode;
   card: ReactNode;
   className?: string;
   width?: number;
+  hover?: boolean;
 }) {
-  const [at, setAt] = useState<{ x: number; y: number; h: number } | null>(null);
+  const [at, setAt] = useState<{ x: number; y: number; h: number; center: number } | null>(null);
   const btn = useRef<HTMLButtonElement>(null);
   const box = useRef<HTMLDivElement>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const cancel = useCallback(() => clearTimeout(timer.current), []);
+  useEffect(() => cancel, [cancel]);
+  const [preview, setPreview] = useState(false);
+  const leave = () => {
+    cancel();
+    if (preview) timer.current = setTimeout(() => setAt(null), 180);
+  };
+  const show = (button: HTMLButtonElement, passive: boolean) => {
+    const r = button.getBoundingClientRect();
+    setPreview(passive);
+    setAt({ x: r.right - width, y: r.bottom + 4, h: r.height, center: r.left + r.width / 2 });
+  };
   const close = useCallback(() => {
     setAt(null);
     btn.current?.focus({ preventScroll: true });
   }, []);
-  const pos = useClamp(box, at?.x ?? 0, at?.y ?? 0, at?.h ?? 0);
+  const pos = useClamp(box, at?.x ?? 0, at?.y ?? 0, at?.h ?? 0, at?.center);
   useEffect(() => {
     if (!at) return;
-    box.current?.focus({ preventScroll: true });
+    if (!preview) box.current?.focus({ preventScroll: true });
     // Select renders its menu in a portal. Treat it as part of the open popover.
     const childMenu = (t: EventTarget | null) => t instanceof Element && t.closest('[role="menu"]') &&
       box.current?.querySelector('[aria-haspopup="menu"][aria-expanded="true"]');
@@ -306,7 +344,7 @@ export function PopoverButton({
       window.removeEventListener("scroll", scrolled, true);
       window.removeEventListener("resize", close);
     };
-  }, [at, close]);
+  }, [at, close, preview]);
   return (
     <>
       <button
@@ -315,10 +353,19 @@ export function PopoverButton({
         aria-label={label}
         aria-haspopup="dialog"
         aria-expanded={!!at}
+        onPointerEnter={hover ? (e) => {
+          cancel();
+          if (!at && e.pointerType === "mouse") {
+            timer.current = setTimeout(() => {
+              if (btn.current?.matches(":hover") && !document.querySelector('[role="menu"]')) show(btn.current, true);
+            }, HOVER_DELAY);
+          }
+        } : undefined}
+        onPointerLeave={hover ? leave : undefined}
         onClick={(e) => {
-          if (at) return setAt(null);
-          const r = e.currentTarget.getBoundingClientRect();
-          setAt({ x: r.right - width > 8 ? r.right - width : r.left, y: r.bottom + 4, h: r.height });
+          cancel();
+          if (at && !preview) return setAt(null);
+          show(e.currentTarget, false);
         }}
         className={className}
       >
@@ -328,10 +375,13 @@ export function PopoverButton({
         ? createPortal(
             <div
               ref={box}
+              onPointerEnter={cancel}
+              onPointerLeave={hover ? leave : undefined}
+              onClick={(e) => { if ((e.target as Element).closest("a")) setAt(null); }}
               role="dialog"
               aria-label={label}
               tabIndex={-1}
-              className={cx(floatCard, "float-in fixed z-[60] max-h-[calc(100dvh-1rem)] max-w-[calc(100vw-1rem)] overflow-y-auto overscroll-contain p-4 focus:outline-none")}
+              className={cx(floatCard, "float-in orbit-popover fixed z-[60] max-h-[calc(100dvh-1rem)] max-w-[calc(100vw-1rem)] overflow-y-auto overscroll-contain p-4 focus:outline-none")}
               style={{ left: pos.left, top: pos.top, width }}
             >
               {card}
@@ -522,7 +572,7 @@ export function HoverCard({
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** Set by a click or right-click on the trigger; cleared when the pointer leaves. */
   const quiet = useRef(false);
-  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  const [at, setAt] = useState<DOMRect | null>(null);
   const show = (delay: number) => {
     if (timer.current) clearTimeout(timer.current);
     if (quiet.current) return;
@@ -531,8 +581,7 @@ export function HoverCard({
       if (quiet.current || document.querySelector('[role="menu"]')) return;
       const r = ref.current?.getBoundingClientRect();
       if (!r) return;
-      if (side === "right") setAt({ x: r.right + 12, y: r.top - 8 });
-      else setAt({ x: align === "end" ? r.right - width : r.left, y: r.bottom + 8 });
+      setAt(r);
     }, delay);
   };
   const hide = () => {
@@ -577,20 +626,20 @@ export function HoverCard({
       onKeyDown={(e) => e.key === "Escape" && hide()}
     >
       {children}
-      {at ? <FloatingCard id={id} x={at.x} y={at.y} width={width}>{card}</FloatingCard> : null}
+      {at ? <FloatingCard id={id} anchor={at} alongside={side === "right"} x={align === "end" ? at.right - width : at.left} width={width}>{card}</FloatingCard> : null}
     </span>
   );
 }
 
-function FloatingCard({ id, x, y, width, children }: { id: string; x: number; y: number; width: number; children: ReactNode }) {
+function FloatingCard({ id, x, anchor, alongside, width, children }: { id: string; x: number; anchor: DOMRect; alongside?: boolean; width: number; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
-  const pos = useClamp(ref, x, y);
+  const pos = useClamp(ref, x, anchor.bottom, 0, x, anchor, alongside);
   return createPortal(
     <div
       ref={ref}
       id={id}
       role="tooltip"
-      className={cx(floatCard, "float-in pointer-events-none fixed z-[55] p-4 text-[13px] text-ink-2")}
+      className={cx(floatCard, "float-in orbit-popover max-w-[calc(100vw-1rem)] pointer-events-none fixed z-[55] p-4 text-[13px] text-ink-2")}
       style={{ left: pos.left, top: pos.top, width }}
     >
       {children}
@@ -809,10 +858,10 @@ export function Info({ children, label = "More about this", width = 280, classNa
   const id = useId();
   const ref = useRef<HTMLButtonElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  const [at, setAt] = useState<DOMRect | null>(null);
   const place = () => {
     const r = ref.current?.getBoundingClientRect();
-    if (r) setAt({ x: Math.max(8, r.left - 12), y: r.bottom + 8 });
+    if (r) setAt(r);
   };
   const open = (delay: number) => {
     if (timer.current) clearTimeout(timer.current);
@@ -861,7 +910,7 @@ export function Info({ children, label = "More about this", width = 280, classNa
     >
       <Icons.QuestionIcon size={16} />
       {at ? (
-        <FloatingCard id={id} x={at.x} y={at.y} width={width}>
+        <FloatingCard id={id} anchor={at} x={at.left - 12} width={width}>
           <span className="block whitespace-normal text-left font-normal leading-relaxed">{children}</span>
         </FloatingCard>
       ) : null}

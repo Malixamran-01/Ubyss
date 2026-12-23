@@ -5,7 +5,7 @@ import { iso, json, num, type Db, type Queryable } from "@ubyss/db";
 import type { DockedModuleInfo, ModuleInstance } from "@ubyss/module-sdk";
 import { UbyssError, invalid, notFound, type Actor } from "./errors";
 import type { SecretStores } from "./secret-stores";
-import { egressFetch, ModuleRuntime, type ModuleRegistry } from "./modules";
+import { egressFetch, ModuleRuntime, type EgressPolicy, type ModuleRegistry } from "./modules";
 import type { OAuthFlows } from "./oauth";
 import type { SecretVault } from "./secrets";
 import type { Credentials } from "./credentials";
@@ -150,6 +150,8 @@ export class Connections {
 
   /** Saved credentials, set once both exist: connections resolve references to them. */
   credentials?: Credentials;
+  /** Which private addresses connections may reach; unset in tests that fake the outside world. */
+  egress?: EgressPolicy;
   /** Outside secret stores (MVP item 47): values like {{secret:vault.path#field}} are read from them. */
   secretStores?: SecretStores;
 
@@ -182,17 +184,27 @@ export class Connections {
     if (!s) throw new UbyssError(403, "Not shared with you to edit", `${row.name} is shared with you to use only. Ask whoever added it to share it with you to edit.`);
   }
 
+  /** Whether a workspace may use a connection: it is open to the organisation, or shared with that workspace. */
+  async usableIn(q: Queryable, connectionId: string, workspaceId: string): Promise<boolean> {
+    const [r] = await q.query<{ ok: boolean }>(
+      `select c.access <> 'restricted' or exists (select 1 from connection_shares s where s.connection_id = c.id and s.workspace_id = $2) as ok from connections c where c.id = $1`,
+      [connectionId, workspaceId],
+    );
+    return !!r?.ok;
+  }
+
   /**
-   * Whether a workspace may use a connection in its roles and tasks. A person who may use a restricted connection
-   * can bring it into a workspace they edit: it is then shared with that workspace.
+   * Whether a workspace may use a connection in its roles, tasks, triggers and channels. Someone it is shared with
+   * to edit (or who added it, or an owner) can bring it into a workspace they edit: it is then shared with that
+   * workspace. Sharing to use lets you use it where it already is, not take it further.
    */
   async allowInWorkspace(q: Queryable, actor: Actor, connectionId: string, workspaceId: string): Promise<void> {
     const row = await this.row(q, actor, connectionId);
     if (row.access !== "restricted") return;
     const [ws] = await q.query(`select 1 from connection_shares where connection_id = $1 and workspace_id = $2`, [row.id, workspaceId]);
     if (ws) return;
-    const [mine] = await q.query(`select 1 from connection_shares where connection_id = $1 and user_id::text = $2`, [row.id, actor.userId]);
-    if (!trusted(actor) && row.created_by !== actor.userId && !mine) throw new UbyssError(403, "Not shared with you", `${row.name} isn't shared with you or with this workspace.`);
+    const [mine] = await q.query(`select 1 from connection_shares where connection_id = $1 and user_id::text = $2 and level = 'edit'`, [row.id, actor.userId]);
+    if (!trusted(actor) && row.created_by !== actor.userId && !mine) throw new UbyssError(403, "Not shared with this workspace", `${row.name} isn't shared with this workspace. Someone it is shared with to edit can share it here.`);
     await q.query(`insert into connection_shares (connection_id, workspace_id, level) values ($1, $2, 'use') on conflict do nothing`, [row.id, workspaceId]);
     await audit(q, actor, "connection.shared", row.id, { workspace: workspaceId, level: "use", by: "assigned to a role" });
   }
@@ -329,7 +341,7 @@ export class Connections {
     }
     await this.db.tx(async (q) => {
       const credIds = this.credentials ? await this.credentials.check(q, actor, manifest.id, config, secrets) : [];
-      const storeIds = this.secretStores ? await this.secretStores.checkRefs(q, actor.orgId, secrets) : [];
+      const storeIds = this.secretStores ? await this.secretStores.checkRefs(q, actor, secrets) : [];
       const secretId = Object.keys(secrets).length > 0 ? await this.vault.store(q, actor.orgId, secrets) : null;
       await q.query(
         `insert into connections (id, org_id, name, module_id, module_version, dock, config, secret_id, secret_keys, spend_limit_usd, plugin_id, personal_user_id, created_by)
@@ -365,6 +377,8 @@ export class Connections {
       if (row.personal_user_id && row.personal_user_id !== actor.userId && patch.values) throw ownerOnly(row.name);
       await this.assertEdit(q, actor, row);
       if (patch.values) {
+        // One that reads an owners-only secret store changes only by an owner: a new address would carry the secret.
+        if (this.secretStores) await this.secretStores.assertMayChange(q, actor, { connectionId: id });
         const { config, secrets } = this.parseValues(row.module_id, patch.values, true);
         const merged = { ...row.config, ...config };
         let secretId = row.secret_id;
@@ -378,7 +392,7 @@ export class Connections {
         }
         // A changed address or key is checked against the saved credentials it points at.
         if (this.credentials) await this.credentials.link(q, id, await this.credentials.check(q, actor, row.module_id, merged, next));
-        if (this.secretStores) await this.secretStores.link(q, { connectionId: id }, await this.secretStores.checkRefs(q, actor.orgId, next));
+        if (this.secretStores) await this.secretStores.link(q, { connectionId: id }, await this.secretStores.checkRefs(q, actor, next));
         await q.query(`update connections set config = $2::jsonb, secret_id = $3, secret_keys = $4::jsonb, config_revision = config_revision + 1, status = 'unknown', status_detail = null, last_checked_at = null where id = $1`, [
           id,
           json(merged),
@@ -399,8 +413,8 @@ export class Connections {
    * Store secrets the module does not declare, such as OAuth tokens, and merge
    * config. Only core calls this: people's values go through update().
    */
-  async writeSecrets(actor: Actor, id: string, secrets: Record<string, string>, config: Record<string, string | number>): Promise<void> {
-    await this.db.tx(async (q) => {
+  async writeSecrets(actor: Actor, id: string, secrets: Record<string, string>, config: Record<string, string | number>, tx?: Queryable): Promise<void> {
+    const write = async (q: Queryable) => {
       const row = await this.row(q, actor, id);
       if (row.starter_key) throw starterLocked(row.name);
       const current = row.secret_id ? await this.vault.reveal(q, row.secret_id) : {};
@@ -410,8 +424,11 @@ export class Connections {
       else secretId = await this.vault.store(q, actor.orgId, next);
       await q.query(`update connections set config = $2::jsonb, secret_id = $3, secret_keys = $4::jsonb where id = $1`, [id, json({ ...row.config, ...config }), secretId, json(Object.keys(next))]);
       if (this.credentials) await this.credentials.link(q, id, await this.credentials.check(q, actor, row.module_id, { ...row.config, ...config }, next));
-      if (this.secretStores) await this.secretStores.link(q, { connectionId: id }, await this.secretStores.checkRefs(q, actor.orgId, next));
-    });
+      // Core writes these (OAuth tokens): its references were checked when people set them.
+      if (this.secretStores) await this.secretStores.link(q, { connectionId: id }, await this.secretStores.checkRefs(q, { orgId: actor.orgId, userId: actor.userId }, next));
+    };
+    if (tx) await write(tx);
+    else await this.db.tx(write);
     this.secretStamp.set(id, (this.secretStamp.get(id) ?? 0) + 1);
     this.runtime.evict(id);
   }
@@ -425,10 +442,10 @@ export class Connections {
   }
 
   /** A connection's secrets, with saved credentials it points at filled in. */
-  private async secretsOf(row: ConnectionRow): Promise<Record<string, string>> {
-    const own = row.secret_id ? await this.vault.reveal(this.db, row.secret_id) : {};
-    const filled = this.credentials ? await this.credentials.resolve(this.db, row.org_id, row.module_id, row.config, own) : own;
-    return this.secretStores ? this.secretStores.resolve(this.db, row.org_id, filled) : filled;
+  private async secretsOf(row: ConnectionRow, q: Queryable = this.db): Promise<Record<string, string>> {
+    const own = row.secret_id ? await this.vault.reveal(q, row.secret_id) : {};
+    const filled = this.credentials ? await this.credentials.resolve(q, row.org_id, row.module_id, row.config, own) : own;
+    return this.secretStores ? this.secretStores.resolve(q, row.org_id, filled) : filled;
   }
 
   /** Kill switch (CON-009): new calls stop at once; steps fail over or pause. */
@@ -459,38 +476,39 @@ export class Connections {
   }
 
   /** A connection's storage port, for file storage (no person is asking: reads, writes and the sweep). */
-  async storagePort(orgId: string, id: string): Promise<StoragePortV1> {
-    const { instance, row } = await this.instance({ orgId, userId: SYSTEM_USER }, id);
+  async storagePort(orgId: string, id: string, tx?: Queryable): Promise<StoragePortV1> {
+    const { instance, row } = await this.instance({ orgId, userId: SYSTEM_USER }, id, tx);
     if (!instance.ports.storage) throw new UbyssError(400, "Not storage", `${row.name} can't keep files.`);
     return instance.ports.storage;
   }
 
   /** A live instance for one call. Secrets are decrypted here and stay inside the instance (MOD-009). */
-  async instance(actor: Actor, id: string): Promise<{ instance: ModuleInstance; row: ConnectionDto; revision: number }> {
-    let row = await this.row(this.db, actor, id);
+  async instance(actor: Actor, id: string, tx?: Queryable): Promise<{ instance: ModuleInstance; row: ConnectionDto; revision: number }> {
+    const q = tx ?? this.db;
+    let row = await this.row(q, actor, id);
     // A task uses a restricted connection only in a workspace it is shared with (MVP item 49).
     if (row.access === "restricted" && actor.workspaceId) {
-      const [ok] = await this.db.query(`select 1 from connection_shares where connection_id = $1 and workspace_id = $2`, [id, actor.workspaceId]);
+      const [ok] = await q.query(`select 1 from connection_shares where connection_id = $1 and workspace_id = $2`, [id, actor.workspaceId]);
       if (!ok) throw new UbyssError(403, "Not shared with this workspace", `${row.name} isn't shared with this workspace. Share it in Connections, or choose another connection for the role.`);
     }
     if ((row.module_id === "ubyss/gmail" || row.module_id === "ubyss/model-studio-media" || (row.module_id === "ubyss/openai-compatible" && row.personal_user_id) || this.registry.get(row.module_id).manifest.ports.includes("speech@1")) && row.personal_user_id !== actor.userId) throw ownerOnly(row.name);
     if (this.oauth && (OAUTH_MODULES.has(row.module_id) || usesOAuth(row.config)) && row.secret_id && row.secret_keys.includes("oauth")) {
-      const fresh = await this.oauth.refreshIfDue(await this.secretsOf(row)).catch(() => null);
+      const fresh = await this.oauth.refreshIfDue(await this.secretsOf(row,q)).catch(() => null);
       if (fresh) {
-        await this.writeSecrets(actor, id, fresh, {});
-        row = await this.row(this.db, actor, id);
+        await this.writeSecrets(actor, id, fresh, {}, tx);
+        row = await this.row(q, actor, id);
       }
     }
     const stamp = `${row.config_revision}:${row.module_version}:${JSON.stringify(row.config)}:${row.secret_id ?? ""}:${row.secret_keys.join(",")}:${this.secretStamp.get(id) ?? 0}:${(row.cred_list ?? []).map((k) => `${k.id}@${k.revision}`).join(",")}:${this.secretStores?.generation(row.org_id) ?? 0}`;
     const mod = this.registry.get(row.module_id);
     this.runtime.hint(id, { moduleId: row.module_id, config: row.config });
     // A live instance for the same settings needs no secrets read: only building one does.
-    const secrets = this.runtime.has(id, stamp) ? {} : await this.secretsOf(row);
+    const secrets = this.runtime.has(id, stamp) ? {} : await this.secretsOf(row,q);
     const instance = this.runtime.get(id, stamp, () =>
       mod.create({
         config: row.config,
         secrets,
-        fetch: egressFetch(mod.manifest, row.config, this.baseFetch),
+        fetch: egressFetch(mod.manifest, row.config, this.baseFetch, this.egress),
         connection: { id: row.id, orgId: row.org_id },
         log: {
           info: (msg, data) => console.info(`[module ${mod.manifest.id}] ${msg}`, data ?? ""),

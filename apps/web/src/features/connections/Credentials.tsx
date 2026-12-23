@@ -474,7 +474,8 @@ export function SavedCredentialField({
         };
       })
     : [{ label: "No saved credentials yet", disabled: true, description: "Save one under Connections, Credentials" }];
-  (stores.data ?? []).forEach((s, i) =>
+  // Only stores the caller may point things at.
+  (stores.data ?? []).filter((s) => s.canUse).forEach((s, i) =>
     items.push({
       label: `From ${s.name}`,
       description: `Type the name: ${s.key}.${SECRET_STORE_KINDS.find((k) => k.kind === s.kind)?.names ?? "name"}`,
