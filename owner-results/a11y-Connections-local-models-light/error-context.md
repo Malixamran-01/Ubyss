@@ -1,0 +1,327 @@
+# Page snapshot
+
+```yaml
+- generic [active] [ref=e1]:
+  - generic [ref=e3]:
+    - complementary "Main navigation" [ref=e4]:
+      - link "ubyss E2E Labs" [ref=e6] [cursor=pointer]:
+        - /url: /
+        - generic [ref=e7]:
+          - img [ref=e8]
+          - generic [ref=e17]: ubyss
+        - generic [ref=e18]: E2E Labs
+      - generic [ref=e19]:
+        - button "Search" [ref=e20]:
+          - img [ref=e21]
+          - generic [ref=e24]: Search
+          - generic [ref=e25]: Ctrl K
+        - button "New task" [ref=e26]:
+          - img [ref=e27]
+      - generic [ref=e29]:
+        - link "Home" [ref=e30] [cursor=pointer]:
+          - /url: /
+          - img [ref=e32]
+          - generic [ref=e35]: Home
+        - link "Waiting on you 2" [ref=e36] [cursor=pointer]:
+          - /url: /inbox
+          - img [ref=e38]
+          - generic [ref=e41]: Waiting on you
+          - generic [ref=e42]: "2"
+        - link "Connections" [ref=e43] [cursor=pointer]:
+          - /url: /connections
+          - img [ref=e45]
+          - generic [ref=e47]: Connections
+      - region "Workspaces" [ref=e50]:
+        - generic [ref=e51]:
+          - button "Workspaces" [expanded] [ref=e52]:
+            - img [ref=e53]
+            - generic [ref=e55]: Workspaces
+          - button "New group" [ref=e56]:
+            - img [ref=e57]
+          - link "Create a workspace" [ref=e59] [cursor=pointer]:
+            - /url: /workspaces/new
+            - img [ref=e60]
+        - generic [ref=e62]:
+          - generic [ref=e63]:
+            - link "Research Brief 1" [ref=e65] [cursor=pointer]:
+              - /url: /workspaces/01a2a97a-6e33-74fa-8709-b184093c206b
+              - generic [ref=e67]: Research Brief
+              - generic [ref=e68]: "1"
+            - button "Options for Research Brief" [ref=e69]:
+              - img [ref=e70]
+          - generic [ref=e71]:
+            - link "Writing desk" [ref=e73] [cursor=pointer]:
+              - /url: /workspaces/01a2a97a-6f16-7f22-b321-c591c5d87f6e
+              - generic [ref=e75]: Writing desk
+            - button "Options for Writing desk" [ref=e76]:
+              - img [ref=e77]
+          - generic [ref=e78]:
+            - link "Outside help 1" [ref=e80] [cursor=pointer]:
+              - /url: /workspaces/01a2a97a-763a-74a1-9079-0bca57996e6e
+              - generic [ref=e82]: Outside help
+              - generic [ref=e83]: "1"
+            - button "Options for Outside help" [ref=e84]:
+              - img [ref=e85]
+      - generic [ref=e86]:
+        - button "Ada Lovelace owner , account and theme" [ref=e87]:
+          - generic [ref=e88]: AL
+          - generic [ref=e89]:
+            - generic [ref=e90]: Ada Lovelace
+            - generic "Live updates connected" [ref=e91]:
+              - generic [ref=e93]: owner
+          - generic [ref=e94]: ", account and theme"
+          - img [ref=e95]
+        - button "Spend and activity" [ref=e97]:
+          - img [ref=e98]
+    - separator "Resize the sidebar" [ref=e101]
+    - main [ref=e104]:
+      - generic [ref=e105]:
+        - heading "Connections About this page" [level=1] [ref=e107]:
+          - text: Connections
+          - button "About this page" [ref=e108]:
+            - img [ref=e109]
+        - button "Add a connection" [ref=e112]
+      - group "Show" [ref=e114]:
+        - button "Connections 2" [pressed] [ref=e115]:
+          - text: Connections
+          - generic [ref=e116]: "2"
+        - button "Credentials 0" [ref=e117]:
+          - text: Credentials
+          - generic [ref=e118]: "0"
+      - region "At a glance" [ref=e119]:
+        - generic [ref=e120]:
+          - generic [ref=e121]:
+            - generic [ref=e122]: "2"
+            - generic [ref=e123]: connected
+          - img "0 working, 0 needs a look, 0 can't reach, 2 not tested, 0 turned off" [ref=e124]
+          - list [ref=e126]:
+            - listitem [ref=e127]:
+              - generic [ref=e129]: Not tested
+              - generic [ref=e130]: "2"
+        - generic [ref=e131]:
+          - generic [ref=e132]:
+            - generic [ref=e133]: $0.0003
+            - generic [ref=e134]: spent this month
+          - list [ref=e137]:
+            - listitem [ref=e138]:
+              - generic [ref=e140]: Mock model
+              - generic [ref=e141]: $0.0003
+        - generic [ref=e142]:
+          - generic [ref=e143]: By kind
+          - list [ref=e144]:
+            - listitem [ref=e145]:
+              - button "Language models 1" [ref=e146]:
+                - img [ref=e147]
+                - generic [ref=e149]: Language models
+                - generic [ref=e150]: "1"
+            - listitem [ref=e151]:
+              - button "Modules 1" [ref=e152]:
+                - img [ref=e153]
+                - generic [ref=e156]: Modules
+                - generic [ref=e157]: "1"
+      - region "Language models" [ref=e158]:
+        - button "Language models 1" [expanded] [ref=e159]:
+          - img [ref=e160]
+          - heading "Language models" [level=2] [ref=e162]
+          - generic [ref=e163]: "1"
+          - img [ref=e164]
+        - list [ref=e166]:
+          - listitem "Mock model" [ref=e167]:
+            - img [ref=e168]
+            - generic [ref=e180]:
+              - generic [ref=e182]: Mock model
+              - generic [ref=e183]: Mock model
+            - generic "Used by 2 workspaces" [ref=e185]:
+              - generic [ref=e187]: "2"
+            - generic [ref=e188]: $0.0003
+            - generic [ref=e189]:
+              - 'button "Rule for Mock model in every workspace: Allowed" [ref=e191]':
+                - generic [ref=e192]: Allowed
+                - img [ref=e193]
+              - generic [ref=e196]:
+                - img [ref=e197]
+                - generic [ref=e199]: Not tested
+            - button "More for Mock model" [ref=e200]:
+              - img [ref=e201]
+      - region "Modules (remote, sidecar, Local Bridge)" [ref=e202]:
+        - button "Modules (remote, sidecar, Local Bridge) 1" [expanded] [ref=e203]:
+          - img [ref=e204]
+          - heading "Modules (remote, sidecar, Local Bridge)" [level=2] [ref=e207]
+          - generic [ref=e208]: "1"
+          - img [ref=e209]
+        - list [ref=e211]:
+          - listitem "Sample agent" [ref=e212]:
+            - img [ref=e213]
+            - generic [ref=e223]:
+              - generic [ref=e225]: Sample agent
+              - generic [ref=e226]: sidecar dock · test it to see what its module provides
+            - generic "Used by 1 workspace" [ref=e228]:
+              - generic [ref=e230]: "1"
+            - generic [ref=e231]: $0.00
+            - generic [ref=e232]:
+              - 'button "Rule for Sample agent in every workspace: Allowed" [ref=e234]':
+                - generic [ref=e235]: Allowed
+                - img [ref=e236]
+              - generic [ref=e239]:
+                - img [ref=e240]
+                - generic [ref=e242]: Not tested
+            - button "More for Sample agent" [ref=e243]:
+              - img [ref=e244]
+      - region "Popular to add" [ref=e245]:
+        - generic [ref=e246]:
+          - heading "Popular to add" [level=2] [ref=e247]
+          - button "Browse all 354" [ref=e248]
+        - list [ref=e249]:
+          - listitem [ref=e250]:
+            - button "OpenAI dictation GPT-Transcribe for multilingual recordings. Speech API key Featured" [ref=e251]:
+              - generic [ref=e252]:
+                - img [ref=e254]
+                - generic [ref=e256]: OpenAI dictation
+              - generic [ref=e257]: GPT-Transcribe for multilingual recordings.
+              - generic [ref=e258]:
+                - generic [ref=e259]:
+                  - img [ref=e260]
+                  - text: Speech
+                - generic [ref=e262]:
+                  - img [ref=e263]
+                  - text: API key
+                - generic [ref=e266]: Featured
+          - listitem [ref=e267]:
+            - button "ElevenLabs dictation Scribe v3 and v2 for multilingual recordings. Speech API key Featured" [ref=e268]:
+              - generic [ref=e269]:
+                - img [ref=e271]
+                - generic [ref=e273]: ElevenLabs dictation
+              - generic [ref=e274]: Scribe v3 and v2 for multilingual recordings.
+              - generic [ref=e275]:
+                - generic [ref=e276]:
+                  - img [ref=e277]
+                  - text: Speech
+                - generic [ref=e279]:
+                  - img [ref=e280]
+                  - text: API key
+                - generic [ref=e283]: Featured
+          - listitem [ref=e284]:
+            - button "Deepgram dictation Nova-3 for speech that switches between languages. Speech API key Featured" [ref=e285]:
+              - generic [ref=e286]:
+                - img [ref=e288]
+                - generic [ref=e290]: Deepgram dictation
+              - generic [ref=e291]: Nova-3 for speech that switches between languages.
+              - generic [ref=e292]:
+                - generic [ref=e293]:
+                  - img [ref=e294]
+                  - text: Speech
+                - generic [ref=e296]:
+                  - img [ref=e297]
+                  - text: API key
+                - generic [ref=e300]: Featured
+          - listitem [ref=e301]:
+            - button "Sarvam dictation Saaras v4 for English and Indian languages, up to 30 seconds. Speech API key Featured" [ref=e302]:
+              - generic [ref=e303]:
+                - img [ref=e305]
+                - generic [ref=e307]: Sarvam dictation
+              - generic [ref=e308]: Saaras v4 for English and Indian languages, up to 30 seconds.
+              - generic [ref=e309]:
+                - generic [ref=e310]:
+                  - img [ref=e311]
+                  - text: Speech
+                - generic [ref=e313]:
+                  - img [ref=e314]
+                  - text: API key
+                - generic [ref=e317]: Featured
+          - listitem [ref=e318]:
+            - button "Self-hosted dictation Use the server administrator’s OpenAI-compatible transcription endpoint, including Qwen3-ASR. Speech No key Featured" [ref=e319]:
+              - generic [ref=e320]:
+                - img [ref=e322]
+                - generic [ref=e333]: Self-hosted dictation
+              - generic [ref=e334]: Use the server administrator’s OpenAI-compatible transcription endpoint, including Qwen3-ASR.
+              - generic [ref=e335]:
+                - generic [ref=e336]:
+                  - img [ref=e337]
+                  - text: Speech
+                - generic [ref=e339]:
+                  - img [ref=e340]
+                  - text: No key
+                - generic [ref=e342]: Featured
+          - listitem [ref=e343]:
+            - 'button "Anthropic Claude models: Opus, Sonnet and Haiku. Models API key Featured" [ref=e344]':
+              - generic [ref=e345]:
+                - img [ref=e347]
+                - generic [ref=e349]: Anthropic
+              - generic [ref=e350]: "Claude models: Opus, Sonnet and Haiku."
+              - generic [ref=e351]:
+                - generic [ref=e352]:
+                  - img [ref=e353]
+                  - text: Models
+                - generic [ref=e355]:
+                  - img [ref=e356]
+                  - text: API key
+                - generic [ref=e359]: Featured
+      - region "Modules installed from the app" [ref=e360]:
+        - heading "Your own modules About your own modules" [level=2] [ref=e362]:
+          - text: Your own modules
+          - button "About your own modules" [ref=e363]:
+            - img [ref=e364]
+        - paragraph [ref=e367]:
+          - text: Installing from the app is turned off on this server. Its admin turns it on with
+          - code [ref=e368]: UBYSS_MODULE_UPLOADS=on
+          - text: ", or puts module files in the server’s modules folder."
+  - dialog "Add a connection" [ref=e371]:
+    - generic [ref=e372]:
+      - generic [ref=e373]:
+        - heading "Add a connection" [level=2] [ref=e374]
+        - button "Close" [ref=e375]:
+          - img [ref=e376]
+      - generic [ref=e378]:
+        - generic [ref=e379]:
+          - button "All apps" [ref=e380]:
+            - img [ref=e381]
+            - text: All apps
+          - generic [ref=e383]:
+            - img [ref=e384]
+            - generic [ref=e396]:
+              - heading "Local models" [level=3] [ref=e397]
+              - paragraph [ref=e398]: Models · AI models · ubyss
+          - paragraph [ref=e399]: Run models on this machine inside Ubyss, with no other program. Finds the models already on this computer, from the apps you use, and downloads more from Hugging Face.
+          - paragraph [ref=e400]: Its models can fill roles in any workspace, at no cost per call
+          - generic [ref=e401]:
+            - generic [ref=e402]:
+              - generic [ref=e403]: Name
+              - button "About name" [ref=e404]:
+                - img [ref=e405]
+            - textbox "Name" [ref=e408]: Local models
+          - paragraph [ref=e409]:
+            - img [ref=e412]
+            - text: Starting the model engine
+          - generic [ref=e415]:
+            - generic [ref=e416]:
+              - heading "Models on this computer" [level=4] [ref=e417]
+              - generic [ref=e418]: 0 picked
+            - region "From Ollama" [ref=e420]:
+              - heading "From Ollama" [level=4] [ref=e421]
+              - list [ref=e422]:
+                - listitem [ref=e423]:
+                  - generic [ref=e424] [cursor=pointer]:
+                    - checkbox "deepseek-r1:8b Reasoning · 8B · Q4_K_M · 4.9 GB · 128k context Runs on the CPU" [ref=e425]
+                    - generic [ref=e426]:
+                      - generic [ref=e427]: deepseek-r1:8b
+                      - generic [ref=e428]: Reasoning · 8B · Q4_K_M · 4.9 GB · 128k context
+                    - generic [ref=e429]:
+                      - img [ref=e430]
+                      - generic [ref=e433]: Runs on the CPU
+                - listitem [ref=e434]:
+                  - generic [ref=e435] [cursor=pointer]:
+                    - 'checkbox "qwen2.5-coder:14b Coding · 14B · Q4_K_M · 8.4 GB · 32k context Runs on the CPU here: slow at this size Runs on the CPU" [ref=e436]'
+                    - generic [ref=e437]:
+                      - generic [ref=e438]: qwen2.5-coder:14b
+                      - generic [ref=e439]: Coding · 14B · Q4_K_M · 8.4 GB · 32k context
+                      - generic [ref=e440]: "Runs on the CPU here: slow at this size"
+                    - generic [ref=e441]:
+                      - img [ref=e442]
+                      - generic [ref=e445]: Runs on the CPU
+          - group [ref=e446]:
+            - generic "Download a model From Hugging Face, sized for this machine" [ref=e447] [cursor=pointer]:
+              - img [ref=e448]
+              - generic [ref=e450]: Download a model
+              - generic [ref=e451]: From Hugging Face, sized for this machine
+        - button "Pick at least one model" [disabled] [ref=e453]
+```

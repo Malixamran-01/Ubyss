@@ -177,7 +177,7 @@ npm run dev:web
 | `UBYSS_SAML_IDP_INITIATED` | `false` | `true` also accepts sign-ins started from the identity provider's dashboard |
 | `UBYSS_SAML_TRUST_EMAIL` | `true` | `false` stops linking to existing accounts by the email the provider sends |
 | `UBYSS_SAML_EMAIL_ATTRIBUTE` | common names | The attribute that holds the email, if the provider uses an unusual one |
-| `UBYSS_SIGNUP_DOMAINS` | none | Comma-separated email domains whose verified users may join as viewers without an invite |
+| `UBYSS_SIGNUP_DOMAINS` | none | Local only. Comma-separated email domains whose verified users may join as viewers without an invite |
 | `UBYSS_SMTP_URL` | none | `smtp://user:pass@host:587` or `smtps://…`. Turns on email digests |
 | `UBYSS_MAIL_FROM` | `Ubyss <ubyss@localhost>` | Sender of digest emails |
 | `UBYSS_FILES` | `db` | Where file bytes live: `db` (Postgres), `disk` or `s3`. Workspaces can also use a storage connection |
@@ -335,8 +335,44 @@ In Connections, choose Gmail and Sign in with Google. Workflows can use the pers
 
 Leave UBYSS_EDITION unset for Local. Use UBYSS_EDITION=cloud on every API and worker process of a separate hosted deployment. Keep separate databases and file volumes. The desktop client uses the edition of its server.
 
-Complete the initial owner setup before opening registration. Set UBYSS_SMTP_URL and UBYSS_MAIL_FROM to enable Cloud email registration. A code expires after 20 minutes. Registration creates a separate organisation. Use an invitation to join an existing one.
+Complete the initial owner setup before opening registration. Local ignores the Cloud controls below and keeps its existing account, invitation and sign-in policies.
 
-Owners can open Settings → Plan and usage. Cloud Free starts automatically. The server enforces monthly production runs, concurrent root tasks, active seats, stored bytes, individual file size and active public links. New tasks queue at the concurrency limit. Other limits reject new usage and preserve existing work. Editor tests do not consume monthly production runs. Connected storage is counted separately. There is no automatic billing. Configured workspace budgets, file limits and provider costs still apply. Local reports current calendar month activity from retained tasks. Cloud records production root runs separately from editor tests on the organisation's UTC monthly anniversary.
+### Cloud registration
+
+Set the same values on all API processes and workers. Recreate services after changing their environment. Migration 0061 assigns existing organisations to the earliest-created current owner for creation limits. Check those assignments when migrating a team with several owners.
+
+| Setting | Behaviour |
+| --- | --- |
+| `UBYSS_REGISTRATION=invite_only` (default) | Owners can invite an email address. Only invited people may join. People cannot create additional organisations. |
+| `UBYSS_REGISTRATION=open` | Verified email signup or a supported verified sign-in provider can create an organisation. Invitations join an existing organisation. |
+| `UBYSS_REGISTRATION=closed` | Existing members can sign in. New organisations, registrations, invitations and invitation acceptance are paused. Existing unexpired invitations work again after reopening. |
+| `UBYSS_MAX_ORGS_PER_USER=1` | Maximum organisations created per account and mailbox. Joining another organisation does not use this allowance. Transfers do not reset it. |
+| `UBYSS_BEHIND_PROXY=true` | Trust one reverse proxy. The hosted Compose overlay sets this for Caddy. Leave unset for direct connections. |
+
+Set `UBYSS_SMTP_URL` and `UBYSS_MAIL_FROM` for email verification. Codes last 20 minutes. A resend is available after 60 seconds, with five requests per address per hour, ten requests per IP in five minutes and five guesses per code. The counters are shared across API servers. Signups and invitations use separate verification purposes. Without email, verified provider sign-in and existing accounts remain available. New embedded accounts require open registration.
+
+Cloud applies the seat limit when someone joins. A Free organisation with one owner needs another seat before another person can join. The creation limit recognises dots and plus suffixes on consumer Gmail addresses for allowance checks. It cannot determine whether unrelated email addresses belong to the same person.
+
+### Cloud account operations
+
+Run these commands only as a service operator on Cloud with PostgreSQL. Use the user UUID returned by `GET /v1/org/members`. The commands affect the account across all organisations.
+
+```sh
+docker compose exec ubyss node --import tsx apps/server/src/cloud-account.ts suspend USER_UUID
+docker compose exec ubyss node --import tsx apps/server/src/cloud-account.ts restore USER_UUID
+docker compose exec ubyss node --import tsx apps/server/src/cloud-account.ts remove USER_UUID --confirm-removal
+```
+
+Suspension closes sessions, revokes personal tokens and expires invitations. Restoration checks available seats in each organisation and requires a new sign-in. Transfer owner roles before suspension if removal is planned. Permanent removal requires a suspended non-owner. It removes sign-in methods, memberships and personal Library organisation, and anonymises the profile. Shared work, audit history, an account tombstone and a mailbox digest remain. This operation does not purge all personal data from task outputs or backups. Review `registration_events` for the operation and timestamp.
+
+Owners can open Settings → Plan and usage. Cloud Free starts automatically. The server enforces monthly production runs, concurrent root tasks, active seats, stored bytes, individual file size and active public links. New tasks queue at the concurrency limit. Other limits reject new usage and preserve existing work. Editor tests do not consume monthly production runs. Connected storage is counted separately. [Paddle subscriptions](billing.md) require explicit Cloud configuration. Configured workspace budgets, file limits and provider costs still apply. Local reports current calendar month activity from retained tasks. Cloud records production root runs separately from editor tests on the organisation's UTC monthly anniversary.
 
 Before switching an existing installation, restore a backup into an isolated deployment, including file storage. Start there with Cloud enabled, check each organisation's report against its tasks, open existing files and verify there are no missing records. Initialisation imports retained root runs for the current period. Restore records only fills gaps for retained runs. Deleted historical tasks cannot be reconstructed from a Local database. Switching back to Local leaves Cloud records intact.
+
+## Object storage and recovery
+
+See the [recovery runbook](recovery.md) for R2 configuration, file migration, encrypted off-site backups and a restore drill. The standard database dump alone cannot recover external file bytes.
+
+## Production monitoring
+
+See [Production monitoring and testing](monitoring.md) for readiness checks, Settings → Operations, private Prometheus collection, optional webhook alerts and the release gate.

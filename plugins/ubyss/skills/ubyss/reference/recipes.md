@@ -79,6 +79,16 @@ override it.
 `notes` in the workflow so the canvas stays as people arranged it). It publishes at once as the next version;
 running tasks keep the workflow they started with. Step format: [workflows.md](workflows.md).
 
+A choice whose list comes from the API, such as the models a REST API connection offers (the role is a `tool@1`
+role filled by that connection's `request` tool):
+
+```json
+{ "key": "model", "label": "Model", "type": "select", "default": "kling-3.0-omni",
+  "optionsFrom": { "role": "rest_api_request", "path": "/models", "value": "id" } }
+```
+
+Check what it loads with `POST /v1/workspaces/$WS/field-options` and the same `optionsFrom` object as the body.
+
 ### Drafts, versions and test runs
 
 People in the editor save drafts, which tasks never run, and publish them. Do the same when the user wants to try
@@ -130,6 +140,11 @@ POST /v1/workspaces/$WS/tasks
 ```
 
 Send `Idempotency-Key: <uuid>` to make a retry safe. The answer has the task `id`.
+
+Tool steps offer settings for one task, found from their tools: an argument with fixed choices, and a `model`
+argument where the same connection has a model-listing tool (`list_models`). `GET /v1/workspaces/$WS/task-types/<key>/settings`
+lists them (`current` is what the workflow sets); `POST …/settings/options` with `{ "step", "arg" }` loads a model list.
+Start with `"settings": { "<step key>": { "<arg>": "<value>" } }` to change them for this task only; the workflow stays as it is.
 
 A task type with a file field (`{ "key": "photo", "label": "Photo", "type": "file" }`) takes an uploaded file.
 Send the bytes, with the file's type, then put the link in the brief:
@@ -382,6 +397,13 @@ link and code; they approve on `/connect`. Every `interval` seconds, `POST /v1/a
 `{"deviceCode": "…"}` until `status` is `approved` (the answer holds `token`, once), `denied` or `expired`; on
 `slow_down`, wait longer. Never call `POST /v1/device/<code>` yourself: approving is the user's act.
 
+## Phones
+
+Pairing a phone is the user's act: send them to Settings > Phones. `GET /v1/phones` tells whether phones reach this
+Ubyss directly (an https address) or through remote access on this computer, and its state (`on`, `hosts`, `relay`).
+`PUT /v1/phones/remote` and `POST /v1/phones/pairings` refuse access tokens. A paired phone holds a token marked
+`phone` in `GET /v1/tokens`; `DELETE /v1/tokens/<id>` signs it out, only when the user asks.
+
 ### Scheduling and callbacks
 
 - POST /v1/workspaces/:id/triggers with `{"kind":"schedule","name":"Weekdays","taskTypeId":"<uuid>","brief":{"topic":"News"},"schedule":{"mode":"cron","expression":"0 9 * * 1-5","timeZone":"Europe/London"}}`.
@@ -532,3 +554,13 @@ same: `ubyss git status`, `ubyss git push -m "…"`, `ubyss git pull`.
 ## Check organisation usage
 
 As an owner, read `GET /v1/org/plan`. If missingAdmissions is positive and the owner requests repair, call `POST /v1/org/plan/reconcile` and read the report again. This restores missing current-period entries for retained runs without rerunning tasks. At the monthly run limit, check periodEnd before submitting another task. Free storage or revoke unused links before retrying those operations.
+
+## Check invitations
+
+Read `GET /v1/auth/state` and check registration. When open or invitation-only, an authorised owner may issue `POST /v1/org/invites` with an email and role. Share a one-time link only with its intended recipient. The person verifies the email in Ubyss. When closed, wait for the operator to reopen registration.
+
+For a backup check, read serverStorage and recovery from GET /v1/org/plan as an owner. Report lastSnapshot separately from failed. Escalate failed or overdue backups to the operator. Do not retry file-generating tasks as a repair.
+
+If a purchase is pending, direct the owner to Settings → Plan and usage → Check payment status. Avoid starting another purchase. Billing routes require an owner session and cannot be called with a workflow token.
+
+For an availability report, compare `GET /v1/live` with `GET /v1/ready`. Owners can inspect `GET /v1/org/operations` for their organisation. Check the timestamp before reporting stale data. Never retry a paid workflow as a health probe.

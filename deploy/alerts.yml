@@ -1,0 +1,58 @@
+groups:
+  - name: ubyss
+    rules:
+      - alert: UbyssUnavailable
+        expr: 'up{job="ubyss"} == 0 or absent(up{job="ubyss"})'
+        for: 2m
+        labels: {severity: critical}
+        annotations: {summary: "Check the API, database and metrics bearer token"}
+      - alert: UbyssNoWorker
+        expr: 'max(ubyss_workers_ready) == 0'
+        for: 2m
+        labels: {severity: critical}
+        annotations: {summary: "No worker heartbeat. Check worker processes"}
+      - alert: UbyssQueueStalled
+        expr: 'max(ubyss_queue_oldest_due_seconds) > 120'
+        for: 5m
+        labels: {severity: warning}
+        annotations: {summary: "Tasks are waiting for workers"}
+      - alert: UbyssHighErrorRate
+        expr: 'sum(rate(ubyss_http_requests_total{code="5xx"}[5m])) / sum(rate(ubyss_http_requests_total[5m])) > 0.05 and sum(increase(ubyss_http_requests_total[5m])) >= 20'
+        for: 5m
+        labels: {severity: critical}
+        annotations: {summary: "More than five percent of API requests failed"}
+      - alert: UbyssSlowAPI
+        expr: 'histogram_quantile(0.95, sum by (le) (rate(ubyss_http_duration_seconds_bucket[5m]))) > 2 and sum(increase(ubyss_http_duration_seconds_count[5m])) >= 20'
+        for: 10m
+        labels: {severity: warning}
+        annotations: {summary: "API p95 latency exceeds two seconds"}
+      - alert: UbyssBackup
+        expr: 'max(ubyss_backup_failed) > 0 or max(ubyss_backup_age_seconds) > 129600 or (max(ubyss_backup_expected) > 0 and max(ubyss_backup_reporting) == 0)'
+        for: 10m
+        labels: {severity: critical}
+        annotations: {summary: "Check backup credentials, capacity and last verified snapshot"}
+      - alert: UbyssUsageDrift
+        expr: 'max(ubyss_usage_missing_day) > 0 or max(ubyss_missing_entitlements) > 0'
+        for: 5m
+        labels: {severity: warning}
+        annotations: {summary: "Inspect organisation allowances and usage records"}
+      - alert: UbyssBilling
+        expr: 'max(ubyss_billing_oldest_seconds) > 600 or max(ubyss_billing_sync_errors) > 0 or max(ubyss_billing_overdue) > 0 or max(ubyss_billing_review) > 0'
+        for: 5m
+        labels: {severity: warning}
+        annotations: {summary: "Review billing events and reconciliation"}
+      - alert: UbyssRepeatedErrors
+        expr: 'max(ubyss_recurring_errors) > 0'
+        for: 2m
+        labels: {severity: warning}
+        annotations: {summary: "Review repeated errors in Feedback"}
+      - alert: UbyssStorageCleanup
+        expr: 'max(ubyss_storage_delete_retries) > 0 or max(ubyss_storage_expired_reservations) > 0'
+        for: 1h
+        labels: {severity: warning}
+        annotations: {summary: "Check storage access and pending file deletions"}
+      - alert: UbyssDelivery
+        expr: 'max(ubyss_log_streams_failing) > 0'
+        for: 10m
+        labels: {severity: warning}
+        annotations: {summary: "Check log stream destinations"}

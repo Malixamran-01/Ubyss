@@ -29,7 +29,7 @@ role in that workspace. Errors are RFC 9457 problem JSON: `{ title, detail, stat
 | Method | Path | Who may call | What it does |
 |---|---|---|---|
 | POST | `/v1/auth/device` | anyone | An agent (such as the Ubyss plugin) asks to connect; a person approves the code it shows on /connect (RFC 8628). |
-| POST | `/v1/auth/device/token` | anyone | The agent asks whether its code was approved; the token is given once. status is pending, slow_down, denied, expired or approved. |
+| POST | `/v1/auth/device/token` | anyone | The agent asks whether its code was approved; the token is given once. status is pending, slow_down, denied, expired or approved. A phone that scanned its pairing code asks the same way, and may add its name. |
 | GET | `/v1/auth/embed` | anyone | Sign in a person a product that embeds Ubyss vouches for: ?token= (a JWT signed with UBYSS_EMBED_SECRET) and ?to= (a path). |
 | POST | `/v1/auth/embed` | anyone | The same embedded sign-in as a form POST with token and to, so the token stays out of addresses and logs. |
 | GET | `/v1/auth/invites/:token` | anyone |  |
@@ -49,9 +49,15 @@ role in that workspace. Errors are RFC 9457 problem JSON: `{ title, detail, stat
 | POST | `/v1/auth/sign-in` | anyone |  |
 | POST | `/v1/auth/sign-out` | anyone |  |
 | POST | `/v1/auth/signup` | anyone | Create an independent Cloud organisation with a verified email. |
-| POST | `/v1/auth/signup/code` | anyone | Request a verification code for a new Cloud organisation. |
+| POST | `/v1/auth/signup/code` | anyone | Request a verification code for Cloud registration or an email-bound invitation. |
 | GET | `/v1/auth/state` | anyone |  |
 | POST | `/v1/auth/switch-org` | signed in |  |
+
+## /v1/billing
+
+| Method | Path | Who may call | What it does |
+|---|---|---|---|
+| POST | `/v1/billing/paddle` | anyone | Accept an authenticated Paddle event for asynchronous reconciliation. |
 
 ## /v1/brand
 
@@ -234,6 +240,12 @@ role in that workspace. Errors are RFC 9457 problem JSON: `{ title, detail, stat
 |---|---|---|---|
 | DELETE | `/v1/links/:id` | signed in, `task:run`, in that workspace | Revoke a public link: it stops working at once. |
 
+## /v1/live
+
+| Method | Path | Who may call | What it does |
+|---|---|---|---|
+| GET | `/v1/live` | anyone | Check that the process responds without depending on PostgreSQL. |
+
 ## /v1/local
 
 | Method | Path | Who may call | What it does |
@@ -324,6 +336,8 @@ role in that workspace. Errors are RFC 9457 problem JSON: `{ title, detail, stat
 
 | Method | Path | Who may call | What it does |
 |---|---|---|---|
+| GET | `/v1/org/billing` | signed in, `org:manage` | Read subscription status for the signed-in organisation owner. |
+| POST | `/v1/org/billing` | signed in, `org:manage` | Start checkout, review a quote or manage this organisation's subscription. |
 | GET | `/v1/org/invites` | signed in, `member:manage` |  |
 | POST | `/v1/org/invites` | signed in, `member:manage` |  |
 | DELETE | `/v1/org/invites/:id` | signed in, `member:manage` |  |
@@ -331,6 +345,7 @@ role in that workspace. Errors are RFC 9457 problem JSON: `{ title, detail, stat
 | PATCH | `/v1/org/members/:userId` | signed in, `member:manage` |  |
 | DELETE | `/v1/org/members/:userId` | signed in, `member:manage` |  |
 | POST | `/v1/org/members/:userId/password-reset` | signed in, `member:manage` | A link a member can use once to choose a new password, for an owner to hand over (no email needed). |
+| GET | `/v1/org/operations` | signed in, `org:manage` | Inspect production task outcomes and issues for the current organisation. |
 | GET | `/v1/org/plan` | signed in, `org:manage` | Read the current organisation's edition, effective allowances and measured usage. |
 | POST | `/v1/org/plan/reconcile` | signed in, `org:manage` | Restore missing admissions in the current usage period without duplicating recorded runs. |
 | GET | `/v1/org/policies` | signed in, `connection:read` |  |
@@ -345,6 +360,14 @@ role in that workspace. Errors are RFC 9457 problem JSON: `{ title, detail, stat
 |---|---|---|---|
 | POST | `/v1/orgs` | signed in |  |
 
+## /v1/phones
+
+| Method | Path | Who may call | What it does |
+|---|---|---|---|
+| GET | `/v1/phones` | signed in | How phones reach this Ubyss: directly at its https address, or through remote access on this computer. |
+| POST | `/v1/phones/pairings` | signed in | Make a code that pairs one phone as you. It works once, for ten minutes, and gives the phone its own access token. |
+| PUT | `/v1/phones/remote` | signed in, `org:manage` | Turn remote access on or off for this computer. Off drops every phone connection at once; pairings are kept. |
+
 ## /v1/plugins
 
 | Method | Path | Who may call | What it does |
@@ -355,6 +378,12 @@ role in that workspace. Errors are RFC 9457 problem JSON: `{ title, detail, stat
 | GET | `/v1/plugins/meta` | signed in, `connection:read` |  |
 | GET | `/v1/plugins/resolve` | signed in, `connection:read` |  |
 | POST | `/v1/plugins/review` | signed in, `org:manage` |  |
+
+## /v1/ready
+
+| Method | Path | Who may call | What it does |
+|---|---|---|---|
+| GET | `/v1/ready` | anyone | Check that the process can reach the migrated database. |
 
 ## /v1/realtime
 
@@ -477,6 +506,7 @@ role in that workspace. Errors are RFC 9457 problem JSON: `{ title, detail, stat
 | GET | `/v1/workspaces/:id/evals/:evalId/runs` | signed in, `workspace:read`, in that workspace | The latest runs of a dataset, with each row's score, newest first. |
 | POST | `/v1/workspaces/:id/evals/:evalId/runs` | signed in, `task:run`, in that workspace | Run every row of a dataset as a task: { target: "saved" \| "draft" }. Rows are scored as their tasks end. |
 | GET | `/v1/workspaces/:id/export` | signed in, `workspace:edit`, in that workspace |  |
+| POST | `/v1/workspaces/:id/field-options` | signed in, `workspace:read`, in that workspace | The choices of a select field that reads them from an API ({ role, path, list?, value?, label?, contains? }), loaded through the role's REST API connection. |
 | POST | `/v1/workspaces/:id/files` | signed in, `task:run`, in that workspace | Upload a file for a brief's file field: the raw bytes as the body, its type as Content-Type, ?name= its file name. At most 50 MB. |
 | POST | `/v1/workspaces/:id/library` | signed in, `workspace:read`, in that workspace |  |
 | GET | `/v1/workspaces/:id/library/state` | signed in, `workspace:read`, in that workspace | A workspace's tasks: every one in progress plus the newest finished ones; `before` (a cursor) pages back through older finished tasks. |
@@ -510,6 +540,8 @@ role in that workspace. Errors are RFC 9457 problem JSON: `{ title, detail, stat
 | POST | `/v1/workspaces/:id/task-types/:key/publish` | signed in, `workspace:edit`, in that workspace | Publish the draft as the next version, with an optional note. New tasks and triggers use it from then on. |
 | PUT | `/v1/workspaces/:id/task-types/:key/run-settings` | signed in, `workspace:edit`, in that workspace | A task type's limit on tasks running at once, which finished tasks keep their contents and for how long, and minutes saved per task. |
 | GET | `/v1/workspaces/:id/task-types/:key/sample` | signed in, `workspace:edit`, in that workspace | Sample data for the editor: the brief, each step's input and output, from the task type's latest task or from `runId`. |
+| GET | `/v1/workspaces/:id/task-types/:key/settings` | signed in, `workspace:read`, in that workspace | The settings a task can change for one run, found from the tools its steps call: fixed choices, and models a connection can list. |
+| POST | `/v1/workspaces/:id/task-types/:key/settings/options` | signed in, `workspace:read`, in that workspace | The choices of one step setting, loaded from its connection ({ step, arg }). |
 | POST | `/v1/workspaces/:id/task-types/:key/test` | signed in, `workspace:edit`, in that workspace | Test the draft: start a task from it, stopping after `until` when given; pinned outputs stand in for their steps. |
 | GET | `/v1/workspaces/:id/task-types/:key/versions` | signed in, `workspace:read`, in that workspace | Every published version of a task type, newest first. |
 | GET | `/v1/workspaces/:id/task-types/:key/versions/:version` | signed in, `workspace:read`, in that workspace | One published version in full, to compare or restore. |

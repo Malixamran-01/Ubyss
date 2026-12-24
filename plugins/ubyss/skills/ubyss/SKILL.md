@@ -153,3 +153,11 @@ Use a wait step to park a task, and a workspace store for non-secret state betwe
 Treat webhook addresses and signing keys as credentials. Never print them in a task, store or trace. Ask before publishing outside Ubyss. If a write was interrupted, check the provider before resuming it. See the NEFOL example and the recipes.
 
 Owners can check the current organisation with `GET /v1/org/plan`. Cloud enforces plan limits. A full queue waits for capacity. Do not repeat requests rejected for exhausted allowances.
+
+Read registration mode from `GET /v1/auth/state`. Cloud invitations require the intended member’s email. Leave verification codes and account creation to the person using Ubyss.
+
+Owners can check Storage and recovery in Plan and usage. Never request backup keys or restore into a running installation.
+
+Cloud subscriptions are managed by signed-in owners in Settings → Plan and usage. Keep payment and subscription changes out of workflow tools. Local has no paid tiers.
+
+Owners can check production task outcomes and service alerts under Settings → Operations. The organisation endpoint is scoped to the current account. Never request or display server monitoring credentials.

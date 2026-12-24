@@ -20,7 +20,9 @@ it("keeps Local outside the ledger and backfills once when moving to Cloud",asyn
     const {plans,db,orchestrator}=h.ubyss;
     const id=h.actor.orgId;
     await orchestrator.start(h.actor,{workspaceId:h.workspaceId,taskTypeId:h.taskTypeId,brief:{topic:"Research"}});
-    expect(await plans.report(id)).toMatchObject({limits:{runs:null},usage:{runs:1}});
+    expect(await plans.report(id)).toMatchObject({limits:{runs:null},usage:{runs:1},serverStorage:"db",recovery:null});
+    await db.query("insert into recovery_status(last_snapshot,failed) values ('2026-01-01T00:00:00Z',true)");
+    expect((await plans.report(id)).recovery).toEqual({lastSnapshot:"2026-01-01T00:00:00.000Z",failed:true});
     expect(await db.query("select * from org_entitlements")).toHaveLength(0);
     expect(await db.query("select * from run_usage")).toHaveLength(0);
     const hosted=new Plans(db,"cloud");
@@ -28,6 +30,30 @@ it("keeps Local outside the ledger and backfills once when moving to Cloud",asyn
     await hosted.initialize();
     expect(await hosted.report(id)).toMatchObject({usage:{runs:1},missingAdmissions:0});
   } finally {await h.close();}
+});
+
+it.each(["cloud","local"] as const)("limits editor bursts only in Cloud (%s)",async edition=>{
+  const h=await harness({edition});
+  try{
+    const start=()=>h.ubyss.orchestrator.start(h.actor,{workspaceId:h.workspaceId,taskTypeId:h.taskTypeId,brief:{topic:"Test"}},undefined,{});
+    const results=await Promise.allSettled([start(),start(),start()]);
+    expect(results.filter(r=>r.status==="fulfilled")).toHaveLength(edition==="cloud"?2:3);
+    if(edition==="cloud")expect(results.find(r=>r.status==="rejected")).toMatchObject({reason:{status:429}});
+  }finally{await h.close();}
+});
+
+it("counts admissions on full UTC days and ignores those outside the anchor",async()=>{
+  const h=await harness({edition:"cloud"});
+  try{
+    const {db,plans}=h.ubyss;
+    const org=h.actor.orgId;
+    await db.query("update org_entitlements set anchor=now()-interval '10 days' where org_id=$1",[org]);
+    await db.query("insert into plan_overrides values($1,'runs',1,'test','pilot',now()+interval '1 hour')",[org]);
+    await db.query("insert into run_usage values(gen_random_uuid(),$1,$2,now()-interval '5 days',false)",[org,h.workspaceId]);
+    await expect(db.tx(q=>plans.requireRoom(q,org,"runs"))).rejects.toMatchObject({status:409});
+    await db.query("update run_usage set started_at=now()-interval '60 days' where org_id=$1",[org]);
+    await db.tx(q=>plans.requireRoom(q,org,"runs"));
+  }finally{await h.close();}
 });
 
 it("admits only the last available run once, separates editor tests and repairs missing admissions",async()=>{
@@ -56,14 +82,15 @@ it("admits only the last available run once, separates editor tests and repairs 
 });
 
 it("verifies email once and isolates the new organisation",async()=>{
-  let code="";
-  const h=await harness({edition:"cloud",notifications:{publicUrl:"http://localhost",mailer:{send:async m=>{code=m.text.match(/[a-f0-9]{24}/)?.[0]??"";}}}});
+  const codes=new Map<string,string>();
+  const h=await harness({edition:"cloud",registration:{mode:"open"},notifications:{publicUrl:"http://localhost",mailer:{send:async m=>{codes.set(m.to,m.text.match(/[a-f0-9]{24}/)?.[0]??"");}}}});
   try {
     const {accounts,plans}=h.ubyss;
     const password="long-unique-test-word-91";
     const {principal:owner}=await accounts.setup({name:"Owner",email:"owner@example.com",password});
     const email="second@example.com";
     await accounts.requestSignup(email);
+    const code=codes.get(email)!;
     expect(code).toHaveLength(24);
     const input={email,password,code,name:"Second",orgName:"Second company"};
     await expect(accounts.signup({...input,code:"wrong"})).rejects.toThrow();
@@ -78,7 +105,8 @@ it("verifies email once and isolates the new organisation",async()=>{
     await h.ubyss.db.query("update org_entitlements set extra_seats=1 where org_id=$1",[owner.orgId]);
     const seats=await Promise.allSettled(["a@example.com","b@example.com"].map(async email=>{
       const {token}=await accounts.createInvite(owner,{email,role:"runner"});
-      await accounts.acceptInvite(token,{email,name:"Member",password},null);
+      await accounts.requestSignup(email,"",token);
+      await accounts.acceptInvite(token,{email,name:"Member",password,code:codes.get(email)!},null);
     }));
     expect(seats.filter(s=>s.status==="fulfilled")).toHaveLength(1);
     expect(seats.find(s=>s.status==="rejected")).toMatchObject({reason:{status:409}});
@@ -114,6 +142,7 @@ it("measures concurrent uploads across workspaces, link expiry and cleanup",asyn
     expect(links.find(r=>r.status==="rejected")).toMatchObject({reason:{status:409}});
     await sweepUploads(db,0);
     expect((await plans.report(orgId)).usage.storage).toBe(0);
+    expect(await db.query("select * from storage_totals where org_id=$1 and (bytes<>0 or hosted<>0 or files<>0)",[orgId])).toEqual([]);
   } finally {await h.close();}
 });
 

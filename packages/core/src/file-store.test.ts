@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { StoragePortV1 } from "@ubyss/contract";
 import { defineModule } from "@ubyss/module-sdk";
 import { afterEach, describe, expect, it } from "vitest";
-import { DiskStore, serverStoreFrom, sweepTombstones } from "./file-store";
+import { configureFileStore, DiskStore, serverStoreFrom, sweepTombstones } from "./file-store";
 import { readFile, saveUpload } from "./files";
 import { harness, type Harness } from "./test-helpers";
 
@@ -48,6 +48,44 @@ const memory = defineModule({
 const up = (name: string, size = 10) => saveUpload(h.ubyss.db, { orgId: h.actor.orgId, workspaceId: h.workspaceId }, { name, mimeType: "text/plain", data: new Uint8Array(size).fill(65) });
 
 describe("file storage", () => {
+  it("publishes one stored file for a redelivered binary webhook",async()=>{
+    dir=mkdtempSync(join(tmpdir(),"ubyss-hook-"));
+    h=await harness({edition:"cloud",files:{store:new DiskStore(dir)}});
+    const t=h.ubyss.triggers;
+    const {hookPath}=await t.create(h.actor,h.workspaceId,{kind:"webhook",name:"Attachment",taskTypeId:h.taskTypeId,brief:{topic:"{{payload.file}}"}});
+    const token=hookPath!.split("/").at(-1)!;
+    const upload=()=>t.acceptHook(token,{method:"POST",path:"",payload:Buffer.from("proof"),headers:{"webhook-id":"same","content-type":"text/plain"}});
+    const results=await Promise.all([upload(),upload()]);
+    expect(results.filter(r=>!r.preflight && r.duplicate)).toHaveLength(1);
+    await sweepTombstones(h.ubyss.db);
+    expect(await h.ubyss.db.query("select store from files where workspace_id=$1",[h.workspaceId])).toEqual([{store:"disk"}]);
+    expect(await h.ubyss.db.query("select id from upload_reservations")).toEqual([]);
+  });
+
+  it("retains exhausted deletes for operator replay", async()=>{
+    h=await harness();
+    const db=h.ubyss.db;
+    await db.query("insert into file_tombstones(store,store_key,org_id,attempts) values('missing','retry-me',$1,19)",[h.actor.orgId]);
+    expect(await sweepTombstones(db)).toEqual({removed:0,failed:1});
+    expect(await sweepTombstones(db)).toEqual({removed:0,failed:0});
+    expect(await db.query("select attempts from file_tombstones where store_key='retry-me'")).toEqual([{attempts:20}]);
+  });
+
+  it("reserves capacity before writing and releases failed uploads to cleanup",async()=>{
+    dir=mkdtempSync(join(tmpdir(),"ubyss-files-"));
+    const disk=new DiskStore(dir);
+    h=await harness({edition:"cloud",files:{store:disk}});
+    const db=h.ubyss.db;
+    let seen=0;
+    disk.put=async()=>{
+      seen=(await db.query("select id from upload_reservations")).length;
+      throw Error("offline");
+    };
+    await expect(up("broken.txt")).rejects.toMatchObject({status:502});
+    expect(seen).toBe(1);
+    await sweepTombstones(db);
+    expect(await db.query("select id from upload_reservations")).toEqual([]);
+  });
   it("keeps bytes in a folder on the server, and the sweep removes them after their row goes", async () => {
     dir = mkdtempSync(join(tmpdir(), "ubyss-files-"));
     h = await harness({ files: { store: new DiskStore(dir) } });
@@ -56,6 +94,8 @@ describe("file storage", () => {
     expect(row).toMatchObject({ store: "disk", data: null });
     expect(row!.store_key).toMatch(new RegExp(`^${h.workspaceId}/\\d{4}-\\d{2}/${f.id}-notes.txt$`));
     expect(existsSync(join(dir, ...row!.store_key.split("/")))).toBe(true);
+    // Switching the write destination must preserve historical disk reads and deletes.
+    configureFileStore({ server: null, disk: new DiskStore(dir) });
     expect((await readFile(h.ubyss.db, h.actor.orgId, f.id)).data.toString()).toBe("A".repeat(10));
     await h.ubyss.db.query(`delete from files where id = $1`, [f.id]);
     expect(await sweepTombstones(h.ubyss.db)).toEqual({ removed: 1, failed: 0 });

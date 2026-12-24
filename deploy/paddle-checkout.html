@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Ubyss checkout</title>
+<style>
+  body { margin:0; min-height:100dvh; display:grid; place-items:center; background:#0b0b0d; color:#f2f2f4; font:16px/1.5 system-ui,sans-serif }
+  main { max-width:28rem; padding:24px }
+  h1 { font-size:20px; font-weight:600 }
+  p { color:#b5b5bf }
+</style>
+<main>
+  <h1>Ubyss checkout</h1>
+  <p role="status">Open checkout from Plan and usage in Ubyss.</p>
+</main>
+<script src="https://cdn.paddle.com/paddle/v2/paddle.js"></script>
+<script>
+  // Deploy on the approved payment domain. Only a public client token belongs here.
+  const token = "REPLACE_WITH_CLIENT_TOKEN";
+  const message = document.querySelector("p");
+  if (new URLSearchParams(location.search).has("_ptxn")) {
+    if (!window.Paddle || !/^(test|live)_/.test(token)) {
+      message.textContent = "Checkout is unavailable. Return to Ubyss and try again later.";
+    } else {
+      message.textContent = "Opening secure checkout…";
+      if (token.startsWith("test_")) Paddle.Environment.set("sandbox");
+      let submitted = false;
+      Paddle.Initialize({token, eventCallback(event) {
+        if (event.name === "checkout.completed") {
+          submitted = true;
+          message.textContent = "Payment submitted. Return to Ubyss to check confirmation.";
+        } else if (!submitted && event.name === "checkout.closed") {
+          message.textContent = "Checkout closed. Return to Ubyss to continue.";
+        } else if (event.name === "checkout.error") {
+          message.textContent = "Checkout could not open. Return to Ubyss to check payment status.";
+        }
+      }});
+    }
+  }
+</script>
+</html>

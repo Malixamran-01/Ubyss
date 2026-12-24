@@ -177,6 +177,9 @@ describe("log streams (MVP item 46)", () => {
     await h.settle();
     await ubyss.db.query(`update runs set status = 'failed', error = 'It broke', finished_at = now() where id = $1`, [run.id]);
     await backdate(ubyss.db);
+    // Force nonzero microseconds on both delivery cursors even if the clock has millisecond precision.
+    await ubyss.db.query("update runs set finished_at=date_trunc('milliseconds',finished_at)+interval '789 microseconds' where id=$1",[run.id]);
+    await ubyss.db.query("update audit_log set at=date_trunc('milliseconds',at)+interval '999 microseconds'");
 
     down = true;
     await ubyss.logStreams.tick();

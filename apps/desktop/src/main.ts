@@ -487,6 +487,7 @@ function refreshTray() {
         startBridge();
       },
     },
+    { label: "Pair a phone…", enabled: server.kind === "ready", click: () => openWindow("/settings?tab=phones") },
     { label: "Choose a server…", click: () => openChooser() },
     {
       label: "Start Ubyss when I sign in",

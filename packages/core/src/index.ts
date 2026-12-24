@@ -30,6 +30,8 @@ export { listCursor, parseListCursor, type ListCursor } from "./dto";
 export { SecretVault } from "./secrets";
 export { Variables, varsFor } from "./variables";
 export { CodeTry, type CodeSample } from "./code-try";
+export { FieldOptions, listIn, toOptions } from "./field-options";
+export { StepSettings, choicesFromAnswer } from "./step-settings";
 export { readFile, workspaceOfFile, saveUpload, sweepUploads, MAX_FILE_BYTES } from "./files";
 export { fillBrief, nextFire, Triggers } from "./triggers";
 export { Channels, readDecision } from "./channels";

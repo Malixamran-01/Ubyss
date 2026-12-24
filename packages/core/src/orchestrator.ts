@@ -53,6 +53,7 @@ import {
   type OutputRating,
   type PlanDto,
   type TaskPlanInput,
+  type StepSettingsInput,
   type InboxCountsDto,
   type TaskTotalsDto,
   type InboxItemDto,
@@ -80,7 +81,7 @@ import type { Connections } from "./connections";
 import { audit } from "./connections";
 import { listLibrary, listActiveRuns, listRuns, taskTotals, loadInboxItem, type ListCursor, loadRunDetail, loadRunSummary, toInboxDto, toStepDto, type InboxRow, type RunRow, type StepRow } from "./dto";
 import { budgetBlocked, UbyssError, invalid, notFound, type Actor } from "./errors";
-import { claimBriefFiles, fileUrl, loadFiles, saveFiles, type FileRef } from "./files";
+import { claimBriefFiles, fileUrl, loadFiles, saveFiles, stageOutputs, type FileRef } from "./files";
 import { emit, type EventBus } from "./events";
 import { listItems, readJson, render, today } from "./render";
 import { shapeErrors, shapeNote } from "./json-shape";
@@ -257,6 +258,8 @@ const INBOX_MS = `date_trunc('milliseconds', i.created_at)`;
 
 export class Orchestrator {
   readonly plans: Plans;
+  /** Writes settings a person chose for one task into its copy of the workflow. */
+  stepSettings?: { apply(actor: Actor, workspaceId: string, workflow: WorkflowDefinition, chosen: StepSettingsInput): Promise<WorkflowDefinition> };
   private readonly db: Db;
   private readonly engine: ExecutionEngine;
   private readonly connections: Connections;
@@ -780,7 +783,7 @@ export class Orchestrator {
   /** Start a task (SRS 3.1): validate, check budget, write the run and its event in one transaction. */
   async start(
     actor: Actor,
-    input: { workspaceId: string; taskTypeId: string; brief: Record<string, string>; /** A budget plan: a ceiling and steps moved to another model or effort (COST-008). */ plan?: TaskPlanInput; /** The schedule, webhook or event that started it, when a person did not. `subject` is what the event was about. */ trigger?: { id: string; kind: string; name: string; subject?: string; /** The triggers before it, when a task's own call set this one off: the first names that task as `from`. */ chain?: { from?: string; [key: string]: unknown }[] } },
+    input: { workspaceId: string; taskTypeId: string; brief: Record<string, string>; /** A budget plan: a ceiling and steps moved to another model or effort (COST-008). */ plan?: TaskPlanInput; /** Settings chosen for this task's tool steps: step key, argument, value. */ settings?: StepSettingsInput; /** The schedule, webhook or event that started it, when a person did not. `subject` is what the event was about. */ trigger?: { id: string; kind: string; name: string; subject?: string; /** The triggers before it, when a task's own call set this one off: the first names that task as `from`. */ chain?: { from?: string; [key: string]: unknown }[] } },
     beforeEnqueue?: (q: Queryable, runId: string) => Promise<void>,
     /**
      * A test run from the editor (MVP items 20 and 21): it runs the draft when there is one, stops after `until`
@@ -803,6 +806,7 @@ export class Orchestrator {
       tt = { ...tt, workflow };
     }
     if (input.plan && !tt.planner_enabled) throw invalid(["Enable the cost-aware planner beta in workspace settings first."]);
+    if (input.settings && this.stepSettings) tt = { ...tt, workflow: await this.stepSettings.apply(actor, input.workspaceId, tt.workflow, input.settings) };
     // Fields the workflow sets once (an audience, a tone) fill in wherever the brief leaves them empty.
     input = { ...input, brief: withDefaults(tt.input_fields, input.brief ?? {}) };
     const errors = validateBrief(tt.input_fields, input.brief);
@@ -849,7 +853,8 @@ export class Orchestrator {
         throw budgetBlocked(`This workspace has used its $${num(ws!.budget_month_usd).toFixed(2)} monthly budget. Raise it in Settings to run more tasks.`);
       }
       await beforeEnqueue?.(q, runId);
-      if (!test) await this.plans.requireRoom(q, actor.orgId, "runs");
+      if (test) await this.plans.admitTest(q, actor.orgId);
+      else await this.plans.requireRoom(q, actor.orgId, "runs");
       // File fields name uploads of this workspace; the task claims them, so they go when it does.
       const briefFiles = tt.input_fields.filter((f) => f.type === "file" && input.brief[f.key]).map((f) => input.brief[f.key]!.split("/").at(-1)!.toLowerCase());
       const firstField = tt.input_fields.find((f) => f.type !== "file" && input.brief[f.key]);
@@ -1143,6 +1148,11 @@ export class Orchestrator {
       const state = await this.load(runId);
       if (!state || TERMINAL.has(state.run.status)) return { kind: "idle" };
 
+      if(this.plans.edition==="cloud" && state.run.test && Date.now()-state.run.created_at.getTime()>=30*60_000){
+        await this.finishRun(state,"failed","The editor test reached its 30-minute limit.");
+        await this.cancelExternal([runId]);
+        return {kind:"idle"};
+      }
       await this.recoverInterrupted(state);
       // Sub-tasks that finished may complete a workspace step or let the next repeat start.
       if (await this.progressCalls(state)) continue;
@@ -1178,7 +1188,8 @@ export class Orchestrator {
             : [];
           await this.setRunStatus(state.run, plan.waiting || child ? "waiting" : "running");
         }
-        const at = [plan.retryAt, plan.callDeadline].filter((d): d is Date => !!d).sort((a, b) => a.getTime() - b.getTime())[0];
+        const testEnd=this.plans.edition==="cloud" && state.run.test ? new Date(state.run.created_at.getTime()+30*60_000) : undefined;
+        const at = [plan.retryAt, plan.callDeadline,testEnd].filter((d): d is Date => !!d).sort((a, b) => a.getTime() - b.getTime())[0];
         return at ? { kind: "reschedule", at } : { kind: "idle" };
       }
       // Webhooks and child completions can wake a waiting root without an approval signal.
@@ -1191,7 +1202,7 @@ export class Orchestrator {
       // Independent steps run in parallel; the DAG decides (SRS 11.2). A Stop step ends the task, so it goes alone.
       const stop = plan.runnable.find((r) => r.step.kind === "stop" && !r.step.disabled);
       if (stop) await this.executeStep(state, stop.step, stop.pending, heartbeat);
-      else await Promise.all(plan.runnable.map(({ step, pending }) => this.executeStep(state, step, pending, heartbeat)));
+      else await Promise.all((this.plans.edition==="cloud" && state.run.test ? plan.runnable.slice(0,4) : plan.runnable).map(({ step, pending }) => this.executeStep(state, step, pending, heartbeat)));
     }
     return { kind: "reschedule", at: new Date() };
   };
@@ -1772,10 +1783,11 @@ export class Orchestrator {
       made.length === 1
         ? `Made ${made[0]!.name}, ${made[0]!.width} × ${made[0]!.height}.`
         : `Made ${made.length} images: ${made.map((m) => `${m.name} (${m.width} × ${m.height})`).join(", ")}.`;
+    const staged=await stageOutputs(this.db,this.plans,run,made);
     await this.db.tx(async (q) => {
       const [live] = await q.query<{ status: string }>(`select status from runs where id = $1 for update`, [run.id]);
       if (live?.status === "cancelled") return;
-      const files = await saveFiles(q, { plans: this.plans, orgId: run.org_id, workspaceId: run.workspace_id, runId: run.id, stepId: id, stepKey: step.key }, made);
+      const files = await saveFiles(q, { plans: this.plans, orgId: run.org_id, workspaceId: run.workspace_id, runId: run.id, stepId: id, stepKey: step.key }, made,staged);
       await this.updateStep(q, run, id, `status = 'succeeded', output = $2, files = $3::jsonb, input = $4::jsonb, latency_ms = $5, finished_at = now()`, [
         output,
         json(files),
@@ -1845,10 +1857,11 @@ export class Orchestrator {
       made.length === 1
         ? `Made ${made[0]!.name}${describe(made[0]!) ? `, ${describe(made[0]!)}` : ""}.`
         : `Made ${made.length} files: ${made.map((m) => m.name).join(", ")}.`;
+    const staged=await stageOutputs(this.db,this.plans,run,made);
     await this.db.tx(async (q) => {
       const [live] = await q.query<{ status: string }>(`select status from runs where id = $1 for update`, [run.id]);
       if (live?.status === "cancelled") return;
-      const files = await saveFiles(q, { plans: this.plans, orgId: run.org_id, workspaceId: run.workspace_id, runId: run.id, stepId: id, stepKey: step.key }, made);
+      const files = await saveFiles(q, { plans: this.plans, orgId: run.org_id, workspaceId: run.workspace_id, runId: run.id, stepId: id, stepKey: step.key }, made,staged);
       await this.updateStep(q, run, id, `status = 'succeeded', output = $2, files = $3::jsonb, input = $4::jsonb, latency_ms = $5, finished_at = now()`, [
         output,
         json(files),
@@ -2259,11 +2272,12 @@ export class Orchestrator {
       // A flat media price comes from a price list, not from metered tokens.
       const costSource =
         step.pricePerCallUsd !== undefined || result.usageSource === "estimated" || mediaResult?.costUsd !== undefined ? "estimated" : "metered";
+      const staged=await stageOutputs(this.db,this.plans,run,mediaResult?.files);
       await this.db.tx(async (q) => {
         const [live] = await q.query<{ status: string }>(`select status from runs where id = $1 for update`, [run.id]);
         if (live?.status === "cancelled") return;
         if (mediaResult) {
-          made.files = await saveFiles(q, { plans: this.plans, orgId: run.org_id, workspaceId: run.workspace_id, runId: run.id, stepId, stepKey: step.key }, mediaResult.files);
+          made.files = await saveFiles(q, { plans: this.plans, orgId: run.org_id, workspaceId: run.workspace_id, runId: run.id, stepId, stepKey: step.key }, mediaResult.files,staged);
           await q.query(`update run_steps set files = $2::jsonb where id = $1`, [stepId, json(made.files)]);
         }
         const invalidOutput = invalidJson || !!misfit || (step.kind === "classify" && !category);
@@ -3094,6 +3108,7 @@ export class Orchestrator {
       const knownCost = typeof reported?.costUsd === "number";
       const cost = knownCost ? Math.max(0, reported!.costUsd!) : price;
       const costSource = knownCost ? "reported" : "estimated";
+      const staged=await stageOutputs(this.db,this.plans,run,downloads);
       await this.db.tx(async (q) => {
         const [live] = await q.query<{ status: string }>(`select status from runs where id = $1 for update`, [run.id]);
         if (live?.status === "cancelled") return;
@@ -3106,7 +3121,7 @@ export class Orchestrator {
         );
         if (write) await q.query("update http_outbox set state='sent' where step_id=$1 and part=$2", [stepId, prior.length]);
         if (downloads?.length) {
-          const refs = await saveFiles(q, { plans: this.plans, orgId: run.org_id, workspaceId: run.workspace_id, runId: run.id, stepId, stepKey: step.key }, downloads);
+          const refs = await saveFiles(q, { plans: this.plans, orgId: run.org_id, workspaceId: run.workspace_id, runId: run.id, stepId, stepKey: step.key }, downloads,staged);
           await q.query("update run_steps set files=$2::jsonb where id=$1", [stepId, json(refs)]);
         }
         if (http && prior.length + 1 < parts) {
@@ -3866,7 +3881,9 @@ export class Orchestrator {
        )
        select h.id from held h join orgs o on o.id = h.org_id join task_types t on t.id = h.task_type_id
         ${this.plans.edition === "cloud" ? `join org_entitlements e on e.org_id=h.org_id
-         join plan_versions p on p.code=e.code and p.version=e.version
+         left join billing_accounts b on b.org_id=e.org_id
+         join plan_versions p on p.code=case when b.valid_until<=now() then 'free' else e.code end
+          and p.version=case when b.valid_until<=now() then 1 else e.version end
          left join plan_overrides v on v.org_id=h.org_id and v.metric='concurrency' and v.expires_at>now()` : ""}
         where h.n_org <= ${this.plans.edition === "cloud" ? "least(o.max_running,coalesce(v.allowance,p.concurrency))" : "coalesce(o.max_running, 1000000)"} - coalesce((select sum(n) from running x where x.org_id = h.org_id), 0)
           and h.n_type <= coalesce(t.max_running, 1000000) - coalesce((select sum(n) from running x where x.task_type_id = h.task_type_id), 0)

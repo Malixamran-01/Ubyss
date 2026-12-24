@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLayoutEffect, useRef, useState } from "react";
 import { api } from "../../lib/api";
 import { authKey, replaceSession, useCan, useMe } from "../../lib/auth";
+import { PhonesSection } from "./PhonesSection";
 import { DevicesSection } from "./DevicesSection";
 import { OperationsSection } from "./OperationsSection";
 import { GitSection, SecretStoresSection, SecurityCheckSection } from "./AdminSection";
@@ -67,12 +68,14 @@ type Tab =
   | "members"
   | "tokens"
   | "devices"
+  | "phones"
   | "sso"
   | "dictation"
   | "variables"
   | "feedback";
 
 function AccountSection() {
+  const registration=useQuery({queryKey:authKey,queryFn:api.authState,staleTime:60000}).data?.registration;
   const me = useMe();
   const qc = useQueryClient();
   const [name, setName] = useState(me.user.name);
@@ -229,7 +232,7 @@ function AccountSection() {
             </li>
           ))}
         </ul>
-        <form
+        {me.canCreateOrg===false?<p className="m-0 text-sm text-muted">{registration==="closed"?"Registration is closed.":registration==="invite_only"?"You need an invitation to join another organisation.":"You’ve reached your organisation limit. You can still join by invitation."}</p>:<form
           className="flex flex-wrap items-center gap-2"
           onSubmit={(e) => {
             e.preventDefault();
@@ -253,7 +256,7 @@ function AccountSection() {
           >
             Create organisation
           </Button>
-        </form>
+        </form>}
         <ErrorNote error={createOrg.error ?? switchOrg.error} />
       </Card>
     </div>
@@ -261,6 +264,7 @@ function AccountSection() {
 }
 
 function MembersSection() {
+  const policy=useQuery({queryKey:authKey,queryFn:api.authState,staleTime:60000}).data;
   const qc = useQueryClient();
   const canManage = useCan("member:manage");
   const me = useMe();
@@ -448,7 +452,7 @@ function MembersSection() {
         <aside className="flex max-w-[380px] flex-[1_1_300px] flex-col gap-3.5">
           <Card as="section" className="flex flex-col gap-3 p-5">
             <h3 className="m-0 text-[15px] font-medium">Invite someone</h3>
-            <form
+            {policy?.registration==="closed"?<p className="m-0 text-sm text-muted">Registration is closed.</p>:<form
               className="flex flex-col gap-3"
               onSubmit={(e) => {
                 e.preventDefault();
@@ -456,12 +460,13 @@ function MembersSection() {
               }}
             >
               <Field
-                label="Email (optional)"
+                label={policy?.edition==="cloud"?"Email":"Email (optional)"}
                 htmlFor="inv-email"
-                help="With an email, only that person can use the link."
+                help={policy?.edition==="cloud"?"Only this email address can accept the invitation.":"With an email, only that person can use the link."}
               >
                 <Input
                   id="inv-email"
+                  required={policy?.edition==="cloud"}
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
@@ -494,7 +499,7 @@ function MembersSection() {
               >
                 Create invite link
               </Button>
-            </form>
+            </form>}
             {link ? (
               <OneTimeValue value={link} copy="Copy link" note="Works once, for 7 days. Shown only now" />
             ) : null}
@@ -732,6 +737,7 @@ const sections = {
   account: [Icons.TeamIcon, "profile password email organisations"],
   security: [Icons.ShieldIcon, "passkeys sessions authentication"],
   notifications: [Icons.MegaphoneIcon, "alerts push email"],
+  phones: [Icons.PhoneIcon, "pair mobile app qr remote access"],
   devices: [Icons.DeviceIcon, "pair bridge computers"],
   tokens: [Icons.KeyIcon, "api scripts"],
   members: [Icons.TeamIcon, "invite people roles"],
@@ -767,6 +773,7 @@ export function SettingsPage() {
         { key: "account", label: "Account" },
         { key: "security", label: "Security" },
         { key: "notifications", label: "Notifications" },
+        { key: "phones", label: "Phones" },
         { key: "devices", label: "Devices" },
         { key: "tokens", label: "Access tokens" },
       ],
@@ -895,6 +902,8 @@ export function SettingsPage() {
             <MembersSection />
           ) : tab === "sso" ? (
             <SsoSection />
+          ) : tab === "phones" ? (
+            <PhonesSection />
           ) : tab === "devices" ? (
             <DevicesSection />
           ) : tab === "dictation" ? (

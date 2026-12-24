@@ -14,6 +14,9 @@ const TOKEN_DAYS = 90;
 /** Letters people cannot mistake for one another, as RFC 8628 suggests: no vowels, no 0/O or 1/I. */
 const ALPHABET = "BCDFGHJKLMNPQRSTVWXZ";
 
+/** Marks a code made for a phone. An agent's own name is trimmed, so none can end in a space and pass for one. */
+const PHONE = "Phone ";
+
 /** What an agent gets by default when it does not ask for less: everyday work, not people or connections. */
 export const AGENT_DEFAULT_SCOPES: Permission[] = ["workspace:read", "task:run", "approval:decide", "workspace:edit", "connection:read"];
 
@@ -126,8 +129,26 @@ export class AgentConnects {
     await audit(this.db, p, "agent.connect_approved", row.id, { client: row.client_name, scopes: granted });
   }
 
+  /**
+   * A code for the signed-in person's own phone, approved as it is made: they are the one showing it to the
+   * phone's camera. The phone trades it for its own token with the same request an agent uses.
+   */
+  async pairPhone(p: Principal): Promise<{ code: string; expiresAt: string }> {
+    if (p.via !== "session") throw new UbyssError(403, "Not allowed", "Only a signed-in browser can pair a phone.");
+    const code = `dev_${randomBytes(32).toString("base64url")}`;
+    const userCode = Array.from({ length: 8 }, () => ALPHABET[randomInt(ALPHABET.length)]).join("");
+    const scopes = AGENT_DEFAULT_SCOPES.filter((s) => ROLE_PERMISSIONS[p.role].includes(s));
+    const [row] = await this.db.query<{ id: string; expires_at: Date }>(
+      `insert into agent_connects (id, user_code, device_hash, client_name, scopes, status, approved_by, org_id, granted_scopes, expires_at)
+       values ($1, $2, $3, $4, $5::jsonb, 'approved', $6, $7, $5::jsonb, now() + make_interval(mins => $8)) returning id, expires_at`,
+      [newId(), userCode, sha256(code), PHONE, json(scopes), p.userId, p.orgId, LIFETIME_MINUTES],
+    );
+    await audit(this.db, p, "phone.pairing_made", row!.id, { scopes });
+    return { code, expiresAt: iso(row!.expires_at)! };
+  }
+
   /** The agent asks whether it was approved yet. The token is handed over once, then the code is spent. */
-  async poll(deviceCode: string): Promise<AgentConnectPoll> {
+  async poll(deviceCode: string, phoneName?: string): Promise<AgentConnectPoll> {
     const [row] = await this.db.query<Row>(`select * from agent_connects where device_hash = $1`, [sha256(String(deviceCode))]);
     if (!row || row.status === "used") return { status: "expired" };
     if (row.status === "denied") return { status: "denied" };
@@ -137,13 +158,17 @@ export class AgentConnects {
       await this.db.query(`update agent_connects set last_poll_at = now() where id = $1`, [row.id]);
       return { status: tooSoon ? "slow_down" : "pending" };
     }
+    // An approved code still ends on time, with a minute for an agent approved at the last moment to collect it.
+    if (row.expires_at.getTime() + 60_000 < Date.now()) return { status: "expired" };
     const spent = await this.db.query(`update agent_connects set status = 'used' where id = $1 and status = 'approved' returning id`, [row.id]);
     if (!spent.length) return { status: "expired" };
+    const phone = row.client_name === PHONE;
     const day = new Date().toISOString().slice(0, 10);
     const { token, info } = await this.accounts.createTokenFor(row.approved_by!, row.org_id!, {
-      name: `${row.client_name} (connected ${day})`,
+      name: `${(phone && phoneName?.trim().slice(0, 60)) || row.client_name.trim()} (connected ${day})`,
       scopes: row.granted_scopes ?? [],
       expiresInDays: TOKEN_DAYS,
+      phone,
     });
     const [who] = await this.db.query<{ org: string; name: string }>(
       `select o.name as org, u.name from orgs o, users u where o.id = $1 and u.id = $2`,

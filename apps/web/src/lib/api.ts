@@ -10,6 +10,7 @@ export interface EvalRun {
   id: string; setId: string; target: "saved" | "draft"; scorer: EvalScorer; status: "running" | "done"; score: number | null; scored: number; total: number; costUsd: number; createdAt: string; finishedAt: string | null;
   results: { rowId: string; runId: string | null; status: "running" | "scored" | "failed"; output: string | null; score: number | null; reason: string | null }[];
 }
+import type { InputField, PhonePairingDto, RemoteAccessDto, StepSettingDto, StepSettingsInput } from "@ubyss/contract";
 import type { BrandDto, ConnectionSharingDto, GitSettingsDto, GitStatusDto, SecretStoreDto, SecretStoreKind, SecurityReportDto } from "@ubyss/contract";
 import type { SpeechChoice, CredentialDto, CredentialKind, LogStreamConfig, LogStreamDto, LogStreamEvents, LogStreamKind, OrgRunSettingsDto, TaskTypeInsightsDto, TaskTypeRunSettings } from "@ubyss/contract";
 import type {
@@ -182,9 +183,11 @@ export const cursorOf = (item: { createdAt: string; id: string }) => `${item.cre
 
 export const api = {
   // Accounts
+  billing: () => request<import("@ubyss/contract").BillingView>("GET","/v1/org/billing"),
+  bill: (body:unknown) => request<import("@ubyss/contract").BillingResult>("POST","/v1/org/billing",body),
   planUsage: () => request<import("@ubyss/contract").PlanUsageDto>("GET","/v1/org/plan"),
   reconcilePlan: () => request<{restored:number}>("POST","/v1/org/plan/reconcile",{}),
-  signupCode: (email:string) => request<{ok:boolean}>("POST","/v1/auth/signup/code",{email}),
+  signupCode: (email:string,invite?:string) => request<{ok:boolean}>("POST","/v1/auth/signup/code",{email,invite}),
   signup: (body:{email:string;name:string;orgName:string;password:string;code:string}) => request<MeDto>("POST","/v1/auth/signup",body),
   authState: () => request<AuthStateDto>("GET", "/v1/auth/state"),
   setup: (body: {
@@ -283,6 +286,12 @@ export const api = {
   testTaskType: (workspaceId: string, taskType: string, body: { brief: Record<string, string>; until?: string }) =>
     request<RunDetailDto>("POST", `/v1/workspaces/${workspaceId}/task-types/${encodeURIComponent(taskType)}/test`, body),
   // Live choices for a typed tool field (MVP item 35).
+  stepSettings: (workspaceId: string, taskTypeKey: string) =>
+    request<StepSettingDto[]>("GET", `/v1/workspaces/${workspaceId}/task-types/${encodeURIComponent(taskTypeKey)}/settings`),
+  stepSettingOptions: (workspaceId: string, taskTypeKey: string, step: string, arg: string) =>
+    request<{ value: string; label: string }[]>("POST", `/v1/workspaces/${workspaceId}/task-types/${encodeURIComponent(taskTypeKey)}/settings/options`, { step, arg }),
+  fieldOptions: (workspaceId: string, from: NonNullable<InputField["optionsFrom"]>) =>
+    request<{ value: string; label: string }[]>("POST", `/v1/workspaces/${workspaceId}/field-options`, from),
   toolOptions: (connectionId: string, tool: string, field: string, values: Record<string, string>) =>
     request<{ value: string; label: string }[]>("POST", `/v1/connections/${connectionId}/tools/${encodeURIComponent(tool)}/options`, { field, values }),
   // Embedded chats (MVP item 30): public, the address is the permission; a conversation also needs its secret.
@@ -311,7 +320,7 @@ export const api = {
     ),
   acceptInvite: (
     token: string,
-    body: { name?: string; email?: string; password?: string },
+    body: { name?: string; email?: string; password?: string; code?: string },
   ) =>
     request<MeDto>(
       "POST",
@@ -541,6 +550,9 @@ export const api = {
     request<AgentSkill[]>("GET", `/v1/connections/${id}/skills`),
   workflows: (id: string) =>
     request<WorkflowInfo[]>("GET", `/v1/connections/${id}/workflows`),
+  phones: () => request<{ direct: boolean; remote: RemoteAccessDto | null }>("GET", "/v1/phones"),
+  setRemoteAccess: (on: boolean) => request<RemoteAccessDto>("PUT", "/v1/phones/remote", { on }),
+  pairPhone: () => request<PhonePairingDto>("POST", "/v1/phones/pairings", {}),
   devices: () => request<DeviceDto[]>("GET", "/v1/devices"),
   bridgePackage: () =>
     request<{
@@ -669,6 +681,7 @@ export const api = {
   setRunSettings: (workspaceId: string, key: string, settings: TaskTypeRunSettings) =>
     request<WorkspaceDetailDto>("PUT", `/v1/workspaces/${workspaceId}/task-types/${encodeURIComponent(key)}/run-settings`, settings),
   runLimit: () => request<OrgRunSettingsDto>("GET", "/v1/org/run-limit"),
+  operationsHealth: () => request<import("@ubyss/contract").OperationsHealth>("GET","/v1/org/operations"),
   setRunLimit: (maxRunning: number | null) => request<OrgRunSettingsDto>("PUT", "/v1/org/run-limit", { maxRunning }),
   taskTypeInsights: (days: number) => request<TaskTypeInsightsDto>("GET", `/v1/insights/task-types?days=${days}`),
   logStreams: () => request<LogStreamDto[]>("GET", "/v1/log-streams"),
@@ -822,11 +835,12 @@ export const api = {
     taskTypeId: string,
     brief: Record<string, string>,
     plan?: TaskPlanInput,
+    settings?: StepSettingsInput,
   ) =>
     request<RunDetailDto>(
       "POST",
       `/v1/workspaces/${workspaceId}/tasks`,
-      { taskTypeId, brief, ...(plan ? { plan } : {}) },
+      { taskTypeId, brief, ...(plan ? { plan } : {}), ...(settings && Object.keys(settings).length ? { settings } : {}) },
       { "idempotency-key": crypto.randomUUID() },
     ),
   /** The whole tree a task belongs to, as one trace. */

@@ -1606,4 +1606,113 @@ update chat_messages m set status = 'failed', error = 'Replaced by a later messa
 create unique index chat_messages_one_pending on chat_messages (session_id) where status = 'pending';
 `,
   },
+  {
+    id: "0061_cloud_registration",
+    sql: `
+alter table cloud_signup add column attempts integer not null default 0;
+alter table cloud_signup add column purpose text not null default 'signup';
+create index cloud_signup_expiration on cloud_signup(expires_at);
+create table registration_limits (
+  bucket text primary key,
+  hits int not null,
+  expires_at timestamptz not null
+);
+create index registration_expiration on registration_limits(expires_at);
+create table registration_origins (
+  org_id uuid primary key references orgs(id) on delete cascade,
+  creator uuid not null references users(id),
+  mailbox text not null
+);
+create index registration_creator on registration_origins(creator);
+create index registration_mailbox on registration_origins(mailbox);
+create table registration_blocks (
+  mailbox text not null,
+  user_id uuid primary key references users(id),
+  removed boolean not null default false,
+  created_at timestamptz not null default now()
+);
+create index registration_block_mailbox on registration_blocks(mailbox);
+create table registration_events (
+  id bigserial primary key, user_id uuid not null, action text not null, created_at timestamptz not null default now()
+);
+`,
+  },
+  {
+    id: "0062_recovery_status",
+    sql: `
+create table recovery_status (
+  singleton boolean primary key default true check (singleton),
+  last_snapshot timestamptz,
+  failed boolean not null default false
+);
+`,
+  },
+  {
+    id: "0063_paddle",
+    sql: `
+create table billing_accounts (
+  org_id uuid primary key references org_entitlements(org_id) on delete cascade,
+  environment text not null,
+  intent uuid unique, payer uuid, transaction_id text unique, subscription_id text unique,
+  customer_id text, requested jsonb, status text not null default 'none',
+  renewal timestamptz, ending timestamptz, grace timestamptz, valid_until timestamptz,
+  next_sync timestamptz not null default now(), failures int not null default 0
+);
+create index billing_due on billing_accounts(next_sync) where status not in ('none','canceled');
+create table billing_events (
+  event_id text primary key, kind text not null, reference text not null, environment text not null, transaction_id text,
+  received timestamptz not null default now(), attempts int not null default 0,
+  due timestamptz not null default now(), state text not null default 'queued'
+);
+create index billing_queue on billing_events(due) where state='queued';
+create table billing_history (
+  id bigserial primary key, org_id uuid not null references orgs(id) on delete cascade,
+  actor uuid, action text not null, subscription_id text, details jsonb, created_at timestamptz not null default now()
+);
+create index billing_history_org on billing_history(org_id,created_at);
+`,
+  },
+  {
+    id: "0064_phone_tokens",
+    sql: `
+-- Tokens held by a paired phone are listed under Settings, Phones as well.
+alter table api_tokens add column phone boolean not null default false;
+`,
+  },
+  {
+    id: "0065_monitoring",
+    sql: `
+create index runs_prod_finished on runs(org_id,finished_at) where parent_run_id is null and not test and finished_at is not null;
+create index runs_prod_admission on runs(created_at,org_id,id) where parent_run_id is null;
+create index feedback_recent_errors on feedback(last_seen_at,org_id) where fingerprint is not null and resolved_at is null and count>=3;
+create index billing_event_attention on billing_events(state,received) where state in ('queued','review');
+`,
+  },
+  {
+    id: "0066_cloud_hardening",
+    sql: `
+alter table file_tombstones add column due timestamptz default now() not null, add column lease uuid;
+create index cleanup_due on file_tombstones(due,id) where attempts<20;
+create table upload_reservations(id uuid primary key,org_id uuid not null,workspace_id uuid not null,bytes bigint not null,store text not null,connection_id uuid,provider_key text,store_key text not null,expires timestamptz not null default now()+interval '1 hour');
+create index upload_org on upload_reservations(org_id);
+create index upload_workspace on upload_reservations(workspace_id);
+create index upload_expiry on upload_reservations(expires);
+create table run_days(org_id uuid not null,day timestamptz not null,used bigint not null,primary key(org_id,day));
+lock table run_usage in share row exclusive mode;
+insert into run_days select org_id,date_trunc('day',started_at,'UTC'),count(*) from run_usage where not test group by 1,2;
+create function track_run_day() returns trigger language plpgsql as $$ begin
+ if tg_op <> 'INSERT' and not old.test then update run_days set used=used-1 where org_id=old.org_id and day=date_trunc('day',old.started_at,'UTC'); end if; if tg_op <> 'DELETE' and not new.test then insert into run_days values(new.org_id,date_trunc('day',new.started_at,'UTC'),1) on conflict(org_id,day) do update set used=run_days.used+1; end if; return null; end $$;
+create trigger count_admissions after insert or delete or update on run_usage for each row execute function track_run_day();
+create index editor_usage on run_usage(org_id,started_at) where test;
+create index editor_active on runs(org_id) where test and status in ('queued','running');
+create table storage_totals(workspace_id uuid primary key,org_id uuid not null,bytes bigint not null,hosted bigint not null,files bigint not null);
+create index storage_org on storage_totals(org_id);
+lock table files in share row exclusive mode;
+insert into storage_totals select workspace_id,org_id,sum(bytes),coalesce(sum(bytes) filter(where store <> 'connection'),0),count(*) from files group by workspace_id,org_id;
+create function track_storage() returns trigger language plpgsql as $$ begin
+ if tg_op <> 'INSERT' then update storage_totals set bytes=bytes-old.bytes,hosted=hosted-case when old.store='connection' then 0 else old.bytes end,files=files-1 where workspace_id=old.workspace_id; end if; if tg_op <> 'DELETE' then insert into storage_totals values(new.workspace_id,new.org_id,new.bytes,case when new.store='connection' then 0 else new.bytes end,1) on conflict(workspace_id) do update set bytes=storage_totals.bytes+excluded.bytes,hosted=storage_totals.hosted+excluded.hosted,files=storage_totals.files+1; end if; return null; end $$;
+create trigger storage_change after insert or delete or update of bytes,store,workspace_id on files for each row execute function track_storage();
+alter table billing_accounts add column operation uuid, add column operation_until timestamptz;
+`,
+  },
 ];

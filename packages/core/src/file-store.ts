@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
 import type { StoragePortV1 } from "@ubyss/contract";
@@ -85,6 +86,7 @@ export class BucketStore implements BlobStore {
 export const DEFAULT_WORKSPACE_LIMIT = 200 * 1024 ** 2;
 
 interface Config {
+  disk?: BlobStore | undefined;
   server: BlobStore | null;
   defaultLimit: number;
   /** A connection's storage port, for the organisation that owns it. */
@@ -122,6 +124,7 @@ export async function bytesOf(row: StoredRow): Promise<Buffer> {
       if (!row.connection_id || !cfg.connection) throw new Error("no connection");
       return Buffer.from(await (await cfg.connection(row.org_id, row.connection_id)).get(row.store_key));
     }
+    if (row.store === "disk" && cfg.disk) return await cfg.disk.get(row.store_key);
     if (!cfg.server || cfg.server.kind !== row.store) throw new Error(`this server no longer uses ${row.store} storage`);
     return await cfg.server.get(row.store_key);
   } catch (e) {
@@ -144,7 +147,7 @@ export async function bytesOfAll<T extends StoredRow>(rows: T[]): Promise<Map<T,
 /** What a workspace holds and may hold, in bytes. */
 export async function usageOf(q: Queryable, workspaceId: string): Promise<{ used: number; files: number; limit: number }> {
   const [w] = await q.query<{ storage_limit_bytes: string | number | null }>(`select storage_limit_bytes from workspaces where id = $1`, [workspaceId]);
-  const [u] = await q.query<{ used: string | number | null; files: number }>(`select coalesce(sum(bytes), 0) as used, count(*)::int as files from files where workspace_id = $1`, [workspaceId]);
+  const [u] = await q.query<{ used: string | number | null; files: number }>(`select bytes as used,files::int from storage_totals where workspace_id=$1`, [workspaceId]);
   return { used: Number(u?.used ?? 0), files: u?.files ?? 0, limit: w?.storage_limit_bytes == null ? cfg.defaultLimit : Number(w.storage_limit_bytes) };
 }
 
@@ -165,24 +168,34 @@ export async function placeBytes(
   where: { plans: import("./plans").Plans; orgId: string; workspaceId: string },
   file: { id: string; name: string; mimeType: string; data: Uint8Array },
   alsoComing = 0,
+  reserve = false,
 ): Promise<Placed> {
-  const [ws] = await q.query<{ storage_connection_id: string | null }>(`select storage_connection_id from workspaces where id = $1 for update`, [where.workspaceId]);
+  const [ws] = await q.query<{ storage_connection_id: string | null }>(`select storage_connection_id from workspaces where id = $1 and org_id=$2 for update`, [where.workspaceId,where.orgId]);
+  if(!ws) throw new UbyssError(404,"Workspace unavailable");
   const { used, limit } = await usageOf(q, where.workspaceId);
   const size = file.data.byteLength;
   await where.plans.requireRoom(q, where.orgId, "storage", ws?.storage_connection_id && cfg.connection ? 0 : size + alsoComing, undefined, size);
-  if (used + size + alsoComing > limit)
+  const [pending] = await q.query<{bytes:string}>("select coalesce(sum(bytes),0) bytes from upload_reservations where workspace_id=$1",[where.workspaceId]);
+  if (used + size + alsoComing + Number(pending!.bytes) > limit)
     throw new UbyssError(413, "Workspace storage is full", `${mb(used)} of ${mb(limit)} used. Delete old tasks, or raise the limit in workspace settings.`);
   const month = new Date().toISOString().slice(0, 7);
   const safe = file.name.replace(/[^\p{L}\p{N}._-]+/gu, "-").slice(0, 80) || "file";
   const path = `${where.workspaceId}/${month}/${file.id}-${safe}`;
   try {
     if (ws?.storage_connection_id && cfg.connection) {
+      if(reserve){
+        await q.query(`insert into upload_reservations(id,org_id,workspace_id,bytes,store,store_key,connection_id)
+          values($1,$2,$3,$4,'connection',$5,$6)`,[file.id,where.orgId,where.workspaceId,size,path,ws.storage_connection_id]);
+        return {store:"connection",store_key:path,connection_id:ws.storage_connection_id,data:null};
+      }
       const port = await cfg.connection(where.orgId, ws.storage_connection_id, q);
       const { key } = await port.put(path, file.data, file.mimeType);
       return { store: "connection", store_key: key, connection_id: ws.storage_connection_id, data: null };
     }
     if (cfg.server) {
-      await cfg.server.put(path, file.data, file.mimeType);
+      if(reserve) await q.query(`insert into upload_reservations(id,org_id,workspace_id,bytes,store,store_key)
+        values($1,$2,$3,$4,$5,$6)`,[file.id,where.orgId,where.workspaceId,size,cfg.server.kind,path]);
+      else await cfg.server.put(path, file.data, file.mimeType);
       return { store: cfg.server.kind, store_key: path, connection_id: null, data: null };
     }
   } catch (e) {
@@ -192,29 +205,50 @@ export async function placeBytes(
   return { store: "db", store_key: null, connection_id: null, data: Buffer.from(file.data) };
 }
 
-/** Remove bytes whose rows were deleted. Gives up on one after 20 tries (a deleted connection, say). */
+/** Write only after the reservation transaction commits. Drive IDs may differ from upload paths. */
+export async function writeReserved(db:Queryable,org:string,id:string,at:Placed,data:Uint8Array,mime:string){
+  if(at.store==="connection" && at.connection_id && cfg.connection){
+    const port=await cfg.connection(org,at.connection_id);
+    const {key}=await port.put(at.store_key!,data,mime);
+    at.store_key=key;
+    const rows=await db.query("update upload_reservations set provider_key=$2 where id=$1 returning id",[id,key]);
+    if(!rows.length){
+      await db.query("insert into file_tombstones(store,store_key,connection_id,org_id) values('connection',$1,$2,$3)",[key,at.connection_id,org]);
+      throw new UbyssError(409,"Upload expired");
+    }
+  }else if(cfg.server && at.store===cfg.server.kind){
+    await cfg.server.put(at.store_key!,data,mime);
+  }else throw new UbyssError(409,"Storage changed");
+}
+
 export async function sweepTombstones(q: Queryable, batch = 200): Promise<{ removed: number; failed: number }> {
-  const rows = await q.query<{ id: string; store: string; store_key: string; connection_id: string | null; org_id: string }>(
-    `select id, store, store_key, connection_id, org_id from file_tombstones order by id limit $1`,
-    [batch],
-  );
+  await q.query(`with expired as (delete from upload_reservations where expires<=now() returning *)
+    insert into file_tombstones(store,store_key,org_id,connection_id,attempts)
+    select store,coalesce(provider_key,store_key),org_id,connection_id,case when store='connection' and provider_key is null then 20 else 0 end from expired`);
   let removed = 0;
   let failed = 0;
-  for (const t of rows) {
+  for(let i=0;i<batch;i++){
+    const lease=randomUUID();
+    const [t]=await q.query<{id:string;store:string;store_key:string;connection_id:string|null;org_id:string}>(`
+      update file_tombstones set lease=$1,due=now()+interval '10 minutes'
+      where id=(select id from file_tombstones where due<=now() and attempts<20 order by due,id limit 1 for update skip locked)
+      returning *`,[lease]);
+    if(!t) break;
     try {
       if (t.store === "connection") {
         if (!t.connection_id || !cfg.connection) throw new Error("no connection");
         await (await cfg.connection(t.org_id, t.connection_id)).delete(t.store_key);
-      } else if (cfg.server?.kind === t.store) await cfg.server.delete(t.store_key);
+      } else if (t.store === "disk" && cfg.disk) await cfg.disk.delete(t.store_key);
+      else if (cfg.server?.kind === t.store) await cfg.server.delete(t.store_key);
       else throw new Error("store not configured");
-      await q.query(`delete from file_tombstones where id = $1`, [t.id]);
+      await q.query(`delete from file_tombstones where id=$1 and lease=$2`, [t.id,lease]);
       removed++;
     } catch {
       failed++;
-      await q.query(`update file_tombstones set attempts = attempts + 1 where id = $1`, [t.id]);
+      await q.query(`update file_tombstones set attempts=attempts+1,lease=null,due=now()+interval '1 minute'*least(1440,power(2,attempts)) where id=$1 and lease=$2`, [t.id,lease]);
     }
   }
-  await q.query(`delete from file_tombstones where attempts >= 20`);
+  // Exhausted entries remain visible for repair and replay.
   return { removed, failed };
 }
 

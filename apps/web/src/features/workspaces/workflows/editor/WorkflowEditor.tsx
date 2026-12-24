@@ -1322,7 +1322,7 @@ export function WorkflowEditor() {
                   </Info>
                 </h2>
               </div>
-              <TaskTypePanel draft={draft} onChange={(d) => apply(() => d)} />
+              <TaskTypePanel draft={draft} ws={ws.data} onChange={(d) => apply(() => d)} />
               {ws.data ? (
                 <WorkflowTriggers
                   ws={ws.data}

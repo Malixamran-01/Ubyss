@@ -256,16 +256,17 @@ export class LogStreams {
   /* -------------------------------------------------------------- delivering */
 
   /** What a stream has not sent yet, oldest first, at most BATCH of each. */
-  private async pending(row: StreamRow): Promise<{ events: LogEvent[]; audit: { at: Date; id: string } | null; runs: { at: Date; id: string } | null }> {
+  // Cursor timestamps must keep PostgreSQL microseconds. JS Dates are only for the public payload.
+  private async pending(row: StreamRow & { audit_cursor: string; runs_cursor: string }) {
     const batch = row.kind === "sentry" ? SENTRY_BATCH : BATCH;
-    const out: { events: LogEvent[]; audit: { at: Date; id: string } | null; runs: { at: Date; id: string } | null } = { events: [], audit: null, runs: null };
+    const out: { events: LogEvent[]; audit: { at: string; id: string } | null; runs: { at: string; id: string } | null } = { events: [], audit: null, runs: null };
     if (row.events === "all" || row.events === "audit") {
-      const rows = await this.db.query<{ id: string; at: Date; action: string; target: string | null; detail: Record<string, unknown>; actor: string | null; name: string | null; email: string | null }>(
-        `select a.id, a.at, a.action, a.target, a.detail, a.actor, u.name, u.email
+      const rows = await this.db.query<{ id: string; cursor_at: string; at: Date; action: string; target: string | null; detail: Record<string, unknown>; actor: string | null; name: string | null; email: string | null }>(
+        `select a.id, a.at, a.at::text as cursor_at, a.action, a.target, a.detail, a.actor, u.name, u.email
            from audit_log a left join users u on u.id = a.actor
           where a.org_id = $1 and (a.at, a.id) > ($2::timestamptz, $3::uuid) and a.at < now() - interval '${SETTLE}'
           order by a.at, a.id limit ${batch}`,
-        [row.org_id, row.audit_at, row.audit_id ?? NIL],
+        [row.org_id, row.audit_cursor, row.audit_id ?? NIL],
       );
       for (const a of rows) {
         out.events.push({
@@ -279,16 +280,16 @@ export class LogStreams {
         });
       }
       const last = rows.at(-1);
-      if (last) out.audit = { at: last.at, id: last.id };
+      if (last) out.audit = { at: last.cursor_at, id: last.id };
     }
     if (row.events !== "audit") {
       const statuses = row.events === "failures" ? ["failed"] : ["succeeded", "failed", "cancelled"];
       const rows = await this.db.query<{
-        id: string; finished_at: Date; status: string; error: string | null; cost: string; test: boolean;
+        id: string; cursor_at: string; finished_at: Date; status: string; error: string | null; cost: string; test: boolean;
         started_at: Date | null; created_at: Date; task_type: string; workspace_id: string; workspace: string;
         created_by: string | null; name: string | null; email: string | null;
       }>(
-        `select r.id, r.finished_at, r.status, r.error, r.test, r.started_at, r.created_at, r.workspace_id, r.created_by,
+        `select r.id, r.finished_at, r.finished_at::text as cursor_at, r.status, r.error, r.test, r.started_at, r.created_at, r.workspace_id, r.created_by,
                 (select coalesce(sum(x.cost_usd), 0) from runs x where x.root_run_id = r.id) as cost,
                 t.name as task_type, w.name as workspace, u.name, u.email
            from runs r join task_types t on t.id = r.task_type_id join workspaces w on w.id = r.workspace_id
@@ -297,7 +298,7 @@ export class LogStreams {
             and (r.finished_at, r.id) > ($2::timestamptz, $3::uuid) and r.finished_at < now() - interval '${SETTLE}'
             and r.status = any($4::text[])
           order by r.finished_at, r.id limit ${batch}`,
-        [row.org_id, row.runs_at, row.runs_id ?? NIL, statuses],
+        [row.org_id, row.runs_cursor, row.runs_id ?? NIL, statuses],
       );
       for (const r of rows) {
         out.events.push({
@@ -319,7 +320,7 @@ export class LogStreams {
         });
       }
       const last = rows.at(-1);
-      if (last) out.runs = { at: last.finished_at, id: last.id };
+      if (last) out.runs = { at: last.cursor_at, id: last.id };
     }
     out.events.sort((a, b) => a.at.localeCompare(b.at));
     return out;
@@ -327,11 +328,11 @@ export class LogStreams {
 
   /** One pass over every enabled stream due now. Safe to run in several processes: each stream is leased. */
   async tick(): Promise<number> {
-    const claimed = await this.db.query<StreamRow>(
+    const claimed = await this.db.query<StreamRow & {audit_cursor:string; runs_cursor:string}>(
       `update log_streams set locked_until = now() + interval '2 minutes', locked_by = $1
         where id in (select id from log_streams where enabled and (locked_until is null or locked_until < now())
                       order by id limit 20 for update skip locked)
-        returning *`,
+        returning *, audit_at::text as audit_cursor, runs_at::text as runs_cursor`,
       [this.holder],
     );
     let sent = 0;

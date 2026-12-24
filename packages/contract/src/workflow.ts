@@ -1179,6 +1179,22 @@ export const inputFieldSchema = z.object({
   placeholder: z.string().optional(),
   /** The choices of a select field. */
   options: z.array(z.string().min(1).max(200)).max(100).optional(),
+  /**
+   * A select field's choices read from an API instead of `options`: a GET of `path` through `role`, a workspace role
+   * filled by a REST API connection. `list` is the dotted path to the list in the answer (found by itself when it is
+   * the answer, `data`, `items`, `models` or `results`); `value` and `label` name each item's fields (default `id`);
+   * `contains` keeps only choices with that text.
+   */
+  optionsFrom: z
+    .object({
+      role: z.string().regex(/^[a-z][a-z0-9_]*$/),
+      path: z.string().min(1).max(500).regex(/^\/?[^\s:]*$/, "Give a path under the connection's base URL, such as /models"),
+      list: z.string().max(100).optional(),
+      value: z.string().max(100).optional(),
+      label: z.string().max(100).optional(),
+      contains: z.string().max(100).optional(),
+    })
+    .optional(),
   min: z.number().optional(),
   max: z.number().optional(),
   /** The page of a hosted form this field is on, from 1 (MVP item 29). */
@@ -1273,6 +1289,8 @@ export function fieldProblem(field: InputField, value: string): string | null {
     case "date":
       return /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v)) ? null : `${field.label} must be a date (YYYY-MM-DD).`;
     case "select":
+      // Choices read from an API change over time; the API itself turns down one it doesn't know.
+      if (field.optionsFrom) return null;
       return (field.options ?? []).includes(value) ? null : `${field.label} must be one of: ${(field.options ?? []).join(", ")}.`;
     case "checkbox":
       return v === "yes" || v === "no" ? null : `${field.label} must be yes or no.`;

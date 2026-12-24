@@ -1,3 +1,4 @@
+import { serverStore } from "./file-store";
 import { UbyssError } from "./errors";
 import type { Edition, PlanMetric, PlanUsageDto } from "@ubyss/contract";
 import type { Db, Queryable } from "@ubyss/db";
@@ -64,11 +65,14 @@ export class Plans {
     }
     const [row] = await q.query<{anchor:Date;label:string;version:number;support:string;limits:Record<PlanMetric,number>}>(
       `select e.anchor,p.label,p.version,p.support,
-         jsonb_build_object('seats',p.seats+e.extra_seats,'runs',p.monthly_runs,'concurrency',p.concurrency,
-           'storage',p.storage_bytes+p.bytes_per_seat*(p.seats+e.extra_seats)+e.extra_bytes,
+         jsonb_build_object('seats',p.seats+case when expired then 0 else e.extra_seats end,'runs',p.monthly_runs,'concurrency',p.concurrency,
+           'storage',p.storage_bytes+case when expired then 0 else p.bytes_per_seat*(p.seats+e.extra_seats)+e.extra_bytes end,
            'file',p.file_bytes,'links',p.public_links)
          || coalesce((select jsonb_object_agg(metric,allowance) from plan_overrides where org_id=e.org_id and expires_at>$2),'{}'::jsonb) limits
-       from org_entitlements e join plan_versions p using(code,version) where e.org_id=$1`,[orgId,at]);
+       from (select ent.*, coalesce(b.valid_until <= $2,false) expired from org_entitlements ent
+             left join billing_accounts b on b.org_id=ent.org_id where ent.org_id=$1) e
+       join plan_versions p on p.code=case when expired then 'free' else e.code end
+         and p.version=case when expired then 1 else e.version end`,[orgId,at]);
     if (!row) throw new Error("Missing organisation entitlements");
     return {plan:row.label,version:row.version,support:row.support,limits:row.limits,
       ...usagePeriod(new Date(row.anchor),at)};
@@ -86,8 +90,13 @@ export class Plans {
     if (member && (await q.query("select 1 from memberships where org_id=$1 and user_id=$2",[orgId,member])).length) return;
     const queries = {
       seats:"select count(*) as used from memberships m join users u on u.id=m.user_id where m.org_id=$1 and u.disabled_at is null",
-      runs:"select count(*) as used from run_usage where org_id=$1 and not test and started_at >= $2 and started_at < $3",
-      storage:"select coalesce(sum(bytes),0) as used from files where org_id=$1 and store <> 'connection'",
+      // Count the two partial days exactly, including anchors away from midnight.
+      runs:`with bounds as (select date_trunc('day',$2::timestamptz,'UTC')+interval '24 hours' lo,
+                    date_trunc('day',$3::timestamptz,'UTC') hi)
+        select coalesce((select sum(used) from run_days where org_id=$1 and day>=lo and day<hi),0)
+          +(select count(*) from run_usage where org_id=$1 and not test and started_at>=$2 and started_at<lo)
+          +(select count(*) from run_usage where org_id=$1 and not test and started_at>=hi and started_at<$3) as used from bounds`,
+      storage:"select coalesce(sum(hosted),0)+(select coalesce(sum(bytes),0) from upload_reservations where org_id=$1 and store<>'connection') as used from storage_totals where org_id=$1",
       links:"select count(*) as used from file_links where org_id=$1 and revoked_at is null and expires_at>now()",
     };
     const [row] = await q.query<{used:string}>(queries[metric],metric==="runs"?[orgId,periodStart,periodEnd]:[orgId]);
@@ -99,6 +108,15 @@ export class Plans {
       links:"The organisation has reached its public link limit. Revoke a link or wait for one to expire.",
     };
     throw new UbyssError(metric==="storage"?413:409,"Plan limit reached",detail[metric]);
+  }
+
+  async admitTest(q:Queryable, org:string) {
+    if (this.edition !== "cloud") return;
+    await q.query("select pg_advisory_xact_lock(hashtext($1))",["editor:"+org]);
+    const [row]=await q.query<{busy:boolean}>(`select
+      (select count(*) from runs where org_id=$1 and test and status in ('queued','running')) >= 2
+      or (select count(*) from run_usage where org_id=$1 and test and started_at>now()-interval '1 hour') >= 30 as busy`,[org]);
+    if(row?.busy) throw new UbyssError(429,"Test limit reached","Allow up to two active tests and 30 starts per hour. Try again later.");
   }
 
   async reconcile(orgId:string) {
@@ -132,7 +150,11 @@ export class Plans {
     const usage={runs:Number(r!.runs),storage:Number(r!.storage),file:Number(r!.largest),links:Number(r!.links),
       concurrency:Number(r!.concurrency),seats:Number(r!.seats)};
     const over=(Object.keys(usage) as PlanMetric[]).filter(key=>usage[key]>(plan.limits[key]??Infinity));
-    return {...plan,edition:this.edition,mode:cloud?"enforced":"local",usage,over,connectedBytes:Number(r!.external),
+    const [status] = await this.db.query<{last_snapshot: Date | null; failed: boolean}>(
+      "select last_snapshot, failed from recovery_status where singleton",
+    );
+    const recovery = status ? { lastSnapshot: status.last_snapshot ? new Date(status.last_snapshot).toISOString() : null, failed: status.failed } : null;
+    return {serverStorage:serverStore()?.kind ?? "db",recovery,...plan,edition:this.edition,mode:cloud?"enforced":"local",usage,over,connectedBytes:Number(r!.external),
       missingAdmissions:Number(r!.missing),tests:Number(r!.tests),connections:Number(r!.connections),workspaces:Number(r!.workspaces)};
   }
 }

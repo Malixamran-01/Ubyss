@@ -19,12 +19,29 @@ export default async function globalSetup() {
   );
   if (taken) throw new Error(`Port ${port} is already in use. Stop that server or set E2E_PORT.`);
   const dataDir = mkdtempSync(join(tmpdir(), "ubyss-e2e-"));
-  const child = spawn(process.execPath, ["--import", "tsx", "apps/server/src/main.ts"], {
+  const spareSeat = process.env.E2E_REGISTRATION_SPARE_SEAT==="1";
+  const recoveryFixture = process.env.E2E_RECOVERY_FIXTURE==="1";
+  const testDb = "pglite:"+join(dataDir,"registration");
+  if(spareSeat || recoveryFixture){
+    const {createDb,migrate}=await import("@ubyss/db");
+    const db=await createDb(testDb);
+    try{
+      await migrate(db);
+      // Give the disposable fixture room for a second member before first setup.
+      if(spareSeat) await db.query("alter table org_entitlements alter column extra_seats set default 1");
+      if(recoveryFixture) await db.query("insert into recovery_status(last_snapshot,failed) values (now(),true)");
+    }finally{await db.close();}
+  }
+  const billing=process.env.E2E_PADDLE==="1";
+  const child = spawn(process.execPath, ["--import", "tsx", ...(billing?["--import","./e2e/paddle-fixture.mjs"]:[]), "apps/server/src/main.ts"], {
     env: {
       ...process.env,
+      ...(billing?{UBYSS_PADDLE_KEY:"fixture",UBYSS_PADDLE_CHECKOUT:"true",UBYSS_PADDLE_ENV:"sandbox",UBYSS_PADDLE_SECRET:"fixture-secret",
+        UBYSS_PADDLE_PLUS:"pri_plus",UBYSS_PADDLE_TEAM:"pri_team",UBYSS_PADDLE_STORAGE:"pri_storage"}:{UBYSS_PADDLE_KEY:""}),
       PORT: String(port),
       HOST: "127.0.0.1",
       UBYSS_DATA_DIR: dataDir,
+      ...(spareSeat || recoveryFixture ? {UBYSS_DATABASE_URL:testDb}:{}),
       UBYSS_MCP_REGISTRY: process.env.UBYSS_LIVE_REGISTRY === "1" ? "https://registry.modelcontextprotocol.io" : "off",
       UBYSS_PUBLIC_URL: `http://127.0.0.1:${port}`,
       // The sample agent, as a sidecar, so agent steps and their questions have real content.

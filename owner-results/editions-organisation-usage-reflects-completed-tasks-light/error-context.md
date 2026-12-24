@@ -1,0 +1,210 @@
+# Page snapshot
+
+```yaml
+- generic [ref=e3]:
+  - complementary "Main navigation" [ref=e4]:
+    - link "ubyss E2E Labs" [ref=e6] [cursor=pointer]:
+      - /url: /
+      - generic [ref=e7]:
+        - img [ref=e8]
+        - generic [ref=e17]: ubyss
+      - generic [ref=e18]: E2E Labs
+    - generic [ref=e19]:
+      - button "Search" [ref=e20]:
+        - img [ref=e21]
+        - generic [ref=e24]: Search
+        - generic [ref=e25]: Ctrl K
+      - button "New task" [ref=e26]:
+        - img [ref=e27]
+    - generic [ref=e29]:
+      - link "Home" [ref=e30] [cursor=pointer]:
+        - /url: /
+        - img [ref=e32]
+        - generic [ref=e35]: Home
+      - link "Waiting on you 2" [ref=e36] [cursor=pointer]:
+        - /url: /inbox
+        - img [ref=e38]
+        - generic [ref=e41]: Waiting on you
+        - generic [ref=e42]: "2"
+      - link "Connections" [ref=e43] [cursor=pointer]:
+        - /url: /connections
+        - img [ref=e45]
+        - generic [ref=e47]: Connections
+    - region "Workspaces" [ref=e50]:
+      - generic [ref=e51]:
+        - button "Workspaces" [expanded] [ref=e52]:
+          - img [ref=e53]
+          - generic [ref=e55]: Workspaces
+        - button "New group" [ref=e56]:
+          - img [ref=e57]
+        - link "Create a workspace" [ref=e59] [cursor=pointer]:
+          - /url: /workspaces/new
+          - img [ref=e60]
+      - generic [ref=e62]:
+        - generic [ref=e63]:
+          - link "Research Brief 1" [ref=e65] [cursor=pointer]:
+            - /url: /workspaces/01a2a97a-6e33-74fa-8709-b184093c206b
+            - generic [ref=e67]: Research Brief
+            - generic [ref=e68]: "1"
+          - button "Options for Research Brief" [ref=e69]:
+            - img [ref=e70]
+        - generic [ref=e71]:
+          - link "Writing desk" [ref=e73] [cursor=pointer]:
+            - /url: /workspaces/01a2a97a-6f16-7f22-b321-c591c5d87f6e
+            - generic [ref=e75]: Writing desk
+          - button "Options for Writing desk" [ref=e76]:
+            - img [ref=e77]
+        - generic [ref=e78]:
+          - link "Outside help 1" [ref=e80] [cursor=pointer]:
+            - /url: /workspaces/01a2a97a-763a-74a1-9079-0bca57996e6e
+            - generic [ref=e82]: Outside help
+            - generic [ref=e83]: "1"
+          - button "Options for Outside help" [ref=e84]:
+            - img [ref=e85]
+        - generic [ref=e86]:
+          - link "Harbor Desk" [ref=e88] [cursor=pointer]:
+            - /url: /workspaces/01a2a97c-1176-79aa-9087-a744c9c4bd4d
+            - generic [ref=e90]: Harbor Desk
+          - button "Options for Harbor Desk" [ref=e91]:
+            - img [ref=e92]
+        - generic [ref=e93]:
+          - link "Budget lab" [ref=e95] [cursor=pointer]:
+            - /url: /workspaces/01a2a982-35f1-7c83-8252-4f100eb9ea91
+            - generic [ref=e97]: Budget lab
+          - button "Options for Budget lab" [ref=e98]:
+            - img [ref=e99]
+        - generic [ref=e100]:
+          - link "Gallery" [ref=e102] [cursor=pointer]:
+            - /url: /workspaces/01a2a985-e009-79e1-a1b9-2ce313bdf76b
+            - generic [ref=e104]: Gallery
+          - button "Options for Gallery" [ref=e105]:
+            - img [ref=e106]
+    - generic [ref=e107]:
+      - button "Ada Lovelace owner , account and theme" [ref=e108]:
+        - generic [ref=e109]: AL
+        - generic [ref=e110]:
+          - generic [ref=e111]: Ada Lovelace
+          - generic "Live updates connected" [ref=e112]:
+            - generic [ref=e114]: owner
+        - generic [ref=e115]: ", account and theme"
+        - img [ref=e116]
+      - button "Spend and activity" [ref=e118]:
+        - img [ref=e119]
+  - separator "Resize the sidebar" [ref=e122]
+  - main [ref=e125]:
+    - generic [ref=e126]:
+      - generic [ref=e127]:
+        - heading "Settings" [level=1] [ref=e128]
+        - generic [ref=e129]: E2E Labs
+      - generic [ref=e130]:
+        - generic [ref=e131]:
+          - generic [ref=e132]:
+            - img
+            - searchbox "Search settings" [ref=e133]
+          - navigation "Settings sections" [ref=e134]:
+            - generic [ref=e135]:
+              - generic [ref=e136]: You
+              - button "Account" [ref=e137]:
+                - img [ref=e138]
+                - text: Account
+              - button "Security" [ref=e141]:
+                - img [ref=e142]
+                - text: Security
+              - button "Notifications" [ref=e145]:
+                - img [ref=e146]
+                - text: Notifications
+              - button "Phones" [ref=e149]:
+                - img [ref=e150]
+                - text: Phones
+              - button "Devices" [ref=e153]:
+                - img [ref=e154]
+                - text: Devices
+              - button "Access tokens" [ref=e157]:
+                - img [ref=e158]
+                - text: Access tokens
+            - generic [ref=e161]:
+              - generic [ref=e162]: Organisation
+              - button "Members" [ref=e163]:
+                - img [ref=e164]
+                - text: Members
+              - button "Plan and usage" [ref=e167]:
+                - img [ref=e168]
+                - text: Plan and usage
+              - button "Variables" [ref=e170]:
+                - img [ref=e171]
+                - text: Variables
+              - button "Operations" [ref=e173]:
+                - img [ref=e174]
+                - text: Operations
+              - button "Dictation" [ref=e176]:
+                - img [ref=e177]
+                - text: Dictation
+              - button "Feedback" [ref=e180]:
+                - img [ref=e181]
+                - text: Feedback
+            - generic [ref=e184]:
+              - generic [ref=e185]: Access and code
+              - button "Single sign-on" [ref=e186]:
+                - img [ref=e187]
+                - text: Single sign-on
+              - button "Secret stores" [ref=e189]:
+                - img [ref=e190]
+                - text: Secret stores
+              - button "Security check" [ref=e193]:
+                - img [ref=e194]
+                - text: Security check
+              - button "Git" [ref=e197]:
+                - img [ref=e198]
+                - text: Git
+        - region "Plan and usage" [ref=e200]:
+          - generic [ref=e201]:
+            - heading "Plan and usage" [level=2] [ref=e202]
+            - generic [ref=e203]:
+              - generic [ref=e204]:
+                - heading "Local" [level=3] [ref=e205]
+                - paragraph [ref=e206]: No subscription limits. Workspace settings still apply.
+              - button "Refresh" [disabled] [ref=e207]:
+                - img [ref=e209]
+                - text: Refresh
+            - generic [ref=e212]:
+              - heading "Storage and recovery" [level=3] [ref=e213]
+              - paragraph [ref=e214]: Server files use the database. Connected drives keep their own files.
+              - paragraph [ref=e215]: No verified backup reported.
+            - generic [ref=e216]:
+              - heading "Usage across workspaces" [level=3] [ref=e217]
+              - paragraph [ref=e218]: Task runs reset on Jan 1, 2027, 5:30 AM. Other limits reflect current usage.
+              - generic [ref=e219]:
+                - generic [ref=e220]:
+                  - term [ref=e221]: Task runs
+                  - definition [ref=e222]: "6"
+                - generic [ref=e223]:
+                  - term [ref=e224]: Running now
+                  - definition [ref=e225]: "0"
+                - generic [ref=e226]:
+                  - term [ref=e227]: Active members
+                  - definition [ref=e228]: "1"
+                - generic [ref=e229]:
+                  - term [ref=e230]: Server storage
+                  - definition [ref=e231]: 67 B
+                - generic [ref=e232]:
+                  - term [ref=e233]: Largest file
+                  - definition [ref=e234]: 67 B
+                - generic [ref=e235]:
+                  - term [ref=e236]: Active public links
+                  - definition [ref=e237]: "0"
+                - generic [ref=e238]:
+                  - term [ref=e239]: Editor tests this month
+                  - definition [ref=e240]: "0"
+                - generic [ref=e241]:
+                  - term [ref=e242]: Connected drive storage
+                  - definition [ref=e243]: 0 B
+                - generic [ref=e244]:
+                  - term [ref=e245]: Workspaces
+                  - definition [ref=e246]: "6"
+                - generic [ref=e247]:
+                  - term [ref=e248]: Connections
+                  - definition [ref=e249]: "4"
+                - generic [ref=e250]:
+                  - term [ref=e251]: Support
+                  - definition [ref=e252]: Documentation
+```

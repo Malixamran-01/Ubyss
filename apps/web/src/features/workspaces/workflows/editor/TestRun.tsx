@@ -92,7 +92,7 @@ export function TestWindow({
         {draft.inputFields.length ? (
           <div className="flex flex-col gap-3">
             {draft.inputFields.map((f) => (
-              <BriefField key={f.key} field={f} value={brief[f.key] ?? ""} onChange={(v) => setBrief((b) => ({ ...b, [f.key]: v }))} />
+              <BriefField key={f.key} workspaceId={workspaceId} field={f} value={brief[f.key] ?? ""} onChange={(v) => setBrief((b) => ({ ...b, [f.key]: v }))} />
             ))}
           </div>
         ) : null}
@@ -128,7 +128,7 @@ export function TestWindow({
   );
 }
 
-function BriefField({ field, value, onChange }: { field: InputField; value: string; onChange: (v: string) => void }) {
+function BriefField({ field, value, onChange, workspaceId }: { field: InputField; value: string; onChange: (v: string) => void; workspaceId?: string }) {
   const id = useId();
   return (
     <div className="flex flex-col gap-1.5">
@@ -136,7 +136,7 @@ function BriefField({ field, value, onChange }: { field: InputField; value: stri
         {field.label}
         {field.required ? null : <span className="text-muted"> · optional</span>}
       </label>
-      <BriefInput id={id} field={field} value={value} onChange={onChange} />
+      <BriefInput id={id} field={field} value={value} onChange={onChange} workspaceId={workspaceId} />
     </div>
   );
 }

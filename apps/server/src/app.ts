@@ -10,10 +10,14 @@ import { registerGuard } from "./auth/guard";
 import { BridgeHub } from "./bridge";
 import { IdentityProviders } from "./auth/oidc";
 import type { SamlSignIn } from "./auth/saml";
+import { Relay } from "./relay";
+import type { RemoteAccess } from "./remote-access";
+import { phoneRoutes } from "./routes/phones";
 import { registerRealtime } from "./realtime";
 import { authRoutes } from "./routes/auth";
 import { gatewayRoutes } from "./routes/gateway";
 import { productionRoutes } from "./routes/production";
+import { instrument } from "./monitoring";
 import { adminRoutes } from "./routes/admin";
 import { channelRoutes } from "./routes/channels";
 import { hookRoutes } from "./routes/hooks";
@@ -59,6 +63,10 @@ export interface AppOptions {
   bridge?: BridgeHub;
   /** Local models run by Ubyss. Without it the /v1/local routes are not there. */
   localModels?: LocalModels;
+  /** Lets paired phones reach a Ubyss on this computer. Without it phones need an https address. */
+  remote?: RemoteAccess;
+  /** Pass bytes between phones and computers that connect out to here (UBYSS_RELAY=on). */
+  relay?: boolean;
   /** On-device speech downloaded from Settings. Without it only a copy in the web build is served. */
   speech?: LocalSpeech;
 }
@@ -85,7 +93,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
         }
       : false,
     bodyLimit: 2 * 1024 * 1024,
-    trustProxy: true,
+    trustProxy: ubyss.plans.edition === "local" ? true : process.env.UBYSS_BEHIND_PROXY === "true" ? (_address:string, hop:number)=>hop===0 : false,
   });
   if (opts.onRoute) app.addHook("onRoute", (route) => opts.onRoute!({ method: route.method, url: route.url, config: route.config }));
 
@@ -128,6 +136,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   app.decorate("routeTable", routeTable);
 
   registerGuard(app, ubyss);
+  const scrape = instrument(app, ubyss);
 
   // Health: answers 503 when the database does not, so a load balancer stops sending work here.
   app.get("/v1/health", { config: { guard: { auth: "public" } } }, async (_req, reply) => {
@@ -154,7 +163,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   hookRoutes(app, ubyss);
   channelRoutes(app, ubyss);
   gatewayRoutes(app, ubyss);
-  productionRoutes(app, ubyss, { metricsToken: opts.metricsToken ?? null });
+  productionRoutes(app, ubyss, { metricsToken: opts.metricsToken ?? null, scrape });
   adminRoutes(app, ubyss, {
     brand: opts.brand ?? { name: "Ubyss", logo: null, accent: null, poweredBy: true },
     embedOrigins: opts.embedOrigins ?? [],
@@ -163,6 +172,9 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   });
   (opts.bridge ?? new BridgeHub()).routes(app, ubyss);
   registerRealtime(app, ubyss);
+  phoneRoutes(app, ubyss, publicUrl, opts.remote ?? null);
+  if (opts.relay) new Relay().routes(app);
+  if (opts.remote) await opts.remote.attach(app);
 
   if (opts.webDist) {
     // Wildcard mode looks files up per request, so a rebuilt web app is served without a restart.

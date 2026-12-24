@@ -5961,6 +5961,41 @@
                           "maxLength": 200
                         }
                       },
+                      "optionsFrom": {
+                        "type": "object",
+                        "properties": {
+                          "role": {
+                            "type": "string",
+                            "pattern": "^[a-z][a-z0-9_]*$"
+                          },
+                          "path": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 500,
+                            "pattern": "^\\/?[^\\s:]*$"
+                          },
+                          "list": {
+                            "type": "string",
+                            "maxLength": 100
+                          },
+                          "value": {
+                            "type": "string",
+                            "maxLength": 100
+                          },
+                          "label": {
+                            "type": "string",
+                            "maxLength": 100
+                          },
+                          "contains": {
+                            "type": "string",
+                            "maxLength": 100
+                          }
+                        },
+                        "required": [
+                          "role",
+                          "path"
+                        ]
+                      },
                       "min": {
                         "type": "number"
                       },
@@ -7190,6 +7225,41 @@
           "minLength": 1,
           "maxLength": 200
         }
+      },
+      "optionsFrom": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*$"
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "pattern": "^\\/?[^\\s:]*$"
+          },
+          "list": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "value": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "contains": {
+            "type": "string",
+            "maxLength": 100
+          }
+        },
+        "required": [
+          "role",
+          "path"
+        ]
       },
       "min": {
         "type": "number"

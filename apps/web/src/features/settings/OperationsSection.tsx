@@ -2,6 +2,7 @@ import { LOG_STREAM_EVENTS, LOG_STREAM_KINDS, type LogStreamDto, type LogStreamE
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "../../lib/api";
+import { useMe } from "../../lib/auth";
 import { ago } from "../../lib/format";
 import { Button, Card, ChoiceMenu, CloseButton, cx, ErrorLine, ErrorNote, Field, Info, Input, type MenuItem, Modal, MoreButton, Segmented, useContextMenu } from "../../ui";
 import { confirmAction } from "../../ui/confirm";
@@ -14,9 +15,50 @@ import * as Icons from "../../ui/icons";
 export function OperationsSection() {
   return (
     <div className="flex max-w-[860px] flex-col gap-5">
+      <HealthSummary />
       <RunLimitCard />
       <LogStreamsCard />
     </div>
+  );
+}
+
+function HealthSummary() {
+  const org = useMe().org.id;
+  const health = useQuery({
+    queryKey: ["operations-health", org],
+    queryFn: api.operationsHealth,
+    refetchInterval: 30_000,
+    retry: 1,
+  });
+  const data = health.data;
+  return (
+    <section aria-labelledby="operations-health" className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 id="operations-health" className="m-0 text-base font-medium">Production health</h3>
+        <Button busy={health.isFetching} onClick={() => void health.refetch()}>Check now</Button>
+      </div>
+      {health.isPending && <span role="status" className="text-sm text-muted">Checking services…</span>}
+      <ErrorNote error={health.error}/>
+      {data && <>
+        <p className="m-0 text-xs text-muted">
+          {health.error ? "Last successful check" : "Checked"} {new Date(data.checkedAt).toLocaleTimeString()} · Last 24 hours
+        </p>
+        <dl className="m-0 grid grid-cols-2 gap-4 text-sm sm:grid-cols-4">
+          {[
+            ["Succeeded", data.succeeded], ["Failed", data.failed],
+            ["95th percentile", data.duration === null ? "—" : data.duration.toFixed(1) + " s"],
+            ["Held now", data.held],
+          ].map(([label,value]) => <div key={label}>
+            <dt className="text-ink-2">{label}</dt>
+            <dd className="m-0 mt-1 text-base font-medium tabular-nums">{value}</dd>
+          </div>)}
+        </dl>
+        <div role="status" className="text-sm">
+          {data.alerts.map(message => <p className="m-0 py-1 text-warn-ink" key={message}>{message}</p>)}
+          {!health.error && !data.alerts.length && <span className="text-ink-2">No active service alerts</span>}
+        </div>
+      </>}
+    </section>
   );
 }
 

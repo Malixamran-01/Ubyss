@@ -33,6 +33,7 @@ import { BridgeHub, bridgeDock } from "./bridge";
 import { IdentityProviders } from "./auth/oidc";
 import { SamlSignIn, samlFromEnv } from "./auth/saml";
 import { loadConfig, repoRoot } from "./config";
+import { RemoteAccess } from "./remote-access";
 import { LocalSpeech } from "./speech-model";
 import { loadInstalledModules } from "./modules";
 import { ModuleUploads } from "./uploads";
@@ -66,12 +67,14 @@ const local = new LocalModels({ modelsDir: config.modelsDir, enabled: config.loc
 const starter = starterFromEnv(process.env);
 const ubyss = await createUbyss({
   edition: parseEdition(process.env.UBYSS_EDITION),
+  registration: {mode:process.env.UBYSS_REGISTRATION,maxOrgs:process.env.UBYSS_MAX_ORGS_PER_USER},
   ...(config.privateEgress ? { egress: { privateHosts: config.privateEgress } } : {}),
   db,
   modules: [anthropic, openaiCompatible, modelStudioMedia, chatgptPlan, ollama, localModels(local), mcp, httpApi, mockModel, cliAgent({ allowed: config.cliAgents }), a2a, n8n, notesModule({ baseDir: config.knowledgeDir }), searchEndpoint, webhookWorkflow, slack, telegram, email, gmail, ...speechModules(process.env.UBYSS_SPEECH_URL, process.env.UBYSS_SPEECH_MODEL), github, feed, databaseRows, signedWebhook, remoteDock({ signer: remoteSigner }), sidecarDock({ allowed: config.sidecars }), bridgeDock(bridge), ...cloudStorage],
   // Where file bytes live (MVP item 10): UBYSS_FILES = db (default) | disk | s3; UBYSS_WORKSPACE_STORAGE_MB caps each workspace.
   files: {
     store: serverStoreFrom(process.env, config.dataDir),
+    disk: serverStoreFrom({ ...process.env, UBYSS_FILES: "disk" }, config.dataDir)!,
     ...(process.env.UBYSS_WORKSPACE_STORAGE_MB ? { workspaceLimitBytes: Number(process.env.UBYSS_WORKSPACE_STORAGE_MB) * 1024 * 1024 } : {}),
   },
   orchestrator: { publicUrl: config.publicUrl },
@@ -156,6 +159,9 @@ const app = await buildApp({
   uploads,
   marketplace,
   localModels: local,
+  relay: config.relay,
+  // Phones reach a Ubyss on this computer only after an owner turns it on in Settings.
+  ...(ubyss.plans.edition === "local" ? { remote: new RemoteAccess(ubyss, { file: join(config.dataDir, "remote-access.json"), port: config.remotePort, relayUrl: config.relayUrl, hosts: config.remoteHosts }) } : {}),
   // Downloaded from Settings into the data folder; a development copy in the web app is served too.
   speech: new LocalSpeech(config.dataDir, [config.webDist, resolve(repoRoot, "apps/web/public")].filter((d): d is string => !!d)),
 });

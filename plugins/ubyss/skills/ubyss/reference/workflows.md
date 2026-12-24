@@ -39,6 +39,15 @@ Brief fields (`inputFields`) have a `type`: `text`, `longtext`, `number` (`min`,
 `date`, `select` (`options`), `checkbox`, `file`; plus `required`, `help`, `default` and `page` (1–20, the page
 of a hosted form it sits on). The first field must be `text` or `longtext`.
 
+A `select` can read its choices from an API instead of `options`: `"optionsFrom": { "role": "<a tool role on a REST
+API connection>", "path": "/models" }`, plus `list` (dotted path to the list; found by itself when it is the answer,
+`data`, `items`, `models` or `results`), `value` and `label` (each item's fields, default `id`) and `contains` (keep
+choices with that text). The form loads the list when it opens, with the connection's saved sign-in, so a model list
+stays current. Any value is accepted when a task starts; the API turns down one it doesn't know.
+
+A tool step needs no brief field for a model or a fixed choice: the task form offers its settings by itself, read from
+the tool (see recipes, Run and follow a task). Add a brief field only when several steps share the value.
+
 An approval with a `decider` is answered by a model instead of a person:
 `"decider": { "role": "<a model role>", "criteria": "<what must hold to approve; a template>", "whenUnsure": "ask" }`.
 The model reads what the approval shows and the criteria and approves, rejects or (when the step `revises`

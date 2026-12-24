@@ -7,6 +7,9 @@
 - **Access tokens** (`cnc_…`) act as the person who made them, limited to the scopes ticked when it was made.
   `approval:decide` ("Approve tasks and answer their questions") is off by default: the user decides whether
   an agent may approve work. When it is used, the trace names the token.
+- **Phones** hold an access token for everyday work, made when the person scans a code in Settings > Phones. A Ubyss
+  on someone's own computer is reachable from a phone only while an owner has remote access on: over the same
+  network, or through a relay that passes TLS it cannot read. Only requests with a valid token get through.
 - Every route declares who may call it ([api.md](api.md)). The audit trail (`GET /v1/audit`, owners only)
   records who did what.
 
@@ -221,3 +224,11 @@ A configured callsPerMinute spaces workflow role, tool, lookup, agent and automa
 ## Editions
 
 Local is the default. Cloud enforces a shared organisation allowance for runs, simultaneous tasks, storage, file size, seats and active links. Production root tasks count once, editor tests are separate and connected storage is shown separately. Provider spending is independent.
+
+Cloud registration defaults to invitation only. Open registration supports verified new accounts. Closed registration pauses new registrations and invitation acceptance. A creation allowance applies independently of seats. Local retains its existing policies.
+
+Server files can use the database, disk or object storage. The recovery service covers server-managed files. Connected drives retain their own content. A missing recovery report does not establish whether other backups exist.
+
+Cloud billing applies to one organisation across its workspaces. Checkout does not grant capacity until the provider confirms the transaction and subscription. Cancellation at renewal preserves access through the paid period. A downgrade preserves existing files.
+
+Production health covers successful and failed root tasks completed in the last 24 hours. Held tasks are a current count. A missing duration means no samples. Worker, billing and recovery warnings are separate from process liveness.

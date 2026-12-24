@@ -730,6 +730,24 @@ export interface PlanDto {
   pricesCheckedAt: string | null;
 }
 
+/**
+ * A setting a task can change for one run, found from the tool a step calls: an argument with fixed `options`, or
+ * one whose choices load from the connection (`dynamic`). `current` is what the workflow sets, when it is a fixed value.
+ */
+export interface StepSettingDto {
+  step: string;
+  stepName: string;
+  arg: string;
+  label: string;
+  description?: string;
+  current: string | null;
+  options?: string[];
+  dynamic?: boolean;
+}
+
+/** Settings chosen for one task: step key, then argument, then value. */
+export type StepSettingsInput = Record<string, Record<string, string>>;
+
 /** What a task runs with instead of its roles' own choices, from a plan. */
 export interface TaskPlanInput {
   /** Hard ceiling for this task; capped at the workspace's limit per task. */
@@ -771,6 +789,7 @@ export type PermissionName =
   | "org:manage";
 
 export interface MeDto {
+  canCreateOrg?: boolean;
   user: { id: string; email: string; name: string; hasPassword: boolean };
   org: { id: string; name: string };
   role: RoleName;
@@ -781,6 +800,24 @@ export interface MeDto {
 
 export type Edition = "local" | "cloud";
 export type PlanMetric = "runs" | "seats" | "storage" | "file" | "links" | "concurrency";
+export interface Purchase { plan: "plus" | "team"; seats: number; storage: number }
+export interface BillingView {
+  enabled: boolean; checkout: boolean; sandbox: boolean; team: boolean; storage: boolean;
+  status: string; current: Purchase | null; renewal: string | null; ending: string | null;
+  grace: string | null; delayed: boolean; payer: boolean;
+}
+export interface BillingResult {
+  url?: string;
+  quote?: { id: string; now: string; renewal: string; date: string };
+}
+export interface OperationsHealth {
+  checkedAt:string;
+  succeeded:number;
+  failed:number;
+  held:number;
+  duration:number|null;
+  alerts:string[];
+}
 export interface PlanUsageDto {
   edition: Edition;
   plan: string;
@@ -792,6 +829,8 @@ export interface PlanUsageDto {
   limits: Record<PlanMetric, number | null>;
   usage: Record<PlanMetric, number>;
   connectedBytes: number;
+  serverStorage: "db" | "disk" | "s3";
+  recovery: { lastSnapshot: string | null; failed: boolean } | null;
   tests: number;
   connections: number;
   workspaces: number;
@@ -801,6 +840,8 @@ export interface PlanUsageDto {
 export interface AuthStateDto {
   edition: Edition;
   cloudSignup: boolean;
+  registration: "local"|"open"|"invite_only"|"closed";
+  inviteEmail: boolean;
   setupRequired: boolean;
   setupCodeRequired: boolean;
   /** Outside sign-in: OIDC, GitHub and SAML. `startUrl` is where the button goes. */
@@ -856,6 +897,8 @@ export interface TokenDto {
   createdAt: string;
   lastUsedAt: string | null;
   expiresAt: string | null;
+  /** Held by a phone paired from Settings, Phones. */
+  phone?: true;
 }
 
 export interface ApiErrorDto {
@@ -2009,5 +2052,22 @@ export interface FeedbackDto {
 /** A link to choose a new password, created by an owner to hand over (ACC-007). */
 export interface PasswordResetLinkDto {
   url: string;
+  expiresAt: string;
+}
+
+/** Whether paired phones can reach a Ubyss on someone's own computer, and how. */
+export interface RemoteAccessDto {
+  on: boolean;
+  /** Addresses on this computer's networks where phones find it, such as 192.168.1.20:8788. */
+  hosts: string[];
+  /** The relay for phones on other networks: "none" when no relay address is set. */
+  relay: "none" | "connecting" | "connected";
+  problem: string | null;
+}
+
+/** A code that pairs one phone. The link holds everything the phone needs, so it is shown once and not kept. */
+export interface PhonePairingDto {
+  link: string;
+  qr: string;
   expiresAt: string;
 }

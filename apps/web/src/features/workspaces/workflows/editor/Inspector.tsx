@@ -342,7 +342,7 @@ export function RoleSetup({ ws, role }: { ws: WorkspaceDetailDto; role: RoleDto 
 // ---------------------------------------------------------- the task type
 
 /** With nothing selected, or the brief: the task type's name, its brief and its result. */
-export function TaskTypePanel({ draft, onChange }: { draft: Draft; onChange: (d: Draft) => void }) {
+export function TaskTypePanel({ draft, onChange, ws }: { draft: Draft; onChange: (d: Draft) => void; ws?: WorkspaceDetailDto }) {
   const nameId = useId();
   const keyId = useId();
   const descId = useId();
@@ -380,13 +380,66 @@ export function TaskTypePanel({ draft, onChange }: { draft: Draft; onChange: (d:
               <Input aria-label={`Field ${i + 1} key`} value={f.key} onChange={(e) => setField(i, { key: toKey(e.target.value) })} className="!h-8 w-32 font-mono text-[12px]" />
             </div>
             {f.type === "select" ? (
-              <Input
-                aria-label={`Field ${i + 1} choices`}
-                value={(f.options ?? []).join(", ")}
-                onChange={(e) => setField(i, { options: e.target.value.split(",").map((x) => x.trim()).filter(Boolean) })}
-                placeholder="Choices, separated by commas"
-                className="!h-8 text-[13px]"
-              />
+              <div className="flex flex-col gap-1.5">
+                <div className="flex items-center gap-2 text-xs text-ink-2">
+                  Choices
+                  <select
+                    aria-label={`Field ${i + 1} choices come from`}
+                    value={f.optionsFrom ? "api" : "typed"}
+                    onChange={(e) => {
+                      if (e.target.value === "typed") setField(i, { optionsFrom: undefined, options: f.options?.length ? f.options : ["First", "Second"] });
+                      else setField(i, { optionsFrom: { role: ws?.roles.find((r) => r.port === "tool@1")?.key ?? "", path: "/models" }, options: undefined });
+                    }}
+                    className="h-7 rounded-md border border-line bg-surface px-1.5 text-xs text-ink"
+                  >
+                    <option value="typed">Typed here</option>
+                    <option value="api">From an API</option>
+                  </select>
+                  {f.optionsFrom ? (
+                    <Info label="About choices from an API">
+                      Each time the task form opens, Ubyss asks the API for the list through the role you choose, with its saved sign-in. Value is the
+                      field of each item that becomes the choice, like id.
+                    </Info>
+                  ) : null}
+                </div>
+                {f.optionsFrom ? (
+                  <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_72px] gap-2">
+                    <select
+                      aria-label={`Field ${i + 1} API role`}
+                      value={f.optionsFrom.role}
+                      onChange={(e) => setField(i, { optionsFrom: { ...f.optionsFrom!, role: e.target.value } })}
+                      className="h-8 min-w-0 rounded-lg border border-line bg-surface px-2 text-[13px] text-ink"
+                    >
+                      {f.optionsFrom.role ? null : <option value="">Choose a role</option>}
+                      {(ws?.roles ?? []).filter((r) => r.port === "tool@1").map((r) => (
+                        <option key={r.key} value={r.key}>{r.name}</option>
+                      ))}
+                    </select>
+                    <Input
+                      aria-label={`Field ${i + 1} API path`}
+                      value={f.optionsFrom.path}
+                      onChange={(e) => setField(i, { optionsFrom: { ...f.optionsFrom!, path: e.target.value } })}
+                      placeholder="/models"
+                      className="!h-8 font-mono text-[12px]"
+                    />
+                    <Input
+                      aria-label={`Field ${i + 1} API value field`}
+                      value={f.optionsFrom.value ?? ""}
+                      onChange={(e) => setField(i, { optionsFrom: { ...f.optionsFrom!, value: e.target.value || undefined } })}
+                      placeholder="id"
+                      className="!h-8 font-mono text-[12px]"
+                    />
+                  </div>
+                ) : (
+                  <Input
+                    aria-label={`Field ${i + 1} choices`}
+                    value={(f.options ?? []).join(", ")}
+                    onChange={(e) => setField(i, { options: e.target.value.split(",").map((x) => x.trim()).filter(Boolean) })}
+                    placeholder="Choices, separated by commas"
+                    className="!h-8 text-[13px]"
+                  />
+                )}
+              </div>
             ) : null}
             {f.type === "number" ? (
               <div className="flex gap-2">

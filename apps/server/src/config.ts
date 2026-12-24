@@ -76,6 +76,14 @@ export interface ServerConfig {
   brand: { name: string; logo: string | null; accent: string | null; poweredBy: boolean };
   /** Sites that may show the app in a frame (UBYSS_EMBED_ORIGINS), and the secret their server signs sign-ins with (UBYSS_EMBED_SECRET). */
   embedOrigins: string[];
+  /** This server relays phones to computers that connect out to it (UBYSS_RELAY). */
+  relay: boolean;
+  /** The relay this computer connects out to while remote access is on. */
+  relayUrl: string | null;
+  /** The port paired phones use on this computer's own network, open only while remote access is on. */
+  remotePort: number;
+  /** Addresses to give phones instead of the ones found here, for a Ubyss in a container. */
+  remoteHosts: string[];
   embedSecret: string | null;
 }
 
@@ -115,6 +123,16 @@ function roleFrom(raw: string | undefined): ServerConfig["role"] {
   const v = (raw ?? "all").trim().toLowerCase();
   if (v === "all" || v === "api" || v === "worker") return v;
   throw new Error(`UBYSS_ROLE must be all, api or worker, not "${raw}".`);
+}
+
+/** UBYSS_RELAY_URL: the hosted Ubyss whose relay phones use to reach this computer, as a WebSocket address. */
+function relayUrl(raw: string | undefined): string | null {
+  const v = raw?.trim().replace(/\/+$/, "");
+  if (!v) return null;
+  const u = new URL(v);
+  const secure = u.protocol === "https:" || u.protocol === "wss:";
+  if (!secure && !isLocal(u.hostname)) throw new Error(`UBYSS_RELAY_URL must be an https address, not "${raw}".`);
+  return `${secure ? "wss" : "ws"}://${u.host}${u.pathname.replace(/\/+$/, "")}`;
 }
 
 const isLocal = (host: string) => ["127.0.0.1", "localhost", "::1"].includes(host);
@@ -194,6 +212,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
       accent: /^#[0-9a-f]{6}$/i.test(env.UBYSS_BRAND_ACCENT?.trim() ?? "") ? env.UBYSS_BRAND_ACCENT!.trim().toLowerCase() : null,
       poweredBy: !["0", "false", "off", "no"].includes((env.UBYSS_BRAND_POWERED_BY ?? "").trim().toLowerCase()),
     },
+    relay: ["1", "true", "on", "yes"].includes((env.UBYSS_RELAY ?? "").trim().toLowerCase()),
+    relayUrl: relayUrl(env.UBYSS_RELAY_URL),
+    remotePort: Number(env.UBYSS_REMOTE_PORT) > 0 ? Math.floor(Number(env.UBYSS_REMOTE_PORT)) : 8788,
+    remoteHosts: (env.UBYSS_REMOTE_HOSTS ?? "").split(",").map((h) => h.trim()).filter(Boolean),
     embedOrigins: embedOrigins(env.UBYSS_EMBED_ORIGINS),
     embedSecret: (() => {
       const s = env.UBYSS_EMBED_SECRET?.trim();

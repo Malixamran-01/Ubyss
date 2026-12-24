@@ -4,6 +4,7 @@ import { api } from "../../lib/api";
 import { useMe } from "../../lib/auth";
 import { Button, ErrorNote } from "../../ui";
 import { LoadingScreen } from "../../ui/Loader";
+import {Subscription} from "./Subscription";
 
 const labels:Record<PlanMetric,string> = {
   runs:"Task runs", concurrency:"Running now", seats:"Active members",
@@ -40,6 +41,21 @@ export function PlanSection(){
       <Button busy={report.isFetching} onClick={()=>void report.refetch()}>Refresh</Button>
     </div>
     <ErrorNote error={report.error??repair.error}/>
+    {cloud&&<Subscription org={me.org.id}/>}
+    <section>
+      <h3 className="m-0 text-sm font-medium">Storage and recovery</h3>
+      <p className="mt-1 text-sm text-ink-2">
+        Server files use {({db:"the database", disk:"local disk", s3:"object storage"})[data.serverStorage]}.
+        {" "}Connected drives keep their own files.
+      </p>
+      <p className="mt-1 text-xs text-muted">
+        {data.recovery?.lastSnapshot
+          ? "Last verified backup from " + date(data.recovery.lastSnapshot)
+          : "No verified backup reported."}
+      </p>
+      {(data.recovery?.failed || (data.recovery?.lastSnapshot && Date.now()-Date.parse(data.recovery.lastSnapshot)>36*3600000)) &&
+        <p role="alert" className="mt-1 text-sm text-ink">{data.recovery.failed ? "The latest backup failed." : "The daily backup is overdue."} Contact your server administrator.</p>}
+    </section>
     <section>
       <h3 className="m-0 text-sm font-medium">Usage across workspaces</h3>
       <p className="mt-1 text-xs text-muted">Task runs reset on {date(data.periodEnd)}. Other limits reflect current usage.</p>

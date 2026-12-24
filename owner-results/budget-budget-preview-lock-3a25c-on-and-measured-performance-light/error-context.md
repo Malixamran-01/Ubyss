@@ -1,0 +1,250 @@
+# Page snapshot
+
+```yaml
+- generic [ref=e1]:
+  - generic [ref=e3]:
+    - complementary "Main navigation" [ref=e4]:
+      - link "ubyss E2E Labs" [ref=e6] [cursor=pointer]:
+        - /url: /
+        - generic [ref=e7]:
+          - img [ref=e8]
+          - generic [ref=e17]: ubyss
+        - generic [ref=e18]: E2E Labs
+      - generic [ref=e19]:
+        - button "Search" [ref=e20]:
+          - img [ref=e21]
+          - generic [ref=e24]: Search
+          - generic [ref=e25]: Ctrl K
+        - button "New task" [ref=e26]:
+          - img [ref=e27]
+      - generic [ref=e29]:
+        - link "Home" [ref=e30] [cursor=pointer]:
+          - /url: /
+          - img [ref=e32]
+          - generic [ref=e35]: Home
+        - link "Waiting on you 2" [ref=e36] [cursor=pointer]:
+          - /url: /inbox
+          - img [ref=e38]
+          - generic [ref=e41]: Waiting on you
+          - generic [ref=e42]: "2"
+        - link "Connections" [ref=e43] [cursor=pointer]:
+          - /url: /connections
+          - img [ref=e45]
+          - generic [ref=e47]: Connections
+      - region "Workspaces" [ref=e50]:
+        - generic [ref=e51]:
+          - button "Workspaces" [expanded] [ref=e52]:
+            - img [ref=e53]
+            - generic [ref=e55]: Workspaces
+          - button "New group" [ref=e56]:
+            - img [ref=e57]
+          - link "Create a workspace" [ref=e59] [cursor=pointer]:
+            - /url: /workspaces/new
+            - img [ref=e60]
+        - generic [ref=e62]:
+          - generic [ref=e63]:
+            - link "Research Brief 1" [ref=e65] [cursor=pointer]:
+              - /url: /workspaces/01a2a97a-6e33-74fa-8709-b184093c206b
+              - generic [ref=e67]: Research Brief
+              - generic [ref=e68]: "1"
+            - button "Options for Research Brief" [ref=e69]:
+              - img [ref=e70]
+          - generic [ref=e71]:
+            - link "Writing desk" [ref=e73] [cursor=pointer]:
+              - /url: /workspaces/01a2a97a-6f16-7f22-b321-c591c5d87f6e
+              - generic [ref=e75]: Writing desk
+            - button "Options for Writing desk" [ref=e76]:
+              - img [ref=e77]
+          - generic [ref=e78]:
+            - link "Outside help 1" [ref=e80] [cursor=pointer]:
+              - /url: /workspaces/01a2a97a-763a-74a1-9079-0bca57996e6e
+              - generic [ref=e82]: Outside help
+              - generic [ref=e83]: "1"
+            - button "Options for Outside help" [ref=e84]:
+              - img [ref=e85]
+          - generic [ref=e86]:
+            - link "Harbor Desk" [ref=e88] [cursor=pointer]:
+              - /url: /workspaces/01a2a97c-1176-79aa-9087-a744c9c4bd4d
+              - generic [ref=e90]: Harbor Desk
+            - button "Options for Harbor Desk" [ref=e91]:
+              - img [ref=e92]
+          - generic [ref=e93]:
+            - link "Budget lab" [ref=e95] [cursor=pointer]:
+              - /url: /workspaces/01a2a982-35f1-7c83-8252-4f100eb9ea91
+              - generic [ref=e97]: Budget lab
+            - button "Options for Budget lab" [ref=e98]:
+              - img [ref=e99]
+      - generic [ref=e100]:
+        - button "Ada Lovelace owner , account and theme" [ref=e101]:
+          - generic [ref=e102]: AL
+          - generic [ref=e103]:
+            - generic [ref=e104]: Ada Lovelace
+            - generic "Live updates connected" [ref=e105]:
+              - generic [ref=e107]: owner
+          - generic [ref=e108]: ", account and theme"
+          - img [ref=e109]
+        - button "Spend and activity" [ref=e111]:
+          - img [ref=e112]
+    - separator "Resize the sidebar" [ref=e115]
+    - generic [ref=e118]:
+      - generic [ref=e119]:
+        - banner [ref=e120]:
+          - heading "Budget lab" [level=1] [ref=e121]
+          - button "Workspace team, settings and actions" [ref=e122]:
+            - img [ref=e123]
+          - generic [ref=e125]:
+            - navigation "Workspace sections" [ref=e126]:
+              - link "Tasks 1" [ref=e127] [cursor=pointer]:
+                - /url: /workspaces/01a2a982-35f1-7c83-8252-4f100eb9ea91
+                - img [ref=e129]
+                - text: Tasks
+                - generic [ref=e132]: "1"
+              - link "Workflows 2" [ref=e133] [cursor=pointer]:
+                - /url: /workspaces/01a2a982-35f1-7c83-8252-4f100eb9ea91/workflows
+                - img [ref=e135]
+                - text: Workflows
+                - generic [ref=e137]: "2"
+              - link "Library" [ref=e138] [cursor=pointer]:
+                - /url: /workspaces/01a2a982-35f1-7c83-8252-4f100eb9ea91/library
+                - img [ref=e140]
+                - text: Library
+              - link "Activity" [ref=e143] [cursor=pointer]:
+                - /url: /workspaces/01a2a982-35f1-7c83-8252-4f100eb9ea91/activity
+                - img [ref=e145]
+                - text: Activity
+            - button:
+              - img
+            - button [ref=e147]:
+              - img [ref=e148]
+          - group "Right-hand panel" [ref=e150]:
+            - button "Workspace overview" [ref=e151]:
+              - img [ref=e152]
+            - button "Task panel" [pressed] [ref=e154]:
+              - img [ref=e155]
+        - main [ref=e158]:
+          - region "Finished" [ref=e159]:
+            - generic [ref=e160]:
+              - heading "Finished" [level=2] [ref=e161]
+              - generic [ref=e162]: "1"
+            - generic [ref=e163]:
+              - button "Today 1" [expanded] [ref=e164]:
+                - img [ref=e165]
+                - generic [ref=e167]: Today
+                - generic [ref=e168]: "1"
+              - list [ref=e169]:
+                - listitem [ref=e170]:
+                  - generic [ref=e171]:
+                    - generic "Done" [ref=e172]:
+                      - img [ref=e173]
+                      - generic [ref=e176]: Done
+                    - button "a short brief about heat pumps Draft · finished just now" [ref=e177]:
+                      - generic [ref=e178]:
+                        - generic [ref=e179]: a short brief about heat pumps
+                        - img [ref=e181]
+                      - generic [ref=e183]: Draft · finished just now
+                    - button "More for a short brief about heat pumps" [ref=e185]:
+                      - img [ref=e186]
+          - region "New task" [ref=e187]:
+            - generic [ref=e188]:
+              - generic [ref=e189]: Request
+              - textbox "Request" [ref=e190]:
+                - /placeholder: Request for Draft
+                - text: a follow-up
+              - generic [ref=e191]:
+                - button "Dictate" [ref=e192]:
+                  - img [ref=e193]
+                - button "Dictation settings" [ref=e196]:
+                  - img [ref=e197]
+              - button "Start task" [disabled] [ref=e199]:
+                - img [ref=e200]
+            - generic [ref=e202]:
+              - generic [ref=e203]: ≈ $0.0001
+              - button "Budget Beta" [expanded] [ref=e204]:
+                - text: Budget
+                - generic [ref=e205]: Beta
+              - 'button "Workflow: Draft" [ref=e206]':
+                - img [ref=e207]
+                - generic [ref=e210]: Draft
+                - img [ref=e211]
+              - button "Spend this month $0.0001" [ref=e213]:
+                - img [ref=e214]
+                - generic [ref=e217]: $0.0001
+      - separator "Resize the right-hand panel" [ref=e218]
+      - complementary "Task panel" [ref=e220]:
+        - generic [ref=e221]:
+          - paragraph [ref=e222]: Open a task from the list, or start from here
+          - list [ref=e223]:
+            - listitem [ref=e224]:
+              - link "Latest result a short brief about heat pumps" [ref=e225] [cursor=pointer]:
+                - /url: /workspaces/01a2a982-35f1-7c83-8252-4f100eb9ea91/tasks/01a2a982-a5a6-74f9-886a-36f74cfee7a1
+                - img [ref=e227]
+                - generic [ref=e230]: Latest result
+                - generic [ref=e231]: a short brief about heat pumps
+            - listitem [ref=e232]:
+              - button "Workspace overview Spend, waiting, results" [ref=e233]:
+                - img [ref=e235]
+                - generic [ref=e237]: Workspace overview
+                - generic [ref=e238]: Spend, waiting, results
+            - listitem [ref=e239]:
+              - link "Workflows 2 in this workspace" [ref=e240] [cursor=pointer]:
+                - /url: /workspaces/01a2a982-35f1-7c83-8252-4f100eb9ea91/workflows
+                - img [ref=e242]
+                - generic [ref=e244]: Workflows
+                - generic [ref=e245]: 2 in this workspace
+  - dialog "Task budget" [ref=e248]:
+    - generic [ref=e249]:
+      - banner [ref=e250]:
+        - generic [ref=e251]:
+          - heading "Task budget" [level=2] [ref=e252]
+          - generic [ref=e253]: Beta
+          - button "Cancel changes" [ref=e255]:
+            - img [ref=e256]
+      - generic [ref=e258]:
+        - paragraph [ref=e259]: Check the proposed models before starting. Actual costs may vary.
+        - generic [ref=e260]:
+          - generic [ref=e261]:
+            - generic [ref=e263]: Budget in USD
+            - spinbutton "Budget in USD" [active] [ref=e264]: "0.0001"
+            - slider "Task budget in dollars" [ref=e265] [cursor=pointer]: "0.0001"
+            - generic [ref=e266]:
+              - generic [ref=e267]: Workspace limit
+              - generic [ref=e268]: $1.00
+          - generic [ref=e269]:
+            - generic [ref=e271]: Effort
+            - button "Effort Workflow default" [ref=e272]:
+              - generic [ref=e273]: Workflow default
+              - img [ref=e274]
+            - paragraph [ref=e276]: Estimates use the default models.
+        - generic [ref=e278]:
+          - generic [ref=e279]:
+            - term [ref=e280]: Estimated
+            - definition [ref=e281]: $0.0001
+          - generic [ref=e282]:
+            - term [ref=e283]: Usual
+            - definition [ref=e284]: $0.0007
+          - generic [ref=e285]:
+            - term [ref=e286]: Lowest
+            - definition [ref=e287]: $0.0001
+        - generic [ref=e289]:
+          - generic [ref=e290]:
+            - heading "Write" [level=3] [ref=e291]
+            - generic [ref=e292]: $0.0001
+          - generic [ref=e293]:
+            - generic [ref=e294]:
+              - generic [ref=e295]: Default · Mock model / mock-large · High
+              - text: Mock model / mock-small
+            - generic [ref=e296] [cursor=pointer]:
+              - checkbox "Keep default" [ref=e297]
+              - text: Keep default
+          - generic [ref=e298]:
+            - generic [ref=e299]: 29 tokens in · 13 out · Allowance for review under $0.0001
+            - generic [ref=e300]:
+              - generic [ref=e301]: 1 of 1
+              - text: successful attempts
+            - generic [ref=e302]:
+              - text: Reviewed 1 · Human rated 1 · Requirements
+              - generic [ref=e303]: 76/100
+      - contentinfo [ref=e304]:
+        - button "Cancel" [ref=e305]
+        - button "Apply plan" [ref=e306]
+```

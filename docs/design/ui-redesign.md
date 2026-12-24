@@ -156,7 +156,7 @@ resets at 3:30 PM". Two rules keep them honest:
 
 ## 8. On a phone
 
-Design (143 boards, not built yet): https://claude.ai/artifact/JfZKZ617To495iF9sHmJTa
+Design (143 boards; the Flutter app in `apps/mobile` builds from them): https://claude.ai/artifact/JfZKZ617To495iF9sHmJTa
 
 - **Bottom bar, not a hamburger:** Home, Inbox with its waiting count, New task, Workspaces, Menu. Insights,
   Connections, Local models and Settings live in Menu.

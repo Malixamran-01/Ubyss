@@ -1,6 +1,6 @@
 {
   "name": "ubyss",
-  "version": "0.3.20",
+  "version": "0.3.27",
   "description": "Operate Ubyss from Claude Code: build AI workflows, run tasks, answer approvals, set triggers, rules and budgets, and read costs and traces",
   "author": {
     "name": "Ubyss"

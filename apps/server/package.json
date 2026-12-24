@@ -41,7 +41,10 @@
     "@node-saml/node-saml": "^5.1.0",
     "@xmldom/xmldom": "^0.9.12",
     "fastify": "^5.12.0",
+    "qrcode": "^1.5.4",
+    "selfsigned": "^5.5.0",
     "tsx": "^4.23.0",
+    "ws": "^8.22.1",
     "zod": "^4.6.0",
     "@ubyss/module-http-api": "*",
     "@ubyss/module-local-models": "*"
@@ -49,7 +52,6 @@
   "devDependencies": {
     "@ubyss/bridge": "*",
     "@ubyss/module-sample-agent": "*",
-    "selfsigned": "^5.5.0",
     "xml-crypto": "^6.4.0"
   }
 }

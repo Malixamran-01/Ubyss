@@ -1,0 +1,31 @@
+# Optional, private Prometheus service. See docs/monitoring.md.
+services:
+  ubyss:
+    environment:
+      UBYSS_METRICS_TOKEN: ${UBYSS_METRICS_TOKEN:?Set a private metrics bearer token}
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${UBYSS_MONITOR_PORT:-9090}:9090"
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+      - --storage.tsdb.retention.size=2GB
+    volumes:
+      - ./deploy/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./deploy/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - monitoring-data:/prometheus
+    secrets:
+      - metrics_token
+    healthcheck:
+      test: ["CMD","wget","-q","-O","/dev/null","http://127.0.0.1:9090/-/ready"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+secrets:
+  metrics_token:
+    environment: UBYSS_METRICS_TOKEN
+volumes:
+  monitoring-data:

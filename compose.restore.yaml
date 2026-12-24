@@ -1,0 +1,7 @@
+# Fresh, isolated deployment ONLY. Do not start the scheduler with this override.
+services:
+  backup:
+    volumes: !override
+      - conclave-data:/data
+    command: ["list"]
+    restart: "no"

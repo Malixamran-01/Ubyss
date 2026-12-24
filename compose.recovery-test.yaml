@@ -1,0 +1,40 @@
+# Use only with deploy/test-recovery.sh and a dedicated throwaway project.
+services:
+  ubyss95-db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_PASSWORD: qaonly
+      POSTGRES_DB: fixture
+    volumes:
+      - ./e2e/.auth/95-schema.sql:/docker-entrypoint-initdb.d/fixture.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "fixture"]
+      interval: 2s
+      retries: 30
+  ubyss95-moto:
+    image: motoserver/moto
+  drill:
+    build:
+      context: ./deploy
+      dockerfile: Dockerfile.recovery
+    volumes:
+      - ./deploy:/qa:ro
+    user: "1000:1000"
+    entrypoint: ["python3","/qa/test_recovery.py"]
+    environment:
+      PGHOST: ubyss95-db
+      PGUSER: postgres
+      PGPASSWORD: qaonly
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      UBYSS_FILES: s3
+      UBYSS_S3_ENDPOINT: http://ubyss95-moto:5000
+      UBYSS_S3_ACCESS_KEY_ID: test
+      UBYSS_S3_SECRET_ACCESS_KEY: test
+      UBYSS_S3_BUCKET: fixture
+      UBYSS_S3_PREFIX: test
+    depends_on:
+      ubyss95-db:
+        condition: service_healthy
+      ubyss95-moto:
+        condition: service_started

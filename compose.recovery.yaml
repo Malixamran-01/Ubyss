@@ -1,0 +1,39 @@
+# Overlay for a dedicated encrypted Restic repository. See docs/recovery.md.
+services:
+  ubyss:
+    environment:
+      UBYSS_RECOVERY_EXPECTED: "true"
+  backup:
+    image: ubyss:recovery
+    build:
+      context: ./deploy
+      dockerfile: Dockerfile.recovery
+    user: "1000:1000"
+    entrypoint: ["python3", "/recovery.py"]
+    command: ["schedule"]
+    depends_on:
+      ubyss:
+        condition: service_healthy
+    environment:
+      RESTIC_REPOSITORY: ${UBYSS_BACKUP_REPOSITORY:?Set a dedicated off-site Restic repository}
+      RESTIC_PASSWORD: ${UBYSS_BACKUP_PASSWORD:?Set an independent recovery password}
+      AWS_ACCESS_KEY_ID: ${UBYSS_BACKUP_ACCESS_KEY_ID:?Set the backup account key}
+      AWS_SECRET_ACCESS_KEY: ${UBYSS_BACKUP_SECRET_ACCESS_KEY:?Set the backup account secret}
+      AWS_DEFAULT_REGION: ${UBYSS_BACKUP_REGION:-us-east-1}
+      UBYSS_FILES: ${UBYSS_FILES:-db}
+      UBYSS_S3_BUCKET: ${UBYSS_S3_BUCKET:-}
+      UBYSS_S3_PREFIX: ${UBYSS_S3_PREFIX:-}
+      UBYSS_S3_ENDPOINT: ${UBYSS_S3_ENDPOINT:-}
+      UBYSS_S3_REGION: ${UBYSS_S3_REGION:-us-east-1}
+      UBYSS_S3_PATH_STYLE: ${UBYSS_S3_PATH_STYLE:-true}
+      UBYSS_S3_ACCESS_KEY_ID: ${UBYSS_S3_ACCESS_KEY_ID:-}
+      UBYSS_S3_SECRET_ACCESS_KEY: ${UBYSS_S3_SECRET_ACCESS_KEY:-}
+    volumes: !override
+      - conclave-data:/data:ro
+    mem_limit: 1g
+    healthcheck:
+      test: ["CMD-SHELL", "psql -Atc \"select 1 from recovery_status where not failed and last_snapshot > now() - interval '36 hours'\" | grep -qx 1"]
+      interval: 5m
+      timeout: 15s
+      retries: 2
+      start_period: 10m

@@ -150,6 +150,13 @@ export const TeamIcon = ({ size = 18, className, style, title }: Props) => (
   </svg>
 );
 
+export const PhoneIcon = ({ size = 18, className, style, title }: Props) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={size < 17 ? 2.35 : 2.05} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={className} style={style}>
+    {title && <title>{title}</title>}
+    <path d="M14 2.5H9Q6 2.5 6 5.5V18.5Q6 21.5 9 21.5H15Q18 21.5 18 18.5V8M10.5 18H13.5"/><path d="M14 2.5H15Q18 2.5 18 5.5V8" stroke="color-mix(in srgb, currentColor 68%, var(--accent-ink))"/>
+  </svg>
+);
+
 export const DeviceIcon = ({ size = 18, className, style, title }: Props) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={size < 17 ? 2.35 : 2.05} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={className} style={style}>
     {title && <title>{title}</title>}
@@ -357,6 +364,13 @@ export const StopIcon = ({ size = 18, className, style, title }: Props) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={size < 17 ? 2.35 : 2.05} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={className} style={style}>
     {title && <title>{title}</title>}
     <path d="M21.5 11A9.5 9.5 0 1 1 13 2.5M9 9H15V15H9Z"/><circle cx="18" cy="5" r="2.25" stroke="none" fill="currentColor"/>
+  </svg>
+);
+
+export const TuneIcon = ({ size = 18, className, style, title }: Props) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={size < 17 ? 2.35 : 2.05} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={className} style={style}>
+    {title && <title>{title}</title>}
+    <path d="M4 7H13M17 7H20M4 17H7M11 17H20"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>
   </svg>
 );
 

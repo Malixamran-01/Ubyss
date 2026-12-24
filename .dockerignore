@@ -7,6 +7,7 @@ data-e2e
 .github
 .claude
 coverage
+apps/mobile
 test-results
 playwright-report
 e2e/.auth

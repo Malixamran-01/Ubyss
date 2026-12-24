@@ -3,7 +3,7 @@ import { usePageTitle } from "../../lib/page-title";
 import { Brand, useBrand } from "../../ui/brand";
 import { browserSupportsWebAuthn, startAuthentication, type PublicKeyCredentialRequestOptionsJSON } from "@simplewebauthn/browser";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, type ReactNode } from "react";
+import { useState, useEffect, type ReactNode } from "react";
 import { api } from "../../lib/api";
 import { Button, ErrorNote, Field, Input } from "../../ui";
 
@@ -177,12 +177,28 @@ export function SignInPage({ state }: { state: AuthStateDto }) {
         </Button>
       </form>
       {state.cloudSignup ? <Button variant="quiet" onClick={()=>setJoining(true)}>Create a Cloud organisation</Button> :
-        <p className="m-0 text-center text-xs text-muted">{state.edition==="cloud"&&state.providers.length?"Use a sign-in provider or an invitation to join.":"New here? Ask an owner for an invite link."}</p>}
+        <p className="m-0 text-center text-xs text-muted">{state.registration==="closed"?"Registration is closed. Existing members can still sign in.":state.registration==="invite_only"?"Registration is by invitation only.":state.edition==="cloud"&&state.providers.length?"Use a sign-in provider or an invitation to join.":"New here? Ask an owner for an invite link."}</p>}
     </AuthCard>
   );
 }
 
 /** "Forgot password": emails a link when the server can send email; otherwise says who can make one. */
+function ResendCode({send}:{send:()=>Promise<unknown>}){
+  const [seconds,setSeconds]=useState(60);
+  const retry=useMutation({mutationFn:send,onSuccess:()=>setSeconds(60)});
+  useEffect(()=>{
+    if(!seconds)return;
+    const timer=setTimeout(()=>setSeconds(n=>n-1),1000);
+    return ()=>clearTimeout(timer);
+  },[seconds]);
+  return <div>
+    <Button type="button" variant="quiet" disabled={seconds>0||retry.isPending} onClick={()=>retry.mutate()}>
+      {seconds?"Resend code in "+seconds+"s":"Resend code"}
+    </Button>
+    <ErrorNote error={retry.error}/>
+  </div>;
+}
+
 function CloudSignup({initial,back}:{initial:string;back:()=>void}){
   const refresh=useRefreshAuth();
   const [form,setForm]=useState({email:initial,name:"",orgName:"",password:"",code:""});
@@ -197,7 +213,8 @@ function CloudSignup({initial,back}:{initial:string;back:()=>void}){
       <Field label="Email" htmlFor="join-email"><Input type="email" id="join-email" required readOnly={send.isSuccess}
         value={form.email} onChange={e=>setForm({...form,email:e.target.value})}/></Field>
       {send.isSuccess&&<>
-        <p className="m-0 text-sm text-ink-2">Check your email for a code. If you already have an account, sign in.</p>
+        <p className="m-0 text-sm text-ink-2">Check your email for a code. It expires in 20 minutes. If you already have an account, sign in.</p>
+        <ResendCode send={()=>api.signupCode(form.email)}/>
         {fields.map(([key,label,type])=><Field key={key} htmlFor={"join-"+key} label={label}>
           <Input id={"join-"+key} required type={type} autoComplete={key==="password"?"new-password":key==="code"?"one-time-code":"off"}
             value={form[key]} onChange={e=>setForm({...form,[key]:e.target.value})}/>
@@ -388,7 +405,8 @@ export function InvitePage({ token, state }: { token: string; state: AuthStateDt
   usePageTitle("Join");
   const refresh = useRefreshAuth();
   const info = useQuery({ queryKey: ["invite", token], queryFn: () => api.inviteInfo(token), retry: false });
-  const [form, setForm] = useState({ name: "", email: "", password: "" });
+  const [form, setForm] = useState({ name: "", email: "", password: "", code:"" });
+  const send=useMutation({mutationFn:()=>api.signupCode(info.data!.email!,token)});
   const accept = useMutation({
     mutationFn: () => api.acceptInvite(token, state.me ? {} : { ...form, email: form.email || info.data?.email || "" }),
     onSuccess: async () => {
@@ -397,6 +415,7 @@ export function InvitePage({ token, state }: { token: string; state: AuthStateDt
     },
   });
 
+  if(state.registration==="closed")return <AuthCard title="Registration is closed"><a href="/sign-in">Go to sign-in</a></AuthCard>;
   if (info.isLoading) return <AuthCard title="Opening your invite…">{null}</AuthCard>;
   if (info.error || !info.data) {
     return (
@@ -415,6 +434,10 @@ export function InvitePage({ token, state }: { token: string; state: AuthStateDt
   );
 
   if (state.me) {
+    if(state.edition==="cloud" && email!==state.me.user.email)return <AuthCard title="Use the invited account" subtitle={subtitle}>
+      <p className="text-sm text-ink-2">Sign out and open this invitation with {email}.</p>
+      <a href="/">Back to Ubyss</a>
+    </AuthCard>;
     return (
       <AuthCard title="Join the organisation" subtitle={subtitle}>
         <p className="m-0 text-sm text-muted">You are signed in as {state.me.user.email}.</p>
@@ -426,6 +449,18 @@ export function InvitePage({ token, state }: { token: string; state: AuthStateDt
     );
   }
 
+  if(state.edition==="cloud" && (!email||!state.inviteEmail))return <AuthCard title="Join the organisation" subtitle={subtitle}>
+    <Providers state={state}/>
+    <p className="text-sm text-ink-2">{!email?"Ask the owner for an invitation addressed to your email.":"Email verification is unavailable. Use a sign-in provider or contact the owner."}</p>
+    <a href="/sign-in">Go to sign-in</a>
+  </AuthCard>;
+  if(state.edition==="cloud"&&!send.isSuccess)return <AuthCard title="Verify your email" subtitle={subtitle}>
+    <Providers state={state}/>
+    <p className="text-sm text-ink-2">Send a code to {email} to create your account.</p>
+    <ErrorNote error={send.error}/>
+    <Button variant="primary" busy={send.isPending} onClick={()=>send.mutate()}>Email me a code</Button>
+    <a href="/sign-in">Sign in to an existing account</a>
+  </AuthCard>;
   return (
     <AuthCard title="Create your account" subtitle={subtitle}>
       <Providers state={state} />
@@ -436,6 +471,12 @@ export function InvitePage({ token, state }: { token: string; state: AuthStateDt
           accept.mutate();
         }}
       >
+        {state.edition==="cloud"&&<>
+          <Field label="Verification code" htmlFor="inv-code" help="The code expires in 20 minutes.">
+            <Input id="inv-code" autoComplete="one-time-code" value={form.code} required onChange={e=>setForm({...form,code:e.target.value})}/>
+          </Field>
+          <ResendCode send={()=>api.signupCode(email!,token)}/>
+        </>}
         <Field label="Your name" htmlFor="inv-name">
           <Input id="inv-name" autoComplete="name" value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} required />
         </Field>

@@ -1,6 +1,7 @@
 import type { Ubyss } from "@ubyss/core";
 import Fastify, { type FastifyInstance } from "fastify";
 import { metricsReply } from "./routes/production";
+import { instrument } from "./monitoring";
 
 /**
  * What a worker process listens on (MVP item 42): its health, for the orchestrator that runs it, and the
@@ -8,6 +9,7 @@ import { metricsReply } from "./routes/production";
  */
 export async function workerServer(ubyss: Ubyss, metricsToken: string | null): Promise<FastifyInstance> {
   const app = Fastify({ logger: { level: "warn" } });
+  const scrape = instrument(app, ubyss);
   app.get("/v1/health", async (_req, reply) => {
     try {
       let timer: NodeJS.Timeout | undefined;
@@ -20,6 +22,6 @@ export async function workerServer(ubyss: Ubyss, metricsToken: string | null): P
     }
     return { ok: true, role: "worker", db: ubyss.db.kind };
   });
-  app.get("/metrics", (req, reply) => metricsReply(ubyss, metricsToken, req, reply));
+  app.get("/metrics", (req, reply) => metricsReply(scrape, metricsToken, req, reply));
   return app;
 }

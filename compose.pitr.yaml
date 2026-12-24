@@ -1,0 +1,34 @@
+# Optional PostgreSQL 17 recovery layer. Use one dedicated encrypted mount per cluster.
+services:
+  postgres:
+    command:
+      - postgres
+      - -c
+      - archive_mode=on
+      - -c
+      - archive_timeout=300s
+      - -c
+      - archive_library=basic_archive
+      - -c
+      - basic_archive.archive_directory=/archive/wal
+    volumes:
+      - ${UBYSS_PITR_ROOT:?Set dedicated PostgreSQL archive directory}:/archive
+  basebackup:
+    image: pgvector/pgvector:pg17
+    user: postgres
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGUSER: conclave
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set PostgreSQL password}
+    volumes:
+      - ${UBYSS_PITR_ROOT:?Set dedicated PostgreSQL archive directory}:/archive
+      - ./deploy/basebackup.sh:/basebackup.sh:ro
+    entrypoint: ["/bin/sh","/basebackup.sh"]
+    healthcheck:
+      test: ["CMD-SHELL", "find /archive/base -mindepth 1 -maxdepth 1 -name 'verified-*' -mmin -1800 | grep -q ."]
+      interval: 5m
+      start_period: 30m

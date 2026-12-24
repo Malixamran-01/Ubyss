@@ -12,6 +12,32 @@ afterEach(async () => {
 
 const PASSWORD = "correct horse battery";
 
+it.each(["local","cloud"] as const)("serializes invite and SSO admission for the last seat in %s",async edition=>{
+  let code="";
+  h=await harness({edition,notifications:{publicUrl:"http://localhost",mailer:{send:async message=>{
+    code=message.text.match(/[a-f0-9]{24}/)?.[0]??"";
+  }}}});
+  const {accounts,db,plans}=h.ubyss;
+  const {principal:owner}=await accounts.setup({name:"Owner",email:"owner@example.test",password:PASSWORD,orgName:"Team"});
+  if(edition==="cloud")await db.query("update org_entitlements set extra_seats=1 where org_id=$1",[owner.orgId]);
+  const first=await accounts.createInvite(owner,{email:"one@example.test",role:"editor"});
+  await accounts.createInvite(owner,{email:"two@example.test",role:"viewer"});
+  if(edition==="cloud")await accounts.requestSignup("one@example.test","127.0.0.1",first.token);
+  const join=()=>accounts.acceptInvite(first.token,{name:"One",email:"one@example.test",password:PASSWORD,code},null);
+  const sso=()=>accounts.signInWithIdentity({provider:"github",subject:"two",email:"two@example.test",emailVerified:true,name:"Two"});
+  const results=await Promise.allSettled([join(),sso()]);
+  expect(results.filter(r=>r.status==="fulfilled")).toHaveLength(edition==="cloud"?1:2);
+  expect((await plans.report(owner.orgId)).usage.seats).toBe(edition==="cloud"?2:3);
+  if(edition==="cloud"){
+    const failure=results.find(r=>r.status==="rejected");
+    expect(failure).toMatchObject({reason:{status:409}});
+    const member=(await accounts.members(owner)).find(m=>!m.you)!;
+    await accounts.removeMember(owner,member.userId);
+    await (results[0]!.status==="rejected"?join():sso());
+    expect((await plans.report(owner.orgId)).usage.seats).toBe(2);
+  }
+});
+
 async function withOwner() {
   h = await harness();
   const { principal } = await h.ubyss.accounts.setup({ name: "Ada", email: "Ada@Example.com", password: PASSWORD, orgName: "Ada Co" });

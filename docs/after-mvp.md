@@ -343,7 +343,8 @@ Built in [the NEFOL example](../plugins/ubyss/skills/ubyss/examples/nefol.json),
 6. [The rest of event triggers](#the-rest-of-event-triggers)
 7. [The rest of the loop guards](#the-rest-of-the-loop-guards)
 8. [Managed OAuth for Connections](#managed-oauth-for-connections)
-9. [Appendix: research on agent file handling](#appendix-research-on-agent-file-handling)
+9. [The mobile app](#the-mobile-app): the vote, the structure and the phases
+10. [Appendix: research on agent file handling](#appendix-research-on-agent-file-handling)
 
 ## The list
 
@@ -361,8 +362,7 @@ Built in [the NEFOL example](../plugins/ubyss/skills/ubyss/examples/nefol.json),
   local prompts, rate limits.
 - **After the closed beta: the rest of hosting.** Built for the beta (December 2026): HTTPS behind Caddy
   (`compose.hosted.yaml`), daily database dumps with the master key (`deploy/backup.sh`, `deploy/restore.sh`), password
-  reset by email or an owner's link, and feedback with caught errors in Settings, Feedback. Left: copying backups off
-  the server on their own (S3 or rclone from the backup service), point-in-time recovery, an alert to owners when one
+  reset by email or an owner's link, and feedback with caught errors in Settings, Feedback. Off-site backups are available with the recovery overlay. Left: point-in-time recovery, an alert to owners when one
   error repeats often, source maps so app errors name the original file, and deleting an account with its data.
 - Running local-model inference in a separate process.
 - Hermes and OpenClaw modules.
@@ -375,8 +375,15 @@ Built in [the NEFOL example](../plugins/ubyss/skills/ubyss/examples/nefol.json),
 
 ## Subscriptions and editions
 
-Phases 9.1–9.3 provide Local by default, optional Cloud registration, organisation usage reporting and enforced Cloud allowances.
-See the [pilot plan](research/phase-9-subscriptions.md). Existing workspace limits still apply. Checkout, paid changes and expanded storage remain future work.
+Phase 9.7.1 adds [Cloud hardening and recovery procedures](cloud-hardening.md).
+
+Phase 9.7 adds [production monitoring and testing](monitoring.md), including owner health checks, readiness probes, operational alerts and isolated Local and Cloud release tests.
+
+Phase 9.5 adds [object storage, migration and encrypted recovery](recovery.md). Daily snapshots support recovery to a verified backup. Continuous point-in-time recovery remains separate.
+
+Phases 9.1–9.4 provide Local by default, Cloud registration controls, organisation usage reporting and enforced Cloud allowances.
+Cloud starts invitation-only. See [registration and account operations](setup.md#cloud-registration).
+See the [pilot plan](research/phase-9-subscriptions.md). Existing workspace limits still apply. Phase 9.6 adds [Paddle subscriptions](billing.md), seat and storage changes, and verified entitlement updates. Live merchant validation is still required.
 See [edition configuration](setup.md#editions).
 
 1. **Two editions from one build**: `UBYSS_EDITION=local` (default: desktop app and self-hosting) or `cloud`
@@ -404,7 +411,7 @@ See [edition configuration](setup.md#editions).
     - Polar: cheap and open source, but young.
     - **Winner: Paddle, behind an adapter.** It takes on VAT, sales tax and chargebacks worldwide. Stripe Managed Payments can replace it.
 6. **When an organisation is full**: new files go to its connected drive if it has one. If not, the step fails
-    with "Storage full". Files already kept stay readable. After a downgrade, 30 days' grace, then read-only.
+    with "Storage full". Files already kept stay readable. At scheduled cancellation, Free limits apply. Failed renewals have seven days of grace. Existing files remain readable and only growth over a limit is blocked.
     Never delete automatically.
     - Delete the oldest files (n8n's way): quiet data loss.
     - Stop every task: one full pool halts all work.
@@ -416,10 +423,10 @@ See [edition configuration](setup.md#editions).
 Tiers (prices are placeholders, to be set):
 | Plan | Storage per organisation | Largest file | Public links |
 |---|---|---|---|
-| Local | the disk | no limit | yes |
+| Local | the disk | no plan limit (50 MiB transfer cap) | yes |
 | Cloud Free | 200 MB (the MVP base) | 25 MB | 20 open |
-| Cloud Plus, about $5 a month | 5–10 GB | 250 MB | yes |
-| Cloud Team, per seat | 25 GB + 5 GB per seat | 1 GB | yes |
+| Cloud Plus, about $5 a month | 5 GB | 50 MiB during pilot | yes |
+| Cloud Team, per seat | 25 GB + 5 GB per seat | 50 MiB during pilot | yes |
 | Storage add-on | +50 GB for about $5 a month | | |
 Connected drives are free on every plan and don't count against the pool.
 
@@ -1205,6 +1212,84 @@ installed and offers the speech connections. To build:
   into its data folder (not the web bundle), checks the hashes, and serves them under `/speech/`; a remove
   button frees the space. Show the size and that it needs internet before starting.
 - Keep the files out of the Docker image and the web build either way, so rebuilds stay fast and offline.
+
+## The mobile app
+
+A Flutter app in `apps/mobile` for Android and iOS. It uses Ubyss Cloud, or controls a Ubyss on someone's own
+computer. Screens follow the phone design ([rules](design/ui-redesign.md), section 8).
+
+### The vote (2026-12-24)
+
+**Reaching a Ubyss on someone's own computer**
+- Port forwarding: puts the computer on the open internet and most people can't set it up.
+- Tailscale or another VPN: safe, but a second app and account for every phone; still works, as its address is offered.
+- Cloudflare Tunnel or ngrok: the tunnel company can read the traffic, and it needs an account.
+- WebRTC: direct when it works, but needs signalling and TURN servers anyway and is the hardest to keep running.
+- A relay that reads requests: simplest, but our server could read and change everything.
+- **Winner: the computer connects out to a relay that passes sealed TLS**, with the phone checking the computer's
+  certificate from the code it scanned; on the same network the phone connects directly.
+
+**Signing a phone in**
+- Email and password in the app: passkeys, two-step codes and single sign-on would each need building again.
+- A browser inside the app: advised against by RFC 8252, since the app could read the password.
+- **Winner: scan a code from Settings, or approve in the phone's own browser**, using the code approval we have; the
+  phone holds its own token, listed and revocable.
+
+**State**
+- Bloc: strict and well tested, but three files for each screen's data.
+- Signals: small and quick, with too few tools and users.
+- ChangeNotifier alone: Flutter's own example, but caching and refresh would be ours to write.
+- **Winner: Riverpod 3**, with repositories behind it as Flutter's architecture guide advises.
+
+**Interface**
+- Material 3 or Cupertino: ready made, but every screen would fight their look.
+- forui or shadcn_ui: closer, but another team's style, still before 1.0.
+- **Winner: our own widgets on Flutter's base layer**, one file per part, from the phone design.
+
+**Data kept on the phone**
+- Drift: the best database, worth its generated code only once the phone searches or edits offline.
+- Isar and Hive: the originals are no longer kept up, and we don't need their forks.
+- **Winner: the last answer of each screen in the app's private files**, and the token in the system keychain.
+
+**Alerts when the app is closed**
+- UnifiedPush: open and private, but needs another app and does not exist on iPhone.
+- Checking in the background: late, and phones stop it to save battery.
+- **Winner: Google's and Apple's push, through our relay, carrying only an id**; the phone fetches the words itself.
+
+**Screens and addresses:** go_router (Flutter's own) over auto_route (generated code) and hand-written navigation.
+
+**Reading the API:** small hand-written models checked against real answers, over models generated from TypeScript
+(no schema exists for them yet) and untyped maps.
+
+### Structure
+
+```
+apps/mobile/lib
+  main.dart, app.dart      start, routes, the frame with the bottom bar
+  core/link                which Ubyss: pairing link, direct address, own network, relay tunnel, pinned certificate
+  core/api                 requests, errors, models, live updates, answers kept for offline
+  core/session             paired servers, tokens in the keychain, switching between them
+  ui                       theme, icons, step rail, mascot, rows, cards, buttons, fields, sheets, bars
+  features/<name>          one folder per area as in apps/web: its screens, and the providers they read
+```
+
+Screens read providers, providers read the API, and only `core/link` knows how the bytes travel, so every screen works
+the same with Cloud, the same network and the relay.
+
+### Phases
+
+1. **Foundation (built, December 2026):** pairing by code, link or the phone's browser; the same network and the relay;
+   Home, Inbox, reviewing a task (approve, ask for changes, reject, answer, allow), its steps and files, workspaces and
+   their tasks, starting a task, several paired servers, the last answers kept for offline. Still open: attaching files
+   to a brief, and iPhone, which has not been built or run yet.
+2. **Alerts and release:** push through the relay; app lock; crash reports; store accounts, signing and listings; an
+   iPhone build (needs a Mac or a hosted Mac builder).
+3. **Everyday work:** files and library, search, activity, dictation, sharing a file or link into a new task.
+4. **Building:** workflow editor (steps, then map), triggers, channels, test runs.
+5. **Running it:** insights, connections, local models, settings, team. Needs wider phone permissions, asked for when used.
+
+Before the relay is open to the public: tie each computer to a Cloud account and plan, cap traffic per account, and let
+several relay processes share rooms (one process today).
 
 ## Appendix: research on agent file handling
 

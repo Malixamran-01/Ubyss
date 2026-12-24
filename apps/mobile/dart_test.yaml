@@ -1,0 +1,4 @@
+tags:
+  # Needs tool/test-server.mjs running.
+  server:
+    timeout: 60s

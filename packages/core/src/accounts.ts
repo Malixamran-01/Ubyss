@@ -1,3 +1,4 @@
+import { Registration, type RegistrationOptions } from "./registration";
 import type { Mailer } from "./notifications";
 import { Plans } from "./plans";
 import { createHash, randomBytes, scrypt as scryptCb, timingSafeEqual } from "node:crypto";
@@ -76,8 +77,10 @@ export class Accounts {
 
   private readonly plans: Plans;
   private readonly mailer: Mailer | undefined;
-  constructor(db: Db, opts: { signupDomains?: string[]; mfa?: SecondFactors; plans?: Plans; mailer?: Mailer | undefined } = {}) {
+  readonly registration: Registration;
+  constructor(db: Db, opts: { registration?: RegistrationOptions | undefined; signupDomains?: string[]; mfa?: SecondFactors; plans?: Plans; mailer?: Mailer | undefined } = {}) {
     this.plans = opts.plans ?? new Plans(db,"local");
+    this.registration = new Registration(db,this.plans.edition,opts.registration);
     this.mailer = opts.mailer;
     this.db = db;
     this.mfa = opts.mfa;
@@ -101,6 +104,9 @@ export class Accounts {
     if (!(await this.setupRequired())) throw conflict("This instance is already set up. Sign in instead.");
     const passwordHash = await hashPassword(input.password);
     const { userId, orgId } = await this.db.tx(async (q) => {
+      await q.query("select pg_advisory_xact_lock(hashtext('account-setup'))");
+      if ((await q.query("select 1 from users where password_hash is not null union all select 1 from identities limit 1")).length)
+        throw conflict("This instance is already set up.");
       const [owner] = await q.query<{ org_id: string; user_id: string }>(`select org_id, user_id from memberships where role = 'owner' order by org_id limit 1`);
       let ids: { userId: string; orgId: string };
       if (owner) {
@@ -113,6 +119,7 @@ export class Accounts {
         await q.query(`insert into memberships (org_id, user_id, role) values ($1, $2, 'owner')`, [ids.orgId, ids.userId]);
       }
       await this.plans.provision(q, ids.orgId);
+      await this.registration.record(q,ids.userId,ids.orgId,true);
       if (input.orgName?.trim()) await q.query(`update orgs set name = $2 where id = $1`, [ids.orgId, input.orgName.trim()]);
       await audit(q, { orgId: ids.orgId, userId: ids.userId }, "instance.setup", ids.userId, {});
       return ids;
@@ -120,20 +127,44 @@ export class Accounts {
     return this.startSession(userId, orgId, meta);
   }
 
-  get cloudSignup() { return this.plans.edition === "cloud" && !!this.mailer; }
+  get cloudSignup() { return this.registration.mode === "open" && !!this.mailer; }
+  get inviteEmail() { return this.plans.edition==="cloud" && !!this.mailer; }
 
-  async requestSignup(raw: string) {
-    if (!this.cloudSignup || await this.setupRequired()) throw notFound("Registration");
-    const email = normEmail(raw);
-    const code = randomBytes(12).toString("hex");
-    await this.db.query("delete from cloud_signup where expires_at <= now()");
-    const sent = await this.db.query(`insert into cloud_signup(email,code_hash,expires_at)
-      select $1,$2,now()+interval '20 minutes' where not exists(select 1 from users where email=$1)
-      on conflict(email) do update set code_hash=excluded.code_hash,expires_at=excluded.expires_at
-      where cloud_signup.expires_at <= now()+interval '19 minutes' returning email`,[email,sha256(code)]);
-    if (!sent.length) return;
-    const text = "Your Ubyss Cloud sign-up code is " + code + ". It expires in 20 minutes.";
-    await this.mailer!.send({to:email,subject:"Confirm your email for Ubyss Cloud",text,html:`<p>${text}</p>`});
+  async requestSignup(raw:string, ip="", inviteToken?:string) {
+    if(this.plans.edition==="local" || !this.mailer || await this.setupRequired()) throw notFound("Registration");
+    this.registration.allow(!!inviteToken);
+    const email=normEmail(raw);
+    await this.registration.throttle("signup-ip",ip,10,300);
+    if(inviteToken && (await this.inviteInfo(inviteToken)).email!==email) throw notFound("Invite");
+    await this.registration.throttle("signup-mail",email,5,3600);
+    const purpose=inviteToken?sha256(inviteToken):"signup";
+    const code=randomBytes(12).toString("hex");
+    await this.db.query("delete from cloud_signup where expires_at<=now()");
+    const sent=await this.db.query(`insert into cloud_signup(email,code_hash,expires_at,purpose)
+      select $1,$2,now()+interval '20 minutes',$3 where not exists(select 1 from users where email=$1)
+      on conflict(email) do update set code_hash=excluded.code_hash,expires_at=excluded.expires_at,attempts=0,purpose=excluded.purpose
+      where cloud_signup.expires_at<=now()+interval '19 minutes' returning email`,[email,sha256(code),purpose]);
+    if(!sent.length)return;
+    const text="Your Ubyss Cloud sign-up code is "+code+". It expires in 20 minutes.";
+    try {
+      await this.mailer.send({to:email,subject:"Confirm your email for Ubyss Cloud",text,html:`<p>${text}</p>`});
+    }catch{
+      await this.db.query("delete from cloud_signup where email=$1 and code_hash=$2",[email,sha256(code)]);
+      throw new UbyssError(503,"Email unavailable","Try again later.");
+    }
+  }
+
+  private async verifyCode(email:string,code:string,purpose:string,ip=""){
+    await this.registration.throttle("signup-check",ip,20,300);
+    const hash=sha256(code.trim());
+    const [row]=await this.db.query<{ok:boolean}>(`update cloud_signup set attempts=attempts+1
+      where email=$1 and purpose=$2 and expires_at>now() and attempts<5 returning code_hash=$3 as ok`,[email,purpose,hash]);
+    if(!row?.ok)throw invalid(["Check your code or request a new one."]);
+    return async (q:Queryable)=>{
+      await this.registration.checkAddress(q,email);
+      const valid=await q.query("delete from cloud_signup where email=$1 and code_hash=$2 and purpose=$3 and expires_at>now() returning email",[email,hash,purpose]);
+      if(!valid.length)throw invalid(["Check your code or request a new one."]);
+    };
   }
 
   async signup(input: {name:string;email:string;password:string;orgName:string;code:string}, meta:SessionMeta={}) {
@@ -143,11 +174,10 @@ export class Accounts {
     if (errors.length) throw invalid(errors);
     const email = normEmail(input.email);
     const userId = newId();
+    const consume=await this.verifyCode(email,input.code,"signup",meta.ip);
     const password = await hashPassword(input.password);
     const org = await this.db.tx(async q=>{
-      const valid = await q.query("delete from cloud_signup where email=$1 and code_hash=$2 and expires_at>now() returning email",
-        [email,sha256(input.code.trim())]);
-      if (!valid.length) throw invalid(["Check your code or request a new one."]);
+      await consume(q);
       const created = await q.query("insert into users(id,email,name,password_hash) values($1,$2,$3,$4) on conflict do nothing returning id",
         [userId,email,input.name.trim(),password]);
       if (!created.length) throw conflict("Sign in to your existing account.");
@@ -201,6 +231,7 @@ export class Accounts {
 
   /** Sign in with a verified identity from OIDC or GitHub; links to an existing account by verified email. */
   async signInWithIdentity(identity: OutsideIdentity, meta: SessionMeta = {}): Promise<{ token: string; principal: Principal }> {
+    if(this.registration.mode!=="local" && await this.setupRequired())throw new UbyssError(403,"Complete owner setup first");
     const userId = await this.db.tx(async (q) => {
       const [linked] = await q.query<{ user_id: string }>(`select user_id from identities where provider = $1 and subject = $2`, [identity.provider, identity.subject]);
       if (linked) return linked.user_id;
@@ -211,9 +242,11 @@ export class Accounts {
       let id = existing?.id;
       if (!id) {
         const [invite] = await q.query<{ id: string; org_id: string; role: string }>(
-          `select id, org_id, role from invites where lower(email) = $1 and accepted_at is null and expires_at > now() order by created_at desc limit 1`,
+          `select id, org_id, role from invites where lower(email) = $1 and accepted_at is null and expires_at > now() order by created_at desc limit 1 for update`,
           [email],
         );
+        this.registration.allow(!!invite);
+        await this.registration.checkAddress(q,email);
         const domain = email.split("@")[1] ?? "";
         const [firstOrg] = this.plans.edition === "cloud" ? [] : await q.query<{ id: string }>(`select id from orgs order by created_at limit 1`);
         if (!invite && this.plans.edition === "local" && !(this.signupDomains.includes(domain) && firstOrg)) {
@@ -253,6 +286,7 @@ export class Accounts {
    * so the embedding secret can never open an account it did not make.
    */
   async signInEmbedded(claim: { email: string; subject?: string; name?: string; role?: string; orgId?: string }, meta: SessionMeta = {}): Promise<{ token: string; principal: Principal }> {
+    if(this.registration.mode!=="local" && await this.setupRequired())throw new UbyssError(403,"Complete owner setup first");
     if (this.plans.edition === "cloud" && !claim.orgId) throw invalid(["Cloud sign-in requires an organisation."]);
     const email = normEmail(claim.email);
     const subject = (claim.subject?.trim() || email).slice(0, 200);
@@ -267,6 +301,8 @@ export class Accounts {
       let id = linked?.user_id;
       if (!id) {
         const [existing] = await q.query<{ id: string }>(`select id from users where email = $1`, [email]);
+        this.registration.allow();
+        await this.registration.checkAddress(q,email);
         if (existing) throw refused("This email belongs to an account that signs in another way, so the embedding product can't sign in as it.");
         id = newId();
         await q.query(`insert into users (id, email, name) values ($1, $2, $3)`, [id, email, claim.name?.trim().slice(0, 100) || email.split("@")[0]]);
@@ -281,6 +317,8 @@ export class Accounts {
         [id],
       );
       if (Number(other?.n ?? 0) > 0) throw refused("This account signs in another way now, so the embedding product can't sign in as it.");
+      if(this.registration.mode!=="local" && !(await q.query("select 1 from memberships where org_id=$1 and user_id=$2",[org.id,id])).length)
+        this.registration.allow();
       await this.plans.requireRoom(q, org.id, "seats", 1, id);
       await q.query(`insert into memberships (org_id, user_id, role) values ($1, $2, $3) on conflict do nothing`, [org.id, id, role]);
       const [m] = await q.query<{ role: string }>(`select role from memberships where org_id = $1 and user_id = $2`, [org.id, id]);
@@ -312,10 +350,11 @@ export class Accounts {
 
   private async startSession(userId: string, orgId: string, meta: SessionMeta, hours = SESSION_DAYS * 24): Promise<{ token: string; principal: Principal }> {
     const token = newSecret("");
-    await this.db.query(
-      `insert into sessions (id, user_id, org_id, token_hash, expires_at, user_agent, ip) values ($1, $2, $3, $4, now() + ($5::int * interval '1 hour'), $6, $7)`,
+    const created=await this.db.query(
+      `insert into sessions (id, user_id, org_id, token_hash, expires_at, user_agent, ip) select $1, id, $3, $4, now() + ($5::int * interval '1 hour'), $6, $7 from users where id=$2 and disabled_at is null for share returning id`,
       [newId(), userId, orgId, sha256(token), hours, meta.userAgent?.slice(0, 300) ?? null, meta.ip ?? null],
     );
+    if(!created.length)throw new UbyssError(403,"Account unavailable");
     await this.db.query(`update users set last_sign_in_at = now() where id = $1`, [userId]);
     const principal = await this.principalFor(userId, orgId, null, "session");
     if (!principal) throw new UbyssError(403, "Sign-in failed", "You are not a member of this organisation.");
@@ -369,6 +408,7 @@ export class Accounts {
     const org = orgs.find((o) => o.id === p.orgId)!;
     const perms = ROLE_PERMISSIONS[p.role].filter((x) => !p.scopes || p.scopes.includes(x));
     return {
+      canCreateOrg: await this.registration.canCreate(p.userId,user!.email),
       user: { id: user!.id, email: user!.email, name: user!.name, hasPassword: !!user!.password_hash },
       org: { id: org.id, name: org.name },
       role: p.role,
@@ -409,6 +449,7 @@ export class Accounts {
     const name = raw.trim().slice(0,120);
     const id = newId();
     await q.query("insert into orgs(id,name) values ($1,$2)",[id,name]);
+    await this.registration.record(q,userId,id);
     await this.plans.provision(q,id);
     await q.query("insert into memberships(org_id,user_id,role) values($1,$2,'owner')",[id,userId]);
     await audit(q,{orgId:id,userId},"org.created",id,{});
@@ -492,6 +533,9 @@ export class Accounts {
     if (!isRole(input.role)) throw invalid([`Unknown role "${input.role}".`]);
     if (input.role === "owner" && p.role !== "owner") throw new UbyssError(403, "Not allowed", "Only owners can invite owners.");
     const email = input.email?.trim() ? normEmail(input.email) : null;
+    this.registration.allow(true);
+    if(this.registration.mode!=="local" && !email)throw invalid(["Enter the email of the person you want to invite."]);
+    await this.registration.throttle("invite-owner",p.userId,30,3600);
     if (email && !EMAIL.test(email)) throw invalid(["That email address does not look right."]);
     if (email) {
       const [member] = await this.db.query(`select 1 from memberships m join users u on u.id = m.user_id where m.org_id = $1 and u.email = $2`, [p.orgId, email]);
@@ -534,16 +578,23 @@ export class Accounts {
   /** Join an org from an invite link: a new account, or an existing one if `existing` is signed in. */
   async acceptInvite(
     token: string,
-    input: { name?: string; email?: string; password?: string },
+    input: { name?: string; email?: string; password?: string; code?: string },
     existing: Principal | null,
     meta: SessionMeta = {},
   ): Promise<{ token: string; principal: Principal }> {
+    this.registration.allow(true);
+    const cloud=this.registration.mode!=="local";
+    const address=normEmail(input.email??"");
+    const consume=cloud&&!existing?await this.verifyCode(address,input.code??"",sha256(token),meta.ip):null;
     const { userId, orgId } = await this.db.tx(async (q) => {
       const [inv] = await q.query<{ id: string; org_id: string; role: Role; email: string | null }>(
         `select id, org_id, role, email from invites where token_hash = $1 and accepted_at is null and expires_at > now() for update`,
         [sha256(token)],
       );
-      if (!inv) throw notFound("Invite");
+      if (!inv || (cloud && !inv.email)) throw notFound("Invite");
+      if(cloud && existing && !(await q.query("select 1 from users where id=$1 and email=$2 and disabled_at is null",[existing.userId,inv.email])).length)
+        throw new UbyssError(403,"Invite for another account","Sign in with the invited email address.");
+      if(consume)await consume(q);
       let userId: string;
       if (existing) {
         userId = existing.userId;
@@ -568,7 +619,7 @@ export class Accounts {
 
   // ---------------------------------------------------------------- tokens
 
-  async createToken(p: Principal, input: { name: string; scopes: string[]; expiresInDays?: number | null }): Promise<{ token: string; info: TokenDto }> {
+  async createToken(p: Principal, input: { name: string; scopes: string[]; expiresInDays?: number | null; phone?: boolean }): Promise<{ token: string; info: TokenDto }> {
     if (!input.name?.trim()) throw invalid(["Name is required."]);
     const scopes = [...new Set(input.scopes ?? [])];
     const unknown = scopes.filter((s) => !isPermission(s));
@@ -585,10 +636,10 @@ export class Accounts {
     const id = newId();
     const prefix = token.slice(0, 10);
     const [row] = await this.db.query<{ created_at: Date; expires_at: Date | null }>(
-      `insert into api_tokens (id, org_id, user_id, name, prefix, token_hash, scopes, expires_at)
-       values ($1, $2, $3, $4, $5, $6, $7::jsonb, case when $8::int is null then null else now() + ($8::int * interval '1 day') end)
+      `insert into api_tokens (id, org_id, user_id, name, prefix, token_hash, scopes, expires_at, phone)
+       values ($1, $2, $3, $4, $5, $6, $7::jsonb, case when $8::int is null then null else now() + ($8::int * interval '1 day') end, $9)
        returning created_at, expires_at`,
-      [id, p.orgId, p.userId, input.name.trim().slice(0, 80), prefix, sha256(token), json(scopes), days],
+      [id, p.orgId, p.userId, input.name.trim().slice(0, 80), prefix, sha256(token), json(scopes), days, !!input.phone],
     );
     await audit(this.db, p, "token.created", id, { scopes });
     return {
@@ -598,19 +649,19 @@ export class Accounts {
   }
 
   /** A token for someone who approved it earlier (an agent connecting by code); no wider than they are now. */
-  async createTokenFor(userId: string, orgId: string, input: { name: string; scopes: string[]; expiresInDays?: number | null }) {
+  async createTokenFor(userId: string, orgId: string, input: { name: string; scopes: string[]; expiresInDays?: number | null; phone?: boolean }) {
     const p = await this.principalFor(userId, orgId, null, "session");
     if (!p) throw new UbyssError(403, "Not allowed", "The person who approved this is no longer in the organisation.");
     return this.createToken(p, input);
   }
 
   async tokens(p: Principal): Promise<TokenDto[]> {
-    const rows = await this.db.query<{ id: string; name: string; prefix: string; scopes: Permission[]; created_at: Date; last_used_at: Date | null; expires_at: Date | null }>(
-      `select id, name, prefix, scopes, created_at, last_used_at, expires_at from api_tokens
+    const rows = await this.db.query<{ id: string; name: string; prefix: string; scopes: Permission[]; created_at: Date; last_used_at: Date | null; expires_at: Date | null; phone: boolean }>(
+      `select id, name, prefix, scopes, created_at, last_used_at, expires_at, phone from api_tokens
         where user_id = $1 and org_id = $2 and revoked_at is null and (expires_at is null or expires_at > now()) order by created_at desc`,
       [p.userId, p.orgId],
     );
-    return rows.map((r) => ({ id: r.id, name: r.name, prefix: r.prefix, scopes: r.scopes, createdAt: iso(r.created_at)!, lastUsedAt: iso(r.last_used_at), expiresAt: iso(r.expires_at) }));
+    return rows.map((r) => ({ id: r.id, name: r.name, prefix: r.prefix, scopes: r.scopes, createdAt: iso(r.created_at)!, lastUsedAt: iso(r.last_used_at), expiresAt: iso(r.expires_at), ...(r.phone ? { phone: true } : {}) }));
   }
 
   async revokeToken(p: Principal, id: string): Promise<void> {

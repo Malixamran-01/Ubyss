@@ -1,0 +1,22 @@
+# Optional notification delivery on top of compose.monitoring.yaml.
+services:
+  prometheus:
+    volumes:
+      - ./deploy/notify-alertmanager.yml:/etc/prometheus/notify-alertmanager.yml:ro
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+      - --cluster.listen-address=
+    restart: unless-stopped
+    secrets:
+      - alert_webhook
+    volumes:
+      - ./deploy/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alert-data:/alertmanager
+secrets:
+  alert_webhook:
+    environment: UBYSS_ALERT_WEBHOOK
+volumes:
+  alert-data:

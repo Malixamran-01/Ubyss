@@ -36,6 +36,8 @@ import { OtelExporter, type OtelOptions } from "./otel";
 import { Policies } from "./policies";
 import { SecretVault } from "./secrets";
 import { Variables } from "./variables";
+import { FieldOptions } from "./field-options";
+import { StepSettings } from "./step-settings";
 import { CodeTry } from "./code-try";
 import { Triggers } from "./triggers";
 import { configureCause } from "./cause";
@@ -53,6 +55,7 @@ import { SecurityCheck, type InstanceFacts } from "./security-check";
 import { GitSync } from "./git-sync";
 
 export interface UbyssOptions {
+  registration?: import("./registration").RegistrationOptions;
   edition?: import("@ubyss/contract").Edition;
   db: Db;
   modules: UbyssModule[];
@@ -75,7 +78,7 @@ export interface UbyssOptions {
   /** Relying party for passkeys (ACC-002). Defaults to localhost. */
   webauthn?: WebAuthnConfig;
   /** Where file bytes go (MVP item 10): the server's store (null keeps them in the database) and the default workspace limit. */
-  files?: { store?: BlobStore | null; workspaceLimitBytes?: number };
+  files?: { store?: BlobStore | null; disk?: BlobStore; workspaceLimitBytes?: number };
   /** The plugin catalogue: the MCP registry to search (null turns the directory off), and the base URL OAuth sign-ins return to. */
   gmail?: { clientId: string; clientSecret: string };
   plugins?: { registry?: string | null; publicUrl?: string; /** Sign in with ChatGPT: this host's stable, opaque id. */ hostId?: string };
@@ -118,6 +121,10 @@ export interface Ubyss {
   feedback: Feedback;
   variables: Variables;
   codeTry: CodeTry;
+  /** Choices for select fields that read them from an API. */
+  fieldOptions: FieldOptions;
+  /** Settings a task can change for one run, found from the tools its steps call. */
+  stepSettings: StepSettings;
   /** The editor assistant: drafts task types and explains failed steps (MVP item 26). */
   assistant: EditorAssistant;
   /** Task types as MCP tools, at /v1/mcp (MVP item 33). */
@@ -208,6 +215,7 @@ export async function createUbyss(opts: UbyssOptions): Promise<Ubyss> {
   const fileLinks = new FileLinks(opts.db, plans);
   configureFileStore({
     server: opts.files?.store ?? null,
+    disk: opts.files?.disk,
     defaultLimit: opts.files?.workspaceLimitBytes ?? DEFAULT_WORKSPACE_LIMIT,
     connection: (orgId, id, tx) => connections.storagePort(orgId, id, tx),
   });
@@ -216,9 +224,12 @@ export async function createUbyss(opts: UbyssOptions): Promise<Ubyss> {
   const triggers = new Triggers(opts.db, orchestrator, connections, registry, { publicUrl, masterKey: opts.masterKey });
   const channels = new Channels(opts.db, connections, registry, orchestrator, { publicUrl, masterKey: opts.masterKey });
   const policies = new Policies(opts.db);
+  const stepSettings = new StepSettings(opts.db, connections, policies);
+  orchestrator.stepSettings = stepSettings;
   const otel = opts.otel ? new OtelExporter(opts.db, insights, opts.otel) : undefined;
   const mfa = new SecondFactors(opts.db, vault, opts.webauthn ?? { rpId: "localhost", rpName: "Ubyss", origins: ["http://localhost:8787"] });
-  const accounts = new Accounts(opts.db, { plans, mailer: opts.notifications?.mailer, signupDomains: opts.signupDomains ?? [], mfa });
+  const accounts = new Accounts(opts.db, { plans, registration: opts.registration, mailer: opts.notifications?.mailer, signupDomains: opts.signupDomains ?? [], mfa });
+  await accounts.registration.initialize();
   const access = new Access();
   const search = new Search(opts.db);
   const devices = new Devices(opts.db, bridgeSigningKey(opts.masterKey));
@@ -273,6 +284,8 @@ export async function createUbyss(opts: UbyssOptions): Promise<Ubyss> {
     feedback: new Feedback(opts.db, { mailer: opts.notifications?.mailer, publicUrl }),
     variables: new Variables(opts.db, vault),
     codeTry: new CodeTry(opts.db),
+    fieldOptions: new FieldOptions(opts.db, connections, policies),
+    stepSettings,
     assistant,
     chats: new Chats(opts.db, triggers, assistant),
     evals,
@@ -348,14 +361,24 @@ export async function createUbyss(opts: UbyssOptions): Promise<Ubyss> {
             if (owner) void connections.checkAll(owner).catch(() => {});
           }, every);
         }
-        // Uploads no task claimed within a day go, once an hour.
+        // Drain external deletions every minute, independently of hourly retention.
+        let cleaning=false;
+        const clean=()=>{
+          if(cleaning)return;
+          cleaning=true;
+          void sweepTombstones(opts.db).catch(err=>console.error("File cleanup failed",err)).finally(()=>{cleaning=false;});
+        };
+        let nextRetention=0;
         const sweep = () => {
+          clean();
+          if(Date.now()<nextRetention)return;
+          nextRetention=Date.now()+3600000;
           void sweepUploads(opts.db).catch(() => {});
           void sweepLinks(opts.db).catch(() => {});
-          void sweepTombstones(opts.db).catch(() => {});
+
         };
         sweep();
-        uploadsTimer = setInterval(sweep, 60 * 60_000);
+        uploadsTimer = setInterval(sweep, 60_000);
         uploadsTimer.unref?.();
         // Evaluation rows are scored as their tasks end.
         evalsTimer = setInterval(() => void evals.tick().catch(() => {}), 15_000);

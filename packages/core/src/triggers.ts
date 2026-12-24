@@ -1,6 +1,6 @@
 import { cronDates } from "@ubyss/contract/cron";
 import { jwtVerify } from "jose";
-import { readFile, saveUpload, fileUrl } from "./files";
+import { readFile, saveUpload, fileUrl, stageOutputs, validateUpload } from "./files";
 import { createHash, createHmac, hkdfSync, timingSafeEqual } from "node:crypto";
 import { KEY_SALT, LEGACY_CAUSE_HEADER } from "./legacy";
 import {
@@ -661,7 +661,7 @@ export class Triggers {
   async formUpload(token: string, file: { name: string; mimeType: string; data: Uint8Array }): Promise<{ link: string }> {
     const { row, fields } = await this.formRow(token);
     if (!fields.some((f) => f.type === "file")) throw invalid(["This form takes no files."]);
-    const saved = await this.db.tx(q => saveUpload(q, { plans: this.orchestrator.plans, orgId: row.org_id, workspaceId: row.workspace_id }, file));
+    const saved = await saveUpload(this.db, { plans: this.orchestrator.plans, orgId: row.org_id, workspaceId: row.workspace_id }, file);
     return { link: fileUrl(saved.id) };
   }
 
@@ -755,9 +755,15 @@ export class Triggers {
         }
       } catch { throw new UbyssError(401, "Webhook credential refused"); }
     }
+    const source = "webhook:" + row.id;
+    const id = deliveryId(req.headers) ?? newId();
+    const upload=Buffer.isBuffer(req.payload) ? {name:"upload",mimeType:req.headers["content-type"]?.split(";")[0]??"",data:req.payload} : undefined;
+    // Check known duplicates before allocating remote bytes. The transaction
+    // below remains authoritative if the same delivery arrives concurrently.
+    if(upload)validateUpload(upload);
+    const staged=upload && !(await this.db.query("select 1 from trigger_events where source=$1 and external_id=$2",[source,id])).length
+      ? await stageOutputs(this.db,this.orchestrator.plans,row,[upload]) : undefined;
     const kept = await this.db.tx(async q => {
-      const source = "webhook:" + row.id;
-      const id = deliveryId(req.headers) ?? newId();
       // Recheck the authorization snapshot under a shared lock. Serialize file uploads
       // for this trigger so two deliveries of the same ID never store two copies.
       const binary = Buffer.isBuffer(req.payload);
@@ -768,10 +774,11 @@ export class Triggers {
       if (Buffer.isBuffer(payload)) {
         const [existing] = await q.query<{ id: string }>(
           "update trigger_events set duplicates=duplicates+1 where source=$1 and external_id=$2 returning id", [source, id]);
-        if (existing) return { eventId: existing.id, duplicate: true };
-        const file = await saveUpload(q, { plans: this.orchestrator.plans, orgId: row.org_id, workspaceId: row.workspace_id }, {
-          name: "upload", mimeType: req.headers["content-type"]?.split(";")[0] ?? "", data: payload,
-        });
+        if (existing) {
+          if(staged?.[0])await q.query("update upload_reservations set expires=now() where id=$1",[staged[0].id]);
+          return { eventId: existing.id, duplicate: true };
+        }
+        const file = await saveUpload(q, { plans: this.orchestrator.plans, orgId: row.org_id, workspaceId: row.workspace_id },upload!,staged?.[0]);
         payload = { file: fileUrl(file.id) };
       }
       if (hook?.path) payload = { ...(typeof payload === "object" && !Array.isArray(payload) ? payload : { body: payload }), params };

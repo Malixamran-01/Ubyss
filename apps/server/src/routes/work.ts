@@ -1,4 +1,4 @@
-import { codeStepSchema, deciderSchema, PLUGIN_CATEGORIES, VARIABLE_KEY, variableInputSchema, type PluginCategory, type WorkspaceDetailDto } from "@ubyss/contract";
+import { codeStepSchema, deciderSchema, inputFieldSchema, PLUGIN_CATEGORIES, VARIABLE_KEY, variableInputSchema, type PluginCategory, type WorkspaceDetailDto } from "@ubyss/contract";
 import { changeLibrary, libraryState } from "@ubyss/core";
 import { credentialInputSchema, credentialPatchSchema, fetchPublic, listCollections, galleryFile, galleryList, UbyssError, LINK_EXPIRY, Logos, MAX_FILE_BYTES, parseListCursor, readFile, saveUpload, workspaceOfFile, type Ubyss, type LogoKind, runSettingsSchema } from "@ubyss/core";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
@@ -100,7 +100,12 @@ const schemas = {
     description: z.string().max(2_000).optional(),
     instructions: z.string().max(50_000).optional(),
   }),
-  taskStart: z.object({ taskTypeId: uuid, brief, plan: z.lazy(() => taskPlan).optional() }),
+  taskStart: z.object({
+    taskTypeId: uuid,
+    brief,
+    plan: z.lazy(() => taskPlan).optional(),
+    settings: z.record(z.string().max(60), z.record(z.string().max(100), z.string().max(2_000))).optional(),
+  }),
   estimate: z.object({ taskTypeId: uuid, brief: brief.default({}) }),
   plan: z.object({
     taskTypeId: uuid,
@@ -452,6 +457,25 @@ export function workRoutes(app: FastifyInstance, ubyss: Ubyss) {
     return ubyss.codeTry.run(principal(req), wsParam(req), codeTry.parse(req.body));
   });
 
+  const fieldOptionsLimiter = new RateLimiter(120, 60_000);
+  // The choices of a select field that reads them from an API ({ role, path, list?, value?, label?, contains? }), loaded through the role's REST API connection.
+  app.post("/v1/workspaces/:id/field-options", inWs("workspace:read"), async (req) => {
+    fieldOptionsLimiter.check(`fo:${principal(req).userId}`);
+    const from = inputFieldSchema.shape.optionsFrom.unwrap().parse(req.body ?? {});
+    return ubyss.fieldOptions.load(principal(req), wsParam(req), from);
+  });
+
+  // The settings a task can change for one run, found from the tools its steps call: fixed choices, and models a connection can list.
+  app.get("/v1/workspaces/:id/task-types/:key/settings", inWs("workspace:read"), async (req) =>
+    ubyss.stepSettings.list(principal(req), wsParam(req), keyParam("key")(req)),
+  );
+  // The choices of one step setting, loaded from its connection ({ step, arg }).
+  app.post("/v1/workspaces/:id/task-types/:key/settings/options", inWs("workspace:read"), async (req) => {
+    fieldOptionsLimiter.check(`so:${principal(req).userId}`);
+    const body = z.object({ step: z.string().min(1).max(60), arg: z.string().min(1).max(100) }).parse(req.body ?? {});
+    return ubyss.stepSettings.options(principal(req), wsParam(req), keyParam("key")(req), body.step, body.arg);
+  });
+
   app.post("/v1/workspaces/:id/task-types", inWs("workspace:edit"), async (req, reply) =>
     reply.code(201).send(await withRole(req, await ubyss.workspaces.saveTaskType(principal(req), wsParam(req), null, schemas.taskType.parse(req.body) as TaskTypeBody))),
   );
@@ -701,6 +725,19 @@ export function workRoutes(app: FastifyInstance, ubyss: Ubyss) {
   });
   const uploads = new RateLimiter(120, 60 * 60_000);
   void app.register(async (scope) => {
+    // Reject excess simultaneous Cloud bodies before Fastify buffers them.
+    // Keep the slot until the request ends, including aborts and parse errors.
+    if(ubyss.plans.edition==="cloud"){
+      const pending=new Set<FastifyRequest>();
+      scope.addHook("preParsing",async(req,reply,payload)=>{
+        if(pending.size>=4)throw new UbyssError(429,"Upload capacity reached","Try the upload again shortly.");
+        pending.add(req);
+        const release=()=>{pending.delete(req);};
+        reply.raw.once("close",release);
+        reply.raw.once("finish",release);
+        return payload;
+      });
+    }
     scope.removeAllContentTypeParsers();
     scope.addContentTypeParser("*", { parseAs: "buffer", bodyLimit: MAX_FILE_BYTES }, (_req, body, done) => done(null, body));
     // A file for a hosted form's file field: the raw bytes as the body, its type as Content-Type, ?name= its file name.
@@ -716,7 +753,7 @@ export function workRoutes(app: FastifyInstance, ubyss: Ubyss) {
       uploads.check(`${p.userId}`);
       const { name } = z.object({ name: z.string().max(200).default("file") }).parse(req.query ?? {});
       const data = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
-      const file = await ubyss.db.tx(q => saveUpload(q, { plans: ubyss.plans, orgId: p.orgId, workspaceId: wsParam(req) }, { name, mimeType: String(req.headers["content-type"] ?? ""), data }));
+      const file = await saveUpload(ubyss.db, { plans: ubyss.plans, orgId: p.orgId, workspaceId: wsParam(req) }, { name, mimeType: String(req.headers["content-type"] ?? ""), data });
       return reply.code(201).send(file);
     });
   });

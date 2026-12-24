@@ -1,0 +1,5 @@
+FROM pgvector/pgvector:pg17
+RUN apt-get update && apt-get install -y --no-install-recommends python3-psycopg2 python3-boto3 ca-certificates restic && rm -rf /var/lib/apt/lists/*
+COPY recovery.py /recovery.py
+ENTRYPOINT ["python3","/recovery.py"]
+CMD ["schedule"]

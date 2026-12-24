@@ -9,10 +9,29 @@ services:
     restart: unless-stopped
     ports:
       - "8787:8787"
+      # Phones on this network (Settings, Phones): open this port and set UBYSS_REMOTE_HOSTS to this computer's address.
+      # - "8788:8788"
     environment:
       # The database login, database and data volume keep the name they were made with, so an
       # install from before the rename from Conclave keeps its data. They are internal only.
+      UBYSS_REGISTRATION: ${UBYSS_REGISTRATION:-invite_only}
+      UBYSS_MAX_ORGS_PER_USER: ${UBYSS_MAX_ORGS_PER_USER:-1}
+      UBYSS_FILES: ${UBYSS_FILES:-db}
+      UBYSS_S3_BUCKET: ${UBYSS_S3_BUCKET:-}
+      UBYSS_S3_PREFIX: ${UBYSS_S3_PREFIX:-}
+      UBYSS_S3_ENDPOINT: ${UBYSS_S3_ENDPOINT:-}
+      UBYSS_S3_REGION: ${UBYSS_S3_REGION:-us-east-1}
+      UBYSS_S3_PATH_STYLE: ${UBYSS_S3_PATH_STYLE:-true}
+      UBYSS_S3_ACCESS_KEY_ID: ${UBYSS_S3_ACCESS_KEY_ID:-}
+      UBYSS_S3_SECRET_ACCESS_KEY: ${UBYSS_S3_SECRET_ACCESS_KEY:-}
       UBYSS_EDITION: ${UBYSS_EDITION:-local}
+      UBYSS_PADDLE_ENV: ${UBYSS_PADDLE_ENV:-sandbox}
+      UBYSS_PADDLE_CHECKOUT: ${UBYSS_PADDLE_CHECKOUT:-false}
+      UBYSS_PADDLE_KEY: ${UBYSS_PADDLE_KEY:-}
+      UBYSS_PADDLE_SECRET: ${UBYSS_PADDLE_SECRET:-}
+      UBYSS_PADDLE_PLUS: ${UBYSS_PADDLE_PLUS:-}
+      UBYSS_PADDLE_TEAM: ${UBYSS_PADDLE_TEAM:-}
+      UBYSS_PADDLE_STORAGE: ${UBYSS_PADDLE_STORAGE:-}
       UBYSS_DATABASE_URL: postgres://conclave:${POSTGRES_PASSWORD:-conclave}@postgres:5432/conclave
       UBYSS_PUBLIC_URL: ${UBYSS_PUBLIC_URL:-http://localhost:8787}
       # Email for password resets, invites, feedback and digests: smtp://user:pass@host:587 or smtps://…
@@ -47,6 +66,10 @@ services:
       UBYSS_BRAND_ACCENT: ${UBYSS_BRAND_ACCENT:-}
       UBYSS_BRAND_POWERED_BY: ${UBYSS_BRAND_POWERED_BY:-}
       UBYSS_EMBED_ORIGINS: ${UBYSS_EMBED_ORIGINS:-}
+      # Phones: the relay they use from other networks, and the addresses to give them on this one.
+      UBYSS_RELAY_URL: ${UBYSS_RELAY_URL:-}
+      UBYSS_REMOTE_HOSTS: ${UBYSS_REMOTE_HOSTS:-}
+      UBYSS_RELAY: ${UBYSS_RELAY:-}
       UBYSS_EMBED_SECRET: ${UBYSS_EMBED_SECRET:-}
     volumes:
       # Holds master.key. Back it up: without it, saved connection secrets cannot be read.

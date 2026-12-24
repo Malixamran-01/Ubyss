@@ -8,6 +8,7 @@ import type { FastifyInstance } from "fastify";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildApp, type AppOptions } from "./app";
 import { IdentityProviders } from "./auth/oidc";
+import { workerServer } from "./worker-server";
 
 let ubyss: Ubyss;
 let app: FastifyInstance;
@@ -72,6 +73,41 @@ const advance = async () => {
 };
 
 describe("Access control (ACC-005)", () => {
+  it("recovers readiness when the previous database probe never settles",async()=>{
+    const original=ubyss.db.probe;
+    try{
+      ubyss.db.probe=()=>new Promise<boolean>(()=>{});
+      expect((await app.inject({url:"/v1/ready"})).statusCode).toBe(503);
+      ubyss.db.probe=async()=>true;
+      expect((await app.inject({url:"/v1/ready"})).statusCode).toBe(200);
+    }finally{
+      if(original)ubyss.db.probe=original;
+      else delete ubyss.db.probe;
+    }
+  },10000);
+  it("keeps worker probes available and protects monitoring details",async()=>{
+    const worker=await workerServer(ubyss,"test-only");
+    try{
+      for(const path of ["/v1/health","/v1/live","/v1/ready"])
+        expect((await worker.inject({url:path})).statusCode).toBe(200);
+      expect((await worker.inject({url:"/metrics"})).statusCode).toBe(401);
+      expect((await worker.inject({url:"/v1/org/operations"})).statusCode).toBe(404);
+      const metrics=await worker.inject({url:"/metrics",headers:{authorization:"Bearer test-only"}});
+      expect(metrics.body).toContain("ubyss_workers_ready");
+      expect(metrics.body).not.toContain("Ada Co");
+    }finally{await worker.close();}
+  });
+  it("keeps billing owner-session only and disabled in Local",async()=>{
+    const url="/v1/org/billing";
+    const editor=await invite("editor","billing-editor@example.test");
+    const token=await api<{token:string}>("POST","/v1/tokens",{name:"billing check",scopes:["org:manage"]});
+    expect(token.status).toBe(201);
+    expect((await api("GET",url,undefined,{cookie:editor})).status).toBe(403);
+    expect((await api("GET",url,undefined,{bearer:token.body.token})).status).toBe(403);
+    expect((await api("POST",url,{action:"sync"},{cookie:"owner",csrf:false})).status).toBe(403);
+    expect((await api("GET",url)).body).toEqual({enabled:false});
+    expect((await api("POST",url,{action:"sync"})).status).toBe(404);
+  });
   it("gives every API route an access rule", () => {
     const missing = app.routeTable.filter((r) => r.url.startsWith("/v1/") && r.method !== "HEAD" && !r.guard).map((r) => `${r.method} ${r.url}`);
     expect(missing).toEqual([]);
@@ -79,13 +115,19 @@ describe("Access control (ACC-005)", () => {
   });
 
   it("requires a session or token, and the CSRF header for browser writes", async () => {
+    expect((await api("GET","/v1/ready",undefined,{})).status).toBe(200);
     expect((await api("GET", "/v1/health", undefined, {})).status).toBe(200);
     // When the database does not answer, health says so instead of "ok".
     const query = ubyss.db.query.bind(ubyss.db);
+    const probe = ubyss.db.probe;
+    ubyss.db.probe = async () => { throw new Error("connection refused"); };
     ubyss.db.query = (async () => { throw new Error("connection refused"); }) as typeof ubyss.db.query;
     try {
       expect((await api("GET", "/v1/health", undefined, {})).status).toBe(503);
-    } finally { ubyss.db.query = query; }
+      expect((await api("GET","/v1/live",undefined,{})).status).toBe(200);
+      expect((await api("GET","/v1/ready",undefined,{})).status).toBe(503);
+    } finally { ubyss.db.query = query; if(probe) ubyss.db.probe=probe; else delete ubyss.db.probe; }
+    expect((await api("GET","/v1/ready",undefined,{})).status).toBe(200);
     expect((await api("GET", "/v1/workspaces", undefined, {})).status).toBe(401);
     expect((await api("GET", "/v1/workspaces")).status).toBe(200);
     const noHeader = await api("POST", "/v1/workspaces", { templateKey: "research-brief" }, { cookie: "owner", csrf: false });
@@ -458,6 +500,26 @@ describe("Running in production (Phase 7)", () => {
     expect(ok.statusCode).toBe(200);
     expect(ok.headers["content-type"]).toContain("text/plain");
     expect(ok.body).toContain("# TYPE ubyss_runs_total counter");
+    expect(ok.body).toContain("ubyss_http_duration_seconds_bucket");
+    expect(ok.body).not.toContain("scrape-me");
+    expect(ok.body).not.toContain("ubyss_billing_pending");
+  });
+
+  it("isolates operations alerts by organisation and requires an owner",async()=>{
+    const editor=await invite("editor","operations@example.test");
+    const url="/v1/org/operations";
+    expect((await api("GET",url,undefined,{cookie:editor})).status).toBe(403);
+    expect((await api("GET",url,undefined,{})).status).toBe(401);
+    const db=ubyss.db;
+    await db.query("insert into orgs(id,name) values(gen_random_uuid(),'Elsewhere')");
+    await db.query(`insert into feedback(id,org_id,kind,message,fingerprint,count)
+      select gen_random_uuid(),id,'error','private','test',4 from orgs where name='Elsewhere'`);
+    const inspect=async()=> (await api<{alerts:string[]}>("GET",url)).body.alerts.join(" ");
+    expect(await inspect()).not.toContain("Repeated errors");
+    await db.query("update feedback set org_id=(select id from orgs where name='Ada Co')");
+    expect(await inspect()).toContain("Repeated errors");
+    await db.query("update feedback set resolved_at=now()");
+    expect(await inspect()).not.toContain("Repeated errors");
   });
 
   it("sets the organisation's limit, a task type's settings and reads insights, for managers only", async () => {

@@ -1,0 +1,43 @@
+rule_files: [alerts.yml]
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'up{job="ubyss"}'
+        values: '1x12'
+      - series: 'ubyss_workers_ready'
+        values: '1 0 0 0 1x8'
+      - series: 'ubyss_backup_expected'
+        values: '1x12'
+      - series: 'ubyss_backup_reporting'
+        values: '0x11 1'
+      - series: 'ubyss_billing_review'
+        values: '1x6 0x5'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: UbyssNoWorker
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: UbyssNoWorker
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations: {summary: "No worker heartbeat. Check worker processes"}
+      - eval_time: 4m
+        alertname: UbyssNoWorker
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: UbyssBackup
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations: {summary: "Check backup credentials, capacity and last verified snapshot"}
+      - eval_time: 12m
+        alertname: UbyssBackup
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: UbyssBilling
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations: {summary: "Review billing events and reconciliation"}
+      - eval_time: 8m
+        alertname: UbyssBilling
+        exp_alerts: []

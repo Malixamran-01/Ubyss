@@ -17,6 +17,7 @@ export interface Db extends Queryable {
   readonly kind: "pglite" | "postgres";
   /** Run `fn` in one transaction; it commits when `fn` resolves and rolls back when it throws. */
   tx<T>(fn: (q: Queryable) => Promise<T>): Promise<T>;
+  probe?(): Promise<boolean>;
   close(): Promise<void>;
 }
 
@@ -38,11 +39,11 @@ export async function createDb(url: string, opts: { schema?: string; dropSchemaO
   if (url.startsWith("postgres://") || url.startsWith("postgresql://")) {
     const schema = opts.schema;
     if (schema && !/^[a-z_][a-z0-9_]{0,62}$/.test(schema)) throw new Error(`Invalid schema name "${schema}".`);
-    const pool = new pg.Pool({ connectionString: url, max: 10 });
+    const pool = new pg.Pool({ connectionString: url, max: 10, connectionTimeoutMillis: 5000, ...(schema ? {options:`-c search_path=${schema},public`} : {}) });
     if (schema) {
       // Every pooled connection works inside the schema, so migrations and queries need no prefixes.
       // Registered before the first query, so no connection ever starts outside it.
-      pool.on("connect", (client) => void client.query(`set search_path to "${schema}", public`));
+
       await pool.query(`create schema if not exists "${schema}"`);
     }
     await pool.query("select 1");
@@ -107,6 +108,12 @@ class PgliteDb implements Db {
 class PostgresDb implements Db {
   readonly kind = "postgres" as const;
   private readonly pool: pg.Pool;
+  async probe() {
+    return this.tx(async q => {
+      await q.query("set local statement_timeout='2s'");
+      return (await q.query("select 1 from schema_migrations limit 1")).length > 0;
+    });
+  }
   private readonly dropSchema: string | undefined;
 
   constructor(pool: pg.Pool, dropSchema?: string) {
@@ -121,14 +128,21 @@ class PostgresDb implements Db {
 
   async tx<T>(fn: (q: Queryable) => Promise<T>): Promise<T> {
     const client = await this.pool.connect();
+    let tail = Promise.resolve();
     try {
       await client.query("begin");
       const value = await fn({
-        query: async <R>(sql: string, params: unknown[] = []) => (await client.query(sql, params)).rows as R[],
+        query: <R>(sql: string, params: unknown[] = []) => {
+          const work = tail.then(async () => (await client.query(sql, params)).rows as R[]);
+          tail = work.then(() => {}, () => {});
+          return work;
+        },
       });
+      await tail;
       await client.query("commit");
       return value;
     } catch (err) {
+      await tail;
       await client.query("rollback").catch(() => {});
       throw err;
     } finally {

@@ -4,6 +4,7 @@ import { z } from "zod";
 import { LEGACY_SESSION_COOKIE, param, principal, RateLimiter, SESSION_COOKIE } from "../auth/guard";
 import type { IdentityProviders } from "../auth/oidc";
 import type { SamlSignIn } from "../auth/saml";
+import {Billing,Paddle,command} from "../billing";
 
 export interface AuthRouteOptions {
   ubyss: Ubyss;
@@ -20,6 +21,50 @@ const USER = { guard: { auth: "user" as const } };
 export function authRoutes(app: FastifyInstance, opts: AuthRouteOptions) {
   const { ubyss, providers, saml } = opts;
   const limiter = new RateLimiter(10, 5 * 60_000);
+  const env=process.env;
+  const billing=ubyss.plans.edition==="cloud"&&env.UBYSS_PADDLE_KEY
+    ? new Billing(ubyss.db,new Paddle(env)):null;
+  if(billing){
+    let running:Promise<void>|undefined;
+    const timer=setInterval(()=>{
+      if(!running)running=billing.tick().catch(()=>app.log.error("Billing reconciliation failed")).finally(()=>{running=undefined;});
+    },5000);
+    timer.unref();
+    app.addHook("onClose",async()=>{clearInterval(timer);await running;});
+  }
+  const owner={guard:{auth:"user" as const,perm:"org:manage" as const}};
+  const billingOwner=(req:FastifyRequest)=>{
+    const actor=principal(req);
+    if(actor.via!=="session"||actor.role!=="owner")throw new UbyssError(403,"Sign in as the organisation owner");
+    return actor;
+  };
+  const billingLimit=new RateLimiter(20,60000);
+  // Read subscription status for the signed-in organisation owner.
+  app.get("/v1/org/billing",{config:owner},async(req,reply)=>{
+    const actor=billingOwner(req);
+    reply.header("Cache-Control","no-store");
+    return billing?billing.view(actor):{enabled:false};
+  });
+  // Start checkout, review a quote or manage this organisation's subscription.
+  app.post("/v1/org/billing",{config:owner},async(req,reply)=>{
+    const actor=billingOwner(req);
+    if(!billing)throw new UbyssError(404,"Billing is unavailable");
+    billingLimit.check(actor.orgId);
+    reply.header("Cache-Control","no-store");
+    const body=command.extend({expectedOrg:z.string().uuid()}).parse(req.body);
+    if(body.expectedOrg!==actor.orgId)throw new UbyssError(409,"Organisation changed","Reopen settings before managing billing.");
+    return billing.execute(actor,body);
+  });
+  app.register(async scope=>{
+    scope.removeAllContentTypeParsers();
+    scope.addContentTypeParser("application/json",{parseAs:"buffer",bodyLimit:524288},(_req,body,done)=>done(null,body));
+    // Accept an authenticated Paddle event for asynchronous reconciliation.
+    scope.post("/v1/billing/paddle",{config:PUBLIC},async(req)=>{
+      if(!billing)throw new UbyssError(404,"Billing is unavailable");
+      await billing.receive(req.body as Buffer,String(req.headers["paddle-signature"]??""));
+      return {ok:true};
+    });
+  });
   const meta = (req: FastifyRequest) => ({ userAgent: req.headers["user-agent"], ip: req.ip });
 
   const setCookie = (reply: FastifyReply, token: string) =>
@@ -39,6 +84,8 @@ export function authRoutes(app: FastifyInstance, opts: AuthRouteOptions) {
   app.get("/v1/auth/state", { config: PUBLIC }, async (req) => ({
     edition: ubyss.plans.edition,
     cloudSignup: ubyss.accounts.cloudSignup,
+    registration: ubyss.accounts.registration.mode,
+    inviteEmail: ubyss.accounts.inviteEmail,
     setupRequired: await ubyss.accounts.setupRequired(),
     setupCodeRequired: !!opts.setupCode,
     providers: [...providers.list(), ...(saml ? [saml.provider()] : [])],
@@ -57,11 +104,11 @@ export function authRoutes(app: FastifyInstance, opts: AuthRouteOptions) {
     return signedIn(reply, await ubyss.accounts.setup(body, meta(req)));
   });
 
-  // Request a verification code for a new Cloud organisation.
+  // Request a verification code for Cloud registration or an email-bound invitation.
   app.post("/v1/auth/signup/code", { config: PUBLIC }, async req => {
     limiter.check(`signup-code:${req.ip}`);
-    const {email}=z.object({email:z.string().trim().max(254).email()}).parse(req.body);
-    await ubyss.accounts.requestSignup(email);
+    const {email,invite}=z.object({email:z.string().trim().max(254).email(),invite:z.string().min(1).max(128).optional()}).parse(req.body);
+    await ubyss.accounts.requestSignup(email,req.ip,invite);
     return {ok:true};
   });
   // Create an independent Cloud organisation with a verified email.
@@ -134,9 +181,11 @@ export function authRoutes(app: FastifyInstance, opts: AuthRouteOptions) {
   });
 
   // The agent asks whether its code was approved; the token is given once. status is pending, slow_down, denied, expired or approved.
-  app.post("/v1/auth/device/token", { config: PUBLIC }, async (req) =>
-    ubyss.agentConnects.poll(z.object({ deviceCode: z.string().max(200) }).parse(req.body).deviceCode),
-  );
+  // A phone that scanned its pairing code asks the same way, and may add its name.
+  app.post("/v1/auth/device/token", { config: PUBLIC }, async (req) => {
+    const body = z.object({ deviceCode: z.string().max(200), name: z.string().max(60).optional() }).parse(req.body);
+    return ubyss.agentConnects.poll(body.deviceCode, body.name);
+  });
 
   // What a code from an agent asks to do, for the approval page.
   app.get("/v1/device/:code", { config: USER }, async (req) => ubyss.agentConnects.describe(principal(req), param("code")(req)!));
@@ -159,7 +208,7 @@ export function authRoutes(app: FastifyInstance, opts: AuthRouteOptions) {
 
   app.post("/v1/auth/invites/:token/accept", { config: PUBLIC }, async (req, reply) => {
     limiter.check(`invite:${req.ip}`);
-    const body = z.object({ name: z.string().optional(), email: z.string().optional(), password: z.string().optional() }).parse(req.body ?? {});
+    const body = z.object({ name: z.string().optional(), email: z.string().optional(), password: z.string().optional(),code:z.string().max(64).optional() }).parse(req.body ?? {});
     return signedIn(reply, await ubyss.accounts.acceptInvite(param("token")(req)!, body, req.principal?.via === "session" ? req.principal : null, meta(req)));
   });
 

@@ -2,15 +2,15 @@ import * as Icons from "../../../ui/icons";
 import { WorkspaceAvatar } from "../../../ui/WorkspaceAvatar";
 import { BudgetDialog, type BudgetSettings } from "./BudgetDialog";
 import { BriefInput } from "./BriefInput";
-import type { TaskPlanInput, WorkspaceDetailDto, WorkspaceDto } from "@ubyss/contract";
+import type { StepSettingDto, TaskPlanInput, WorkspaceDetailDto, WorkspaceDto } from "@ubyss/contract";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, cleanBrief } from "../../../lib/api";
 import { useWorkspaceCan } from "../../../lib/auth";
 import { money } from "../../../lib/format";
-import { cx, ErrorNote, Info, MenuButton, Meter, PopoverButton } from "../../../ui";
-import { barButton, MessageBar } from "../../../ui/message-bar";
+import { cx, ErrorNote, Info, MenuButton, Meter, PopoverButton, Select } from "../../../ui";
+import { MessageBar } from "../../../ui/message-bar";
 import { useKept } from "../../../lib/kept";
 import { Loader } from "../../../ui/Loader";
 
@@ -87,6 +87,14 @@ export function NewTaskCard({
   const [typeId, setTypeId] = useKept(`task:workflow:${ws.id}`, ws.taskTypes[0]?.id ?? "");
   const taskType = ws.taskTypes.find((t) => t.id === typeId) ?? ws.taskTypes[0];
   const [brief, setBrief, clearBrief] = useKept<Record<string, string>>(`task:brief:${ws.id}`, {});
+  // Step settings picked for this task; a new workflow starts from its own.
+  const [picked, setPicked] = useState<Record<string, Record<string, string>>>({});
+  useEffect(() => setPicked({}), [typeId]);
+  const chosenSettings = () => {
+    const out: Record<string, Record<string, string>> = {};
+    for (const [step, args] of Object.entries(picked)) for (const [arg, v] of Object.entries(args)) if (v) (out[step] ??= {})[arg] = v;
+    return out;
+  };
   const mainRef = useRef<HTMLTextAreaElement>(null);
   const focus = () => mainRef.current?.focus();
   useEffect(() => {
@@ -166,15 +174,25 @@ export function NewTaskCard({
     enabled: !!taskType && !active,
   });
   const start = useMutation({
-    mutationFn: () => api.startTask(ws.id, taskType!.id, cleanBrief(own(brief)), submission),
+    mutationFn: () => api.startTask(ws.id, taskType!.id, cleanBrief(own(brief)), submission, chosenSettings()),
     onSuccess: (run) => {
       qc.setQueryData(["task", run.id], run);
       void qc.invalidateQueries({ queryKey: ["tasks", ws.id] });
       savePlan(null);
       clearBrief();
+      setPicked({});
       void navigate({ to: `/workspaces/${ws.id}/tasks/${run.id}` });
     },
   });
+
+  // Settings found from the tools the workflow's steps call (a model, a quality), changed for this task only.
+  const stepSettings = useQuery({
+    queryKey: ["step-settings", ws.id, taskType?.key, taskType?.version],
+    queryFn: () => api.stepSettings(ws.id, taskType!.key),
+    enabled: !!taskType,
+    staleTime: 60_000,
+  });
+  const settingsList = stepSettings.data ?? [];
 
   // Connections the workflow's roles run on, to warn before a task that would stop at one that is down.
   const connections = useQuery({ queryKey: ["connections"], queryFn: api.connections, staleTime: 60_000 });
@@ -196,7 +214,11 @@ export function NewTaskCard({
   const ready = !draft && (!active || (plan?.fits && !preview.isFetching && !preview.isError) === true) && canRun && !!main && !!text.trim() && unfilled.length === 0;
   const missing = rest.filter((f) => f.required && !f.default && !(brief[f.key] ?? "").trim());
   const go = () => ready && missing.length === 0 && !start.isPending && start.mutate();
-  const detailsSet = rest.filter((f) => (brief[f.key] ?? "").trim()).length;
+  // What the brief details are set to, shown on their button so the choices and their defaults are in view.
+  const settingShown = settingsList.map((s) => picked[s.step]?.[s.arg] || (s.dynamic ? s.current : null)).filter((v): v is string => !!v);
+  const detailsSummary = missing.length > 0
+    ? `${missing.map((f) => f.label).join(", ")} needed`
+    : [...rest.map((f) => { const v = (brief[f.key] ?? "").trim() || f.default || ""; return f.type === "file" && v ? f.label : v; }), ...settingShown].filter(Boolean).join(" · ") || "Settings";
   const pct = ws.budgetMonthUsd > 0 ? Math.min(1, ws.monthSpendUsd / ws.budgetMonthUsd) : 0;
   const quiet = "flex h-7 items-center gap-1.5 rounded-md px-2 text-[13px] text-ink-2 transition-colors hover:bg-raised hover:text-ink";
 
@@ -222,7 +244,7 @@ export function NewTaskCard({
         </Notice>
       ))}
       {missing.length > 0 && text.trim() ? (
-        <Notice info="Fill it in under +, or give it a default in the workflow.">
+        <Notice info="Fill it in under the details beside the workflow, or give it a default in the workflow.">
           {missing.map((f) => f.label).join(", ")} {missing.length === 1 ? "is" : "are"} needed
         </Notice>
       ) : null}
@@ -248,16 +270,29 @@ export function NewTaskCard({
           disabled={!canRun}
           sendLabel="Start task"
           placeholder={main.placeholder ?? `${main.label} for ${taskType.name}`}
-          leading={
-            rest.length ? (
-                <PopoverButton
-                  label="Brief details"
-                  width={340}
-                  className={cx(
-                    barButton,
-                    (detailsSet > 0 || missing.length > 0) && "text-ink",
-                  )}
-                  card={
+        />
+      ) : null}
+
+      {/* Under the box, like a model and its usage under a chat box: what it costs, which workflow runs it, and this month's spend. */}
+      <div className="flex min-w-0 flex-wrap items-center gap-1 px-1 text-[13px]">
+        <span className="min-w-0 basis-full truncate font-mono text-xs text-muted empty:hidden sm:flex-1" aria-live="polite">
+          {active ? (plan ? '≈ ' + money(plan.plannedUsd) : 'Budget') : estimate.data
+            ? `≈ ${money(estimate.data.medianUsd)}–${money(estimate.data.p90Usd)}${estimate.data.confidence === "none" ? " rough" : ""}${
+                estimate.data.medianSeconds ? ` · ${Math.max(1, Math.round(estimate.data.medianSeconds / 60))} min` : ""
+              }`
+            : "Estimating…"}
+        </span>
+        {ws.plannerEnabled && canRun && <button type="button" className={cx(quiet, "shrink-0")} aria-haspopup="dialog" aria-expanded={!!draft}
+          onClick={() => editPlan(saved ?? { scope, amount: "", effort: null, keep: [] })}>
+          {saved ? "Edit budget" : "Budget"} <span className="text-xs text-muted">Beta</span>
+        </button>}
+        {/* The brief details sit before the workflow, so the workflow picker keeps its place whether or not a workflow has any. */}
+        {rest.length || settingsList.length ? (
+          <PopoverButton
+            label={`Brief details: ${detailsSummary}`}
+            width={340}
+            className={cx(quiet, "min-w-0", missing.length > 0 && "text-ink")}
+            card={
                     <div className="flex flex-col gap-3">
                       <div className="flex flex-col gap-0.5">
                         <span className="text-sm font-medium text-ink">Brief details</span>
@@ -277,35 +312,37 @@ export function NewTaskCard({
                             {f.type === "file" ? (
                               <BriefFile workspaceId={ws.id} label={f.label} value={brief[f.key] ?? ""} onChange={(v) => set(f.key, v)} />
                             ) : (
-                              <BriefInput field={f} value={props.value} placeholder={props.placeholder} onChange={(v) => set(f.key, v)} />
+                              <BriefInput field={f} workspaceId={ws.id} value={props.value} placeholder={props.placeholder} onChange={(v) => set(f.key, v)} />
                             )}
                           </label>
                         );
                       })}
+                      {[...new Set(settingsList.map((s) => s.step))].map((step) => {
+                        const group = settingsList.filter((s) => s.step === step);
+                        return (
+                          <div key={step} className="flex flex-col gap-3 border-t border-line pt-3">
+                            <span className="text-xs text-muted">{group[0]!.stepName}</span>
+                            {group.map((s) => (
+                              <label key={s.arg} className="flex flex-col gap-1 text-xs text-ink-2">
+                                <span className="flex items-center gap-1">
+                                  {s.label}
+                                  {s.description ? <Info label={`About ${s.label}`}>{s.description}</Info> : null}
+                                </span>
+                                <StepSettingInput workspaceId={ws.id} taskTypeKey={taskType.key} setting={s} value={picked[s.step]?.[s.arg] ?? ""}
+                                  onChange={(v) => setPicked((all) => ({ ...all, [s.step]: { ...all[s.step], [s.arg]: v } }))} />
+                              </label>
+                            ))}
+                          </div>
+                        );
+                      })}
                     </div>
-                  }
-                >
-                  <Icons.PlusIcon size={16} />
-                  {detailsSet ? <span className="font-mono text-xs text-muted">{detailsSet}</span> : null}
-                </PopoverButton>
-            ) : null
-          }
-        />
-      ) : null}
-
-      {/* Under the box, like a model and its usage under a chat box: what it costs, which workflow runs it, and this month's spend. */}
-      <div className="flex min-w-0 flex-wrap items-center gap-1 px-1 text-[13px]">
-        <span className="min-w-0 basis-full truncate font-mono text-xs text-muted empty:hidden sm:flex-1" aria-live="polite">
-          {active ? (plan ? '≈ ' + money(plan.plannedUsd) : 'Budget') : estimate.data
-            ? `≈ ${money(estimate.data.medianUsd)}–${money(estimate.data.p90Usd)}${estimate.data.confidence === "none" ? " rough" : ""}${
-                estimate.data.medianSeconds ? ` · ${Math.max(1, Math.round(estimate.data.medianSeconds / 60))} min` : ""
-              }`
-            : "Estimating…"}
-        </span>
-        {ws.plannerEnabled && canRun && <button type="button" className={cx(quiet, "shrink-0")} aria-haspopup="dialog" aria-expanded={!!draft}
-          onClick={() => editPlan(saved ?? { scope, amount: "", effort: null, keep: [] })}>
-          {saved ? "Edit budget" : "Budget"} <span className="text-xs text-muted">Beta</span>
-        </button>}
+            }
+          >
+            {missing.length > 0 ? <Icons.WarnIcon size={14} className="shrink-0 text-warn-ink" /> : <Icons.TuneIcon size={16} className="shrink-0 text-muted" />}
+            <span className="max-w-[260px] truncate font-mono text-xs">{detailsSummary}</span>
+            <Icons.DownIcon size={14} className="shrink-0 text-muted" />
+          </PopoverButton>
+        ) : null}
         {workspaces && onWorkspace ? (
           <MenuButton
             label={`Workspace: ${ws.name}`}
@@ -403,5 +440,33 @@ function Notice({ children, info }: { children: React.ReactNode; info?: React.Re
       <span className="min-w-0">{children}</span>
       {info ? <Info label="Why">{info}</Info> : null}
     </p>
+  );
+}
+
+/** One step setting: its fixed choices, or the ones its connection lists. Empty keeps what the workflow sets. */
+function StepSettingInput({ workspaceId, taskTypeKey, setting, value, onChange }: {
+  workspaceId: string; taskTypeKey: string; setting: StepSettingDto; value: string; onChange: (v: string) => void;
+}) {
+  const loaded = useQuery({
+    queryKey: ["step-setting-options", workspaceId, taskTypeKey, setting.step, setting.arg],
+    queryFn: () => api.stepSettingOptions(workspaceId, taskTypeKey, setting.step, setting.arg),
+    enabled: !!setting.dynamic,
+    staleTime: 60_000,
+    retry: false,
+  });
+  const list = setting.dynamic ? (loaded.data ?? []) : (setting.options ?? []).map((v) => ({ value: v, label: v }));
+  const options = list.filter((o) => o.value !== setting.current);
+  if (value && value !== setting.current && !options.some((o) => o.value === value)) options.unshift({ value, label: value });
+  const keep = setting.current ? `${setting.current} (default)` : loaded.isLoading ? "Loading choices" : "As the workflow sets it";
+  return (
+    <span className="flex flex-col gap-1">
+      <Select aria-label={setting.label} value={value === setting.current ? "" : value} onChange={(e) => onChange(e.target.value)} className="h-9 w-full">
+        <option value="">{keep}</option>
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>{o.label}</option>
+        ))}
+      </Select>
+      {loaded.error ? <ErrorNote error={loaded.error} /> : null}
+    </span>
   );
 }

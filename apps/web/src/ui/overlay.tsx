@@ -82,15 +82,21 @@ function useClamp(ref: React.RefObject<HTMLElement | null>, x: number, y: number
   return pos;
 }
 
-function MenuList({ items, title, x, y, anchorH, originX, onClose, width = 240 }: { items: MenuItem[]; title?: string; x: number; y: number; anchorH?: number; originX?: number; onClose: () => void; width?: number }) {
+function MenuList({ items: all, title, x, y, anchorH, originX, onClose, width = 240, searchable }: { items: MenuItem[]; title?: string; x: number; y: number; anchorH?: number; originX?: number; onClose: () => void; width?: number; searchable?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
+  const search = useRef<HTMLInputElement>(null);
   const pos = useClamp(ref, x, y, anchorH, originX);
+  // A long list gets a search box at the top; typing narrows it, Enter picks the first match.
+  const [query, setQuery] = useState("");
+  const needle = query.trim().toLowerCase();
+  const items = needle ? all.filter((it) => it.label.toLowerCase().includes(needle) || it.description?.toLowerCase().includes(needle)) : all;
 
   useEffect(() => {
     const first =
       ref.current?.querySelector<HTMLElement>('[role="menuitemradio"][aria-checked="true"]') ??
       ref.current?.querySelector<HTMLElement>('[role^="menuitem"]:not([aria-disabled="true"])');
-    first?.focus({ preventScroll: true });
+    if (search.current) search.current.focus({ preventScroll: true });
+    else first?.focus({ preventScroll: true });
     // Show the chosen item by scrolling the menu itself, never the page.
     const box = ref.current;
     if (first && box && first.offsetTop + first.offsetHeight > box.clientHeight) box.scrollTop = first.offsetTop - box.clientHeight / 2;
@@ -137,7 +143,14 @@ function MenuList({ items, title, x, y, anchorH, originX, onClose, width = 240 }
     else if (e.key === "Home") go(0);
     else if (e.key === "End") go(all.length - 1);
     else if (e.key === "Tab") onClose();
-    else if (/^[1-9]$/.test(e.key)) {
+    else if (e.target === search.current) {
+      if (e.key !== "Enter") return;
+      const it = items.find((x) => !x.disabled);
+      if (!it) return;
+      e.preventDefault();
+      onClose();
+      it.onSelect?.();
+    } else if (/^[1-9]$/.test(e.key)) {
       // Numbered choices (a hint of "1", "2" …) are picked by their number, as in a model menu.
       const it = items.find((x) => x.hint === e.key && !x.disabled);
       if (!it) return;
@@ -159,6 +172,23 @@ function MenuList({ items, title, x, y, anchorH, originX, onClose, width = 240 }
       style={{ left: pos.left, top: pos.top, width }}
     >
       {title ? <div className="truncate px-3 pt-2 pb-1 text-xs text-muted">{title}</div> : null}
+      {searchable ? (
+        <div className="sticky -top-1 z-10 -mx-1 -mt-1 mb-1 border-b border-line bg-raised px-2 pt-2 pb-1.5">
+          <label className="flex h-8 items-center gap-2 rounded-lg border border-line bg-surface px-2.5 text-[13px] focus-within:border-accent-ink">
+            <Icons.SearchIcon size={14} className="shrink-0 text-muted" />
+            <input
+              ref={search}
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              aria-label="Search choices"
+              placeholder="Search"
+              className="min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-muted"
+            />
+          </label>
+        </div>
+      ) : null}
+      {searchable && items.length === 0 ? <div className="px-3 py-2 text-[13px] text-muted">No matches</div> : null}
       {items.map((it, i) => {
         const body = (
           <>
@@ -483,6 +513,7 @@ export function Select({
           anchorH={at.h}
           width={at.w}
           onClose={close}
+          searchable={options.length > 12}
         />
       ) : null}
     </>
